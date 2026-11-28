@@ -474,9 +474,12 @@ def cmd_lights_send(cfg, args) -> int:
     from .lights.commands import LightCommand, parse_params
     from .lights.udp import UdpSender
     cmd = LightCommand(args.fx, parse_params(" ".join(args.params)))
-    host, port = (("127.0.0.1", cfg.lights.simulator_port) if args.simulator
-                  else (cfg.lights.esp32_ip, cfg.lights.esp32_port))
-    tx = UdpSender(host, port, background=False)   # resuelve nombres (rkbx-luces.local) antes
+    from .lights.layout import controllers_from
+    if args.simulator:
+        tx = UdpSender("127.0.0.1", cfg.lights.simulator_port, background=False)
+    else:                                          # a todas las placas; resuelve nombres antes
+        groups = [c.address for c in controllers_from(cfg.lights.layout, cfg.lights.esp32_ip)]
+        tx = UdpSender(cfg.lights.esp32_ip, cfg.lights.esp32_port, background=False, groups=groups)
     ok = tx.send(cmd)
     _out(f"{'Enviado' if ok else 'NO enviado'} a {tx.describe()}: {cmd.to_json().decode()}")
     return 0 if ok else 1

@@ -34,7 +34,12 @@ class LightsManager:
         self._pending: set[str] = set()
         self.problems: dict[str, str] = {}   # track_id -> por qué no hay archivo de luces
         self._lock = threading.Lock()
-        self.sender = sender or UdpSender(cfg.lights.esp32_ip, cfg.lights.esp32_port)
+        if sender is None:
+            from .layout import controllers_from
+            sender = UdpSender(cfg.lights.esp32_ip, cfg.lights.esp32_port,
+                               groups=[c.address for c in controllers_from(cfg.lights.layout,
+                                                                           cfg.lights.esp32_ip)])
+        self.sender = sender
         if cfg.lights.send_to_simulator and hasattr(self.sender, "add_target"):
             self.sender.add_target("127.0.0.1", cfg.lights.simulator_port)
         self.simulator = None
@@ -112,11 +117,25 @@ class LightsManager:
         from .layout import stage_size
         return stage_size(self.cfg.lights.layout)
 
+    @property
+    def controllers(self):
+        """Placas ESP32 (al menos una: la de `lights.esp32_ip`)."""
+        from .layout import controllers_from
+        return controllers_from(self.cfg.lights.layout, self.cfg.lights.esp32_ip)
+
     def send_layout(self) -> bool:
-        """Envía el montaje al ESP32 (y al simulador), que lo guarda y lo aplica sin reiniciar."""
-        from .layout import layout_command
+        """Envía el montaje a cada placa (sus tiras y la numeración común de zonas) y el montaje
+        completo al simulador. Cada placa lo guarda y lo aplica sin reiniciar."""
+        from .layout import board_commands, layout_command
         try:
-            return bool(self.sender.send(layout_command(self.layout, self.stage)))
+            strips, stage, boards = self.layout, self.stage, len(self.controllers)
+            if boards <= 1 or not hasattr(self.sender, "groups"):
+                return bool(self.sender.send(layout_command(strips, stage)))
+            ok = False
+            for board, cmd in board_commands(strips, stage, boards):
+                ok = bool(self.sender.send(cmd, group=board)) or ok
+            self.sender.send(layout_command(strips, stage), group="extra")   # simulador: todo
+            return ok
         except Exception:  # noqa: BLE001
             log.exception("No se pudo enviar el montaje")
             return False
@@ -139,13 +158,18 @@ class LightsManager:
             save_value(self.cfg.source_path, ["lights", "brightness"], self.cfg.lights.brightness)
         return self.send_brightness()
 
-    def set_layout(self, strips, save: bool = True, stage: tuple[float, float] | None = None) -> bool:
-        """Cambia el montaje (y, si se da, el tamaño de la sala): config (si `save`), simulador y ESP32."""
+    def set_layout(self, strips, save: bool = True, stage: tuple[float, float] | None = None,
+                   controllers=None) -> bool:
+        """Cambia el montaje (y, si se dan, el tamaño de la sala y las placas): config (si `save`),
+        simulador y placas ESP32."""
         from ..config import save_value
         from .layout import layout_to_config, needs_restart, normalize_layout
-        strips = normalize_layout(layout_to_config(strips))
+        controllers = list(controllers) if controllers is not None else self.controllers
+        strips = normalize_layout(layout_to_config(strips, controllers=controllers))
         restart = needs_restart(self.layout, strips)
-        self.cfg.lights.layout = layout_to_config(strips, stage or self.stage)
+        self.cfg.lights.layout = layout_to_config(strips, stage or self.stage, controllers)
+        if hasattr(self.sender, "set_groups"):
+            self.sender.set_groups([c.address for c in controllers])
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "layout"], self.cfg.lights.layout)
         if self.simulator is not None:

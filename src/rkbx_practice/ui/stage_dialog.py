@@ -6,6 +6,9 @@ flecha en el extremo por donde entra el cable de datos. Se arrastra para moverla
 los botones o la rueda del ratón y se invierte el sentido. El simulador dibuja las tiras donde
 están y los efectos que recorren el espacio (ola, persecución) van de izquierda a derecha de la
 sala de verdad. Se guarda en `lights.layout` (x, y, angle, reverse, length_cm + `stage`).
+
+Formas (pedido del usuario): recta, arco, círculo, esquina en L y rectángulo (marco). Cada una con
+sus ajustes (curvatura, dónde dobla, proporción) y «hacia el otro lado».
 """
 
 from __future__ import annotations
@@ -15,15 +18,23 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from . import theme
 from .i18n import tr
 from .layout_dialog import part_color
-from ..lights.layout import CM_PER_LED, StripLayout, stage_points
+from ..lights.layout import CM_PER_LED, StripLayout, strip_path, strip_point
 
 PAD = 28
+SHAPE_NAMES = [("line", "Recta"), ("arc", "Arco"), ("circle", "Círculo"), ("corner", "Esquina en L"),
+               ("rect", "Rectángulo")]
+
+
+def _samples(st: StripLayout, t0: float, t1: float) -> list[float]:
+    """Valores de t para dibujar un trozo de la tira (más puntos si es curva o dobla)."""
+    n = 2 if st.shape == "line" else max(3, int(48 * (t1 - t0)) + 2)
+    return [t0 + (t1 - t0) * i / (n - 1) for i in range(n)]
 
 
 class StageCanvas(QWidget):
@@ -38,6 +49,7 @@ class StageCanvas(QWidget):
         self.strips: list[StripLayout] = []
         self.stage = (4.0, 3.0)
         self.selected = 0
+        self.board_names: list[str] = []
         self._drag: tuple[float, float] | None = None   # desplazamiento del clic al centro (m)
         self.setMinimumSize(420, 320)
         self.setMouseTracking(True)
@@ -63,14 +75,14 @@ class StageCanvas(QWidget):
         """Tira más cercana al punto (si está a menos de 16 px)."""
         best, best_d = None, 16.0
         for i, st in enumerate(self.strips):
-            (ax, ay), (bx, by) = stage_points(st, self.stage)
-            a, b = self.to_px(ax, ay), self.to_px(bx, by)
-            vx, vy = b.x() - a.x(), b.y() - a.y()
-            ll = vx * vx + vy * vy or 1.0
-            t = max(0.0, min(1.0, ((p.x() - a.x()) * vx + (p.y() - a.y()) * vy) / ll))
-            dist = math.hypot(a.x() + t * vx - p.x(), a.y() + t * vy - p.y())
-            if dist < best_d:
-                best, best_d = i, dist
+            pts = [self.to_px(*q) for q in strip_path(st, self.stage)]
+            for a, b in zip(pts, pts[1:]):
+                vx, vy = b.x() - a.x(), b.y() - a.y()
+                ll = vx * vx + vy * vy or 1.0
+                t = max(0.0, min(1.0, ((p.x() - a.x()) * vx + (p.y() - a.y()) * vy) / ll))
+                dist = math.hypot(a.x() + t * vx - p.x(), a.y() + t * vy - p.y())
+                if dist < best_d:
+                    best, best_d = i, dist
         return best
 
     # --- dibujo -------------------------------------------------------------------
@@ -100,40 +112,41 @@ class StageCanvas(QWidget):
 
         zone = 1
         for i, st in enumerate(self.strips):
-            (ax, ay), (bx, by) = stage_points(st, self.stage)
-            a, b = self.to_px(ax, ay), self.to_px(bx, by)
             sel = i == self.selected
+            path = [self.to_px(*q) for q in strip_path(st, self.stage)]
             if sel:                                   # halo de la tira elegida
-                p.setPen(QPen(QColor(theme.ACCENT), 16, Qt.SolidLine, Qt.RoundCap))
+                p.setPen(QPen(QColor(theme.ACCENT), 16, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 p.setOpacity(0.35)
-                p.drawLine(a, b)
+                p.drawPolyline(path)
                 p.setOpacity(1.0)
-            # partes de colores, desde la entrada de datos (a) hasta el final (b)
+            # partes de colores, desde la entrada de datos hasta el final
             for c in range(st.segments):
                 t0 = (c * st.leds // st.segments) / st.leds
                 t1 = ((c + 1) * st.leds // st.segments) / st.leds
-                pa = QPointF(a.x() + (b.x() - a.x()) * t0, a.y() + (b.y() - a.y()) * t0)
-                pb = QPointF(a.x() + (b.x() - a.x()) * t1, a.y() + (b.y() - a.y()) * t1)
-                p.setPen(QPen(part_color(zone + c), 8, Qt.SolidLine, Qt.FlatCap))
-                p.drawLine(pa, pb)
+                pts = [self.to_px(*strip_point(st, t, self.stage)) for t in _samples(st, t0, t1)]
+                p.setPen(QPen(part_color(zone + c), 8, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+                p.drawPolyline(pts)
             zone += st.segments
             # flecha en la entrada del cable de datos, apuntando hacia dentro de la tira
+            a = self.to_px(*strip_point(st, 0.0, self.stage))
+            b = self.to_px(*strip_point(st, 0.03, self.stage))
             ang = math.atan2(b.y() - a.y(), b.x() - a.x())
-            path = QPainterPath()
+            arrow = QPainterPath()
             tip = QPointF(a.x() + math.cos(ang) * 4, a.y() + math.sin(ang) * 4)
-            path.moveTo(tip)
+            arrow.moveTo(tip)
             for da in (2.5, -2.5):
-                path.lineTo(QPointF(tip.x() - math.cos(ang + da) * 12, tip.y() - math.sin(ang + da) * 12))
-            path.closeSubpath()
+                arrow.lineTo(QPointF(tip.x() - math.cos(ang + da) * 12, tip.y() - math.sin(ang + da) * 12))
+            arrow.closeSubpath()
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(theme.TEXT))
-            p.drawPath(path)
-            # nombre de la tira, al lado del centro
-            c = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
-            nx, ny = -math.sin(ang), math.cos(ang)
+            p.drawPath(arrow)
+            # nombre de la tira (y su placa, si hay varias) junto al centro
+            c = self.to_px(st.x * self.stage[0], st.y * self.stage[1])
+            label = tr("Tira {n}", n=i + 1) + (f" · {self.board_names[st.controller]}"
+                                               if len(self.board_names) > 1 and st.controller < len(self.board_names) else "")
+            off = 22 if st.shape in ("line", "corner") else 0
             p.setPen(QColor(theme.ACCENT if sel else theme.TEXT))
-            p.drawText(QRectF(c.x() + nx * 18 - 30, c.y() + ny * 18 - 10, 60, 20), Qt.AlignCenter,
-                       tr("Tira {n}", n=i + 1))
+            p.drawText(QRectF(c.x() - 80, c.y() + off - 10, 160, 20), Qt.AlignCenter, label)
         p.end()
 
     # --- ratón --------------------------------------------------------------------
@@ -207,6 +220,7 @@ class StageDialog(QDialog):
         self.canvas = StageCanvas()
         self.canvas.strips = list(ctl.lights.layout)
         self.canvas.stage = ctl.lights.stage
+        self.canvas.board_names = [c.name for c in ctl.lights.controllers]
         body.addWidget(self.canvas, 1)
 
         side = QFrame()
@@ -233,6 +247,35 @@ class StageDialog(QDialog):
         self.flip.setToolTip(tr("El cable de datos entra por el otro extremo (la flecha cambia de lado)"))
         self.flip.clicked.connect(self._flip)
         sl.addWidget(self.flip)
+        sl.addSpacing(8)
+        sl.addWidget(QLabel(tr("Forma")))
+        self.shape = QComboBox()
+        for key, name in SHAPE_NAMES:
+            self.shape.addItem(tr(name), key)
+        self.shape.currentIndexChanged.connect(self._shape_changed)
+        sl.addWidget(self.shape)
+        self.bend_label = QLabel()
+        self.bend = QSpinBox()
+        self.bend.setSuffix("°")
+        self.bend.valueChanged.connect(self._bend_changed)
+        self.split_label = QLabel(tr("Dónde dobla"))
+        self.split = QSpinBox()
+        self.split.setRange(5, 95)
+        self.split.setSuffix(" %")
+        self.split.setToolTip(tr("En qué punto del largo de la tira está la esquina (desde la entrada del cable)"))
+        self.split.valueChanged.connect(self._split_changed)
+        self.ratio_label = QLabel(tr("Proporción (ancho ÷ alto)"))
+        self.ratio = QDoubleSpinBox()
+        self.ratio.setRange(0.2, 5.0)
+        self.ratio.setSingleStep(0.1)
+        self.ratio.setDecimals(1)
+        self.ratio.valueChanged.connect(self._ratio_changed)
+        self.side_flip = QPushButton(tr("⇅  Hacia el otro lado"))
+        self.side_flip.setToolTip(tr("La curva o la esquina se dobla hacia el lado contrario"))
+        self.side_flip.clicked.connect(self._flip_side)
+        for w in (self.bend_label, self.bend, self.split_label, self.split, self.ratio_label, self.ratio,
+                  self.side_flip):
+            sl.addWidget(w)
         sl.addSpacing(8)
         sl.addWidget(QLabel(tr("Largo de la tira")))
         self.length = QSpinBox()
@@ -300,9 +343,53 @@ class StageDialog(QDialog):
         st = self._current()
         self.sel_label.setText(tr("Tira {n}", n=self.canvas.selected + 1))
         self.angle_label.setText(tr("Girada {deg}°", deg=f"{st.angle:g}"))
-        self.length.blockSignals(True)
+        widgets = (self.length, self.shape, self.bend, self.split, self.ratio)
+        for w in widgets:
+            w.blockSignals(True)
         self.length.setValue(int(round(st.length_cm or st.leds * CM_PER_LED)))
-        self.length.blockSignals(False)
+        self.shape.setCurrentIndex([k for k, _ in SHAPE_NAMES].index(st.shape))
+        if st.shape == "arc":
+            self.bend_label.setText(tr("Curvatura"))
+            self.bend.setRange(10, 350)
+            self.bend.setToolTip(tr("Cuánto se curva: 90° = un cuarto de círculo, 180° = medio círculo"))
+        else:
+            self.bend_label.setText(tr("Giro de la esquina"))
+            self.bend.setRange(10, 170)
+            self.bend.setToolTip(tr("90° = esquina en L"))
+        self.bend.setValue(int(round(abs(st.bend_deg))))
+        self.split.setValue(int(round(st.split * 100)))
+        self.ratio.setValue(st.ratio)
+        for w in widgets:
+            w.blockSignals(False)
+        for w in (self.bend_label, self.bend, self.side_flip):
+            w.setVisible(st.shape in ("arc", "corner"))
+        for w in (self.split_label, self.split):
+            w.setVisible(st.shape == "corner")
+        for w in (self.ratio_label, self.ratio):
+            w.setVisible(st.shape == "rect")
+
+    def _shape_changed(self, _i=None) -> None:
+        self._set_current(replace(self._current(), shape=self.shape.currentData(), bend=None))
+        self._show_selected()
+        self._send()
+
+    def _bend_changed(self, v: int) -> None:
+        st = self._current()
+        self._set_current(replace(st, bend=float(-v if st.bend_deg < 0 else v)))
+        self._send()
+
+    def _flip_side(self) -> None:
+        st = self._current()
+        self._set_current(replace(st, bend=-st.bend_deg))
+        self._send()
+
+    def _split_changed(self, v: int) -> None:
+        self._set_current(replace(self._current(), split=v / 100.0))
+        self._send()
+
+    def _ratio_changed(self, v: float) -> None:
+        self._set_current(replace(self._current(), ratio=float(v)))
+        self._send()
 
     def _flip(self) -> None:
         st = self._current()

@@ -20,21 +20,32 @@ Escenario (diseñador de escenario, vista desde arriba): cada tira puede llevar 
 0..1 del ancho/fondo de la sala), `angle` (grados, 0 = horizontal), `reverse` (el cable de datos entra
 por el otro extremo) y `length_cm` (largo real); la sala va en `"stage": {"width_m", "depth_m"}`.
 Los efectos que recorren el espacio (ola, persecución) van de izquierda a derecha de la sala.
+Formas (`shape`): `line` (recta), `arc` (arco de `bend` grados), `circle` (anillo), `corner`
+(esquina: dobla `bend` grados en `split` del largo) y `rect` (marco de proporción `ratio` = ancho/alto).
+
+Varias placas ESP32 (pedido del usuario): `"controllers": [{"name": "Placa 1", "address": [...]}, …]`
+y cada tira lleva `controller` (índice). Las zonas se numeran placa a placa (primero todas las de la
+placa 1…) y cada placa recibe solo sus tiras, con la numeración común (`zone0`, `segs`, `cx`).
 
 También se acepta el formato antiguo `{"strips": 3, "sections_per_strip": 3, "leds_per_section": 20}`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import math
+from dataclasses import dataclass, field, replace
 
-MAX_STRIPS = 8           # mismos límites que el firmware (lights_core.h)
+MAX_STRIPS = 8           # tiras por placa (mismos límites que el firmware, lights_core.h)
 MAX_SEGMENTS = 8
 MAX_LEDS = 1000
-MAX_ZONES = 64
+MAX_ZONES = 64           # zonas de todas las placas juntas
+MAX_BOARDS = 4
+MAX_TOTAL_STRIPS = 32    # tiras de todas las placas (MAX_GLOBAL_STRIPS del firmware)
 CHANNEL_PINS = (25, 26, 27, 14, 32, 33, 13, 4)          # pin de fábrica de cada tira
 # Pines que se pueden elegir (seguros como salida en un ESP32-WROOM-32D; igual que main.cpp).
 SAFE_PINS = (4, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33)
+SHAPES = ("line", "arc", "circle", "corner", "rect")
+DEFAULT_BEND = {"arc": 180.0, "corner": 90.0}
 
 
 CM_PER_LED = 5.0          # largo por defecto: 60 LEDs/m en WS2811 de 12 V = 20 píxeles/m
@@ -52,6 +63,53 @@ class StripLayout:
     angle: float = 0.0
     reverse: bool = False
     length_cm: float | None = None
+    shape: str = "line"
+    bend: float | None = None   # arco: grados de curva · esquina: grados del giro (None = por defecto)
+    split: float = 0.5          # esquina: dónde dobla (0..1 del largo)
+    ratio: float = 2.0          # rectángulo: ancho / alto
+    controller: int = 0         # placa ESP32 a la que va (índice en `controllers`)
+
+    @property
+    def bend_deg(self) -> float:
+        return float(self.bend) if self.bend is not None else DEFAULT_BEND.get(self.shape, 0.0)
+
+
+@dataclass(frozen=True)
+class Controller:
+    """Una placa ESP32: nombre para la ventana y direcciones (IP o nombre .local)."""
+    name: str
+    address: list = field(default_factory=list)
+
+
+def default_address(index: int, esp32_ip=None) -> list[str]:
+    if index == 0:
+        ips = esp32_ip if esp32_ip else ["rkbx-luces.local", "192.168.4.1"]
+        return [ips] if isinstance(ips, str) else [str(h) for h in ips]
+    return [f"rkbx-luces-{index + 1}.local"]
+
+
+def controllers_from(raw, esp32_ip=None) -> list[Controller]:
+    """Placas de `lights.layout.controllers` (por defecto, una con `lights.esp32_ip`)."""
+    out: list[Controller] = []
+    items = raw.get("controllers") if isinstance(raw, dict) else None
+    for i, c in enumerate(items if isinstance(items, list) else []):
+        if not isinstance(c, dict) or len(out) >= MAX_BOARDS:
+            continue
+        addr = c.get("address")
+        addr = [addr] if isinstance(addr, str) else [str(a) for a in (addr or []) if a]
+        out.append(Controller(str(c.get("name") or f"Placa {i + 1}"), addr or default_address(i, esp32_ip)))
+    return out or [Controller("Placa 1", default_address(0, esp32_ip))]
+
+
+def controllers_to_config(controllers: list[Controller]) -> list[dict]:
+    """Sin la dirección si es la de fábrica (así la placa 1 sigue usando `lights.esp32_ip`)."""
+    out = []
+    for i, c in enumerate(controllers):
+        d = {"name": c.name}
+        if list(c.address) != default_address(i):
+            d["address"] = list(c.address)
+        out.append(d)
+    return out
 
 
 def stage_size(raw) -> tuple[float, float]:
@@ -67,7 +125,8 @@ def stage_size(raw) -> tuple[float, float]:
 
 
 def normalize_layout(raw) -> list[StripLayout]:
-    """Lista de tiras válida (con los límites del firmware) a partir de config.json."""
+    """Lista de tiras válida (con los límites del firmware) a partir de config.json. Las tiras
+    quedan agrupadas por placa (así las zonas de cada placa van seguidas)."""
     strips: list[StripLayout] = []
     if isinstance(raw, dict) and isinstance(raw.get("strips"), list):
         for s in raw["strips"]:
@@ -79,11 +138,13 @@ def normalize_layout(raw) -> list[StripLayout]:
                         return float(s[key]) if s.get(key) is not None else default
                     except (TypeError, ValueError):
                         return default
-                strips.append(StripLayout(int(s.get("leds", s.get("pixels", 14)) or 1),
-                                          int(s.get("segments", 3) or 1),
-                                          int(pin) if pin is not None else None,
-                                          num("x"), num("y"), num("angle", 0.0) or 0.0,
-                                          bool(s.get("reverse", False)), num("length_cm")))
+                shape = str(s.get("shape") or "line")
+                strips.append(StripLayout(
+                    int(s.get("leds", s.get("pixels", 14)) or 1), int(s.get("segments", 3) or 1),
+                    int(pin) if pin is not None else None,
+                    num("x"), num("y"), num("angle", 0.0) or 0.0, bool(s.get("reverse", False)),
+                    num("length_cm"), shape if shape in SHAPES else "line", num("bend"),
+                    num("split", 0.5), num("ratio", 2.0), int(num("controller", 0) or 0)))
     elif isinstance(raw, dict):            # formato antiguo
         n = int(raw.get("strips", 3) or 3)
         seg = int(raw.get("sections_per_strip", 3) or 3)
@@ -91,13 +152,23 @@ def normalize_layout(raw) -> list[StripLayout]:
         strips = [StripLayout(leds, seg) for _ in range(n)]
     if not strips:
         strips = [StripLayout(14, 3) for _ in range(3)]
-    out, zones = [], 0
-    for s in strips[:MAX_STRIPS]:
+    boards = MAX_BOARDS
+    if isinstance(raw, dict) and isinstance(raw.get("controllers"), list) and raw["controllers"]:
+        boards = min(MAX_BOARDS, len(raw["controllers"]))
+    strips = [replace(s, controller=s.controller if 0 <= s.controller < boards else 0) for s in strips]
+    strips.sort(key=lambda s: s.controller)          # estable: conserva el orden dentro de cada placa
+    out, zones, per_board = [], 0, {}
+    for s in strips:
+        if len(out) >= MAX_TOTAL_STRIPS or zones >= MAX_ZONES:
+            break
+        if per_board.get(s.controller, 0) >= MAX_STRIPS:
+            continue
         leds = max(1, min(MAX_LEDS, s.leds))
         seg = max(1, min(MAX_SEGMENTS, s.segments, leds, MAX_ZONES - zones))
-        if zones >= MAX_ZONES:
-            break
-        out.append(StripLayout(leds, seg, s.pin, s.x, s.y, s.angle, s.reverse, s.length_cm))
+        out.append(replace(s, leds=leds, segments=seg,
+                           split=min(0.95, max(0.05, float(s.split))),
+                           ratio=min(10.0, max(0.1, float(s.ratio)))))
+        per_board[s.controller] = per_board.get(s.controller, 0) + 1
         zones += seg
     return _fill_geometry(_fix_pins(out))
 
@@ -116,47 +187,134 @@ def _fill_geometry(strips: list[StripLayout]) -> list[StripLayout]:
 
 
 def _fix_pins(strips: list[StripLayout]) -> list[StripLayout]:
-    """Pines válidos y sin repetir (igual que fixPins en el firmware)."""
+    """Pines válidos y sin repetir dentro de cada placa (igual que fixPins en el firmware)."""
     order = list(CHANNEL_PINS) + [p for p in SAFE_PINS if p not in CHANNEL_PINS]
-    out, used = [], set()
-    for i, s in enumerate(strips):
-        pin = s.pin if s.pin in SAFE_PINS and s.pin not in used else CHANNEL_PINS[i]
-        if pin in used:
-            pin = next(p for p in order if p not in used)
-        used.add(pin)
+    out, used, idx = [], {}, {}
+    for s in strips:
+        u = used.setdefault(s.controller, set())
+        i = idx.get(s.controller, 0)
+        idx[s.controller] = i + 1
+        pin = s.pin if s.pin in SAFE_PINS and s.pin not in u else CHANNEL_PINS[i]
+        if pin in u:
+            pin = next(p for p in order if p not in u)
+        u.add(pin)
         out.append(replace(s, pin=pin))
     return out
 
 
 def free_pins(strips: list[StripLayout], index: int) -> list[int]:
-    """Pines que puede usar la tira `index` (los suyos y los que no usan las demás)."""
-    taken = {s.pin for i, s in enumerate(strips) if i != index}
+    """Pines que puede usar la tira `index` (los suyos y los que no usan las demás de su placa)."""
+    board = strips[index].controller
+    taken = {s.pin for i, s in enumerate(strips) if i != index and s.controller == board}
     return [p for p in SAFE_PINS if p not in taken]
 
 
 def needs_restart(old: list[StripLayout], new: list[StripLayout]) -> bool:
-    """Cambiar pines o el número de tiras obliga al ESP32 a reiniciarse (un segundo)."""
-    return [s.pin for s in old] != [s.pin for s in new]
+    """Cambiar pines o el número de tiras de una placa obliga a reiniciarla (un segundo)."""
+    return [(s.controller, s.pin) for s in old] != [(s.controller, s.pin) for s in new]
 
 
-def layout_to_config(strips: list[StripLayout], stage: tuple[float, float] | None = None) -> dict:
-    out: dict = {"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin, "x": s.x, "y": s.y,
-                             "angle": s.angle, "reverse": s.reverse, "length_cm": s.length_cm}
-                            for s in strips]}
+def layout_to_config(strips: list[StripLayout], stage: tuple[float, float] | None = None,
+                     controllers: list[Controller] | None = None) -> dict:
+    out: dict = {"strips": []}
+    for s in strips:
+        d = {"leds": s.leds, "segments": s.segments, "pin": s.pin, "x": s.x, "y": s.y,
+             "angle": s.angle, "reverse": s.reverse, "length_cm": s.length_cm}
+        if s.shape != "line":
+            d.update(shape=s.shape, bend=s.bend, split=s.split, ratio=s.ratio)
+        if s.controller:
+            d["controller"] = s.controller
+        out["strips"].append(d)
     if stage is not None:
         out["stage"] = {"width_m": round(stage[0], 2), "depth_m": round(stage[1], 2)}
+    if controllers is not None:
+        out["controllers"] = controllers_to_config(controllers)
     return out
+
+
+def length_m(strip: StripLayout) -> float:
+    return (strip.length_cm or strip.leds * CM_PER_LED) / 100.0
+
+
+def shape_local(strip: StripLayout, t: float, length: float) -> tuple[float, float]:
+    """Punto `t` (0..1 desde la entrada de datos) relativo al centro de la tira, sin girar, en las
+    unidades de `length`. Misma geometría que el firmware (shapeLocal) y el simulador."""
+    if strip.reverse:
+        t = 1 - t
+    t = min(1.0, max(0.0, t))
+    L = length
+    if strip.shape in ("arc", "circle"):
+        deg = 360.0 if strip.shape == "circle" else min(360.0, abs(strip.bend_deg))
+        if deg < 1:
+            return (t - 0.5) * L, 0.0
+        th = math.radians(deg)
+        r, ph = L / th, (t - 0.5) * th
+        sg = -1.0 if strip.shape == "arc" and strip.bend_deg < 0 else 1.0
+        return r * math.sin(ph), sg * (r * (1 + math.cos(th / 2)) / 2 - r * math.cos(ph))
+    if strip.shape == "corner":
+        sp = min(0.95, max(0.05, strip.split))
+        be = math.radians(strip.bend_deg)
+        cb, sb = math.cos(be), math.sin(be)
+        cu, cv = sp * L + (1 - sp) * L * cb, (1 - sp) * L * sb
+        mid_u = (min(0.0, cu) + max(sp * L, cu)) / 2
+        mid_v = (min(0.0, cv) + max(0.0, cv)) / 2
+        if t <= sp:
+            u, v = t * L, 0.0
+        else:
+            u, v = sp * L + (t - sp) * L * cb, (t - sp) * L * sb
+        return u - mid_u, v - mid_v
+    if strip.shape == "rect":
+        k = min(10.0, max(0.1, strip.ratio))
+        w, h, d = L * k / (2 * (k + 1)), L / (2 * (k + 1)), t * L
+        if d <= w:
+            return -w / 2 + d, -h / 2
+        if d <= w + h:
+            return w / 2, -h / 2 + (d - w)
+        if d <= 2 * w + h:
+            return w / 2 - (d - w - h), h / 2
+        return -w / 2, h / 2 - (d - 2 * w - h)
+    return (t - 0.5) * L, 0.0
+
+
+def strip_point(strip: StripLayout, t: float, stage: tuple[float, float]) -> tuple[float, float]:
+    """Punto `t` (0..1 desde la entrada de datos) de la tira en la sala, en metros."""
+    w, d = stage
+    u, v = shape_local(strip, t, length_m(strip))
+    a = math.radians(strip.angle)
+    return (strip.x * w + math.cos(a) * u - math.sin(a) * v,
+            strip.y * d + math.sin(a) * u + math.cos(a) * v)
+
+
+def strip_path(strip: StripLayout, stage: tuple[float, float], n: int | None = None) -> list[tuple[float, float]]:
+    """Puntos para dibujar la tira (desde la entrada de datos)."""
+    n = n or (2 if strip.shape == "line" else 3 if strip.shape == "corner" else 64)
+    if strip.shape == "corner":
+        sp = min(0.95, max(0.05, strip.split))
+        ts = [0.0, 1 - sp, 1.0] if strip.reverse else [0.0, sp, 1.0]
+    elif strip.shape == "rect":
+        k = min(10.0, max(0.1, strip.ratio))
+        w, h = k / (2 * (k + 1)), 1 / (2 * (k + 1))
+        ts = [0.0, w, w + h, 2 * w + h, 1.0]
+        ts = [1 - x for x in reversed(ts)] if strip.reverse else ts
+    else:
+        ts = [i / (n - 1) for i in range(n)]
+    return [strip_point(strip, t, stage) for t in ts]
 
 
 def stage_points(strip: StripLayout, stage: tuple[float, float]) -> tuple[tuple[float, float], tuple[float, float]]:
     """Extremos de la tira en metros (entrada de datos, final), vista desde arriba."""
-    import math
-    w, d = stage
-    cx, cy = strip.x * w, strip.y * d
-    half = (strip.length_cm or strip.leds * CM_PER_LED) / 200.0
-    dx, dy = math.cos(math.radians(strip.angle)) * half, math.sin(math.radians(strip.angle)) * half
-    a, b = (cx - dx, cy - dy), (cx + dx, cy + dy)
-    return (b, a) if strip.reverse else (a, b)
+    return strip_point(strip, 0.0, stage), strip_point(strip, 1.0, stage)
+
+
+def zone_centers(strips: list[StripLayout], stage: tuple[float, float]) -> list[int]:
+    """x del centro de cada zona en la sala, en ‰ del ancho (para ordenar la persecución)."""
+    out = []
+    for s in strips:
+        for c in range(s.segments):
+            a, b = c * s.leds // s.segments, (c + 1) * s.leds // s.segments
+            x, _ = strip_point(s, (a + b) / 2 / s.leds, stage)
+            out.append(int(min(1.0, max(0.0, x / stage[0])) * 1000 + 0.5))
+    return out
 
 
 def total_zones(strips: list[StripLayout]) -> int:
@@ -179,14 +337,42 @@ def describe(strips: list[StripLayout]) -> str:
     return f"{len(strips)} tiras · {total_zones(strips)} zonas ({'; '.join(parts)})"
 
 
+def _strip_params(s: StripLayout, w: float) -> dict:
+    d = {"leds": s.leds, "segments": s.segments, "pin": s.pin,
+         "x": round(s.x, 4), "y": round(s.y, 4), "angle": round(s.angle, 1),
+         "len": round(length_m(s) / w, 4), "rev": bool(s.reverse)}
+    if s.shape != "line":
+        d.update(shape=s.shape, bend=round(s.bend_deg, 1), split=round(s.split, 3), ratio=round(s.ratio, 3))
+    return d
+
+
 def layout_command(strips: list[StripLayout], stage: tuple[float, float] = DEFAULT_STAGE):
-    """Comando para el ESP32 (y el simulador): montaje + posición en la sala. `len` es el largo
-    en fracción del ancho de la sala (así el ESP32 calcula la x de cada luz)."""
+    """Comando con TODO el montaje (para el simulador o una sola placa): tiras + posición en la sala.
+    `len` es el largo en fracción del ancho de la sala (así el ESP32 calcula la x de cada luz)."""
     from .commands import LightCommand
     w, d = stage
-    return LightCommand("layout", {
-        "strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin,
-                    "x": round(s.x, 4), "y": round(s.y, 4), "angle": round(s.angle, 1),
-                    "len": round((s.length_cm or s.leds * CM_PER_LED) / 100.0 / w, 4),
-                    "rev": bool(s.reverse)} for s in strips],
-        "aspect": round(d / w, 4)})
+    return LightCommand("layout", {"strips": [_strip_params(s, w) for s in strips],
+                                   "aspect": round(d / w, 4)})
+
+
+def board_commands(strips: list[StripLayout], stage: tuple[float, float],
+                   boards: int) -> list[tuple[int, object]]:
+    """(placa, comando) para cada placa con tiras. Con una sola placa, el montaje completo; con
+    varias, cada una recibe sus tiras y la numeración común: `zone0` (su primera zona, desde 0),
+    `segs` (partes de todas las tiras) y `cx` (x de cada zona, ‰) para que la persecución recorra
+    todas las placas en orden."""
+    from .commands import LightCommand
+    if boards <= 1:
+        return [(0, layout_command(strips, stage))]
+    w, d = stage
+    segs = [s.segments for s in strips]
+    cx = zone_centers(strips, stage)
+    out = []
+    for b in range(boards):
+        own = [s for s in strips if s.controller == b]
+        first = sum(s.segments for s in strips if s.controller < b)   # tiras agrupadas por placa
+        if own:
+            out.append((b, LightCommand("layout", {
+                "strips": [_strip_params(s, w) for s in own], "aspect": round(d / w, 4),
+                "zone0": first, "segs": segs, "cx": cx})))
+    return out

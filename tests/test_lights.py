@@ -771,3 +771,122 @@ def test_simulator_gets_layout_with_stage_geometry():
     assert p["aspect"] == 0.5
     s = p["strips"][0]
     assert (s["x"], s["angle"], s["rev"], s["len"]) == (0.25, 180.0, True, 0.2)   # 100 cm / 5 m
+
+
+def test_shapes_match_firmware_geometry():
+    """Mismos puntos que el firmware (esp32/test_host/test_core.cpp, «formas»)."""
+    import math
+    from rkbx_practice.lights.layout import StripLayout, shape_local, strip_path
+    circ = StripLayout(40, 4, shape="circle")
+    r = 0.6 / (2 * math.pi)
+    for t, (u, v) in ((0.0, (0, r)), (0.25, (-r, 0)), (0.5, (0, -r))):
+        cu, cv = shape_local(circ, t, 0.6)
+        assert abs(cu - u) < 1e-6 and abs(cv - v) < 1e-6
+    arc = StripLayout(20, 2, shape="arc")                       # 180° por defecto, hacia arriba
+    assert shape_local(arc, 0.5, 0.6)[1] < shape_local(arc, 0.0, 0.6)[1]
+    ele = StripLayout(20, 2, shape="corner")                    # esquina en L (90°) centrada
+    assert [round(x, 4) for x in shape_local(ele, 0.0, 1.0)] == [-0.25, -0.25]
+    assert [round(x, 4) for x in shape_local(ele, 1.0, 1.0)] == [0.25, 0.25]
+    box = StripLayout(20, 4, shape="rect")                      # marco 0,4 × 0,2
+    assert [round(x, 4) for x in shape_local(box, 0.0, 1.2)] == [-0.2, -0.1]
+    assert [round(x, 4) for x in shape_local(box, 0.5, 1.2)] == [0.2, 0.1]
+    rev = StripLayout(20, 4, shape="rect", reverse=True)
+    assert [round(x, 4) for x in shape_local(rev, 1.0, 1.2)] == [-0.2, -0.1]
+    # dibujo: la esquina y el marco se dibujan por sus vértices
+    ele = StripLayout(20, 2, x=0.5, y=0.5, length_cm=100, shape="corner")
+    assert len(strip_path(ele, (4.0, 3.0))) == 3
+    assert len(strip_path(StripLayout(20, 4, x=0.5, y=0.5, length_cm=120, shape="rect"), (4.0, 3.0))) == 5
+
+
+def test_shape_saved_and_sent_in_layout():
+    from rkbx_practice.lights.layout import layout_command, layout_to_config, normalize_layout
+    lay = normalize_layout({"strips": [{"leds": 20, "segments": 2, "shape": "arc", "bend": -90},
+                                       {"leds": 14, "segments": 3, "shape": "nope"}]})
+    assert (lay[0].shape, lay[0].bend_deg, lay[1].shape) == ("arc", -90.0, "line")
+    assert normalize_layout(layout_to_config(lay)) == lay
+    p = layout_command(lay, (4.0, 3.0)).params["strips"]
+    assert p[0]["shape"] == "arc" and p[0]["bend"] == -90.0 and "shape" not in p[1]
+
+
+def test_several_boards_group_strips_and_number_zones():
+    from rkbx_practice.lights.layout import (board_commands, controllers_from, layout_to_config,
+                                             needs_restart, normalize_layout)
+    raw = {"controllers": [{"name": "Cabina"}, {"name": "Pared", "address": "192.168.1.60"}],
+           "strips": [{"leds": 9, "segments": 3, "controller": 1, "pin": 25},
+                      {"leds": 14, "segments": 3}, {"leds": 14, "segments": 2, "controller": 0},
+                      {"leds": 6, "segments": 1, "controller": 7}]}       # placa que no existe → la 1
+    ctls = controllers_from(raw, ["rkbx-luces.local"])
+    assert [c.name for c in ctls] == ["Cabina", "Pared"]
+    assert ctls[0].address == ["rkbx-luces.local"] and ctls[1].address == ["192.168.1.60"]
+    lay = normalize_layout(raw)
+    assert [(s.controller, s.segments) for s in lay] == [(0, 3), (0, 2), (0, 1), (1, 3)]
+    assert [s.pin for s in lay] == [25, 26, 27, 25]          # cada placa con sus pines
+    cmds = dict(board_commands(lay, (4.0, 3.0), 2))
+    b1, b2 = cmds[0].params, cmds[1].params
+    assert len(b1["strips"]) == 3 and b1["zone0"] == 0 and len(b2["strips"]) == 1 and b2["zone0"] == 6
+    assert b2["segs"] == [3, 2, 1, 3] and len(b2["cx"]) == 9 and all(0 <= x <= 1000 for x in b2["cx"])
+    assert dict(board_commands(lay, (4.0, 3.0), 1))[0].params.get("zone0") is None   # una placa
+    # pasar una tira a otra placa obliga a reiniciar
+    from dataclasses import replace
+    moved = normalize_layout(layout_to_config(lay[:2] + [replace(lay[2], controller=1)] + lay[3:],
+                                              controllers=ctls))
+    assert needs_restart(lay, moved)
+    cfg = layout_to_config(lay, controllers=ctls)
+    assert cfg["controllers"] == [{"name": "Cabina", "address": ["rkbx-luces.local"]},
+                                  {"name": "Pared", "address": ["192.168.1.60"]}]
+
+
+def test_udp_sender_groups_send_layout_to_each_board():
+    import socket
+    from rkbx_practice.lights.commands import LightCommand
+    from rkbx_practice.lights.udp import UdpSender
+    socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
+    for s in socks:
+        s.bind(("127.0.0.1", 0))
+        s.settimeout(1.0)
+    ports = [s.getsockname()[1] for s in socks]
+    # mismo puerto para todas las placas en real; aquí, una IP de bucle distinta por placa
+    tx = UdpSender("127.0.0.1", ports[0], background=False)
+    tx.set_groups([["127.0.0.1"], ["127.0.0.2"]])
+    assert tx.targets_for(0) == [("127.0.0.1", ports[0])] and tx.targets_for(1) == [("127.0.0.2", ports[0])]
+    tx.add_target("127.0.0.1", ports[2])
+    assert tx.targets_for("extra") == [("127.0.0.1", ports[2])]
+    assert tx.send(LightCommand("flash"), group="extra")
+    assert socks[2].recvfrom(2048)[0].startswith(b'{"fx":"flash"')
+    assert ("127.0.0.1", ports[2]) in tx.targets and len(tx.targets) == 3
+    assert " | " in tx.describe()
+    for s in socks:
+        s.close()
+    tx.close()
+
+
+def test_manager_sends_each_board_its_strips(library, tmp_path):
+    from rkbx_practice.config import load_config
+    from rkbx_practice.library.anlz import BeatGridCache
+    from rkbx_practice.lights.layout import Controller, StripLayout
+    from rkbx_practice.lights.manager import LightsManager
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l")}}), encoding="utf-8")
+    cfg = load_config(cfg_path)
+    sent = []
+
+    class Sender:
+        groups = [[]]
+
+        def send(self, cmd, group=None):
+            sent.append((group, cmd))
+            return True
+
+        def set_groups(self, groups):
+            self.groups = groups
+
+    mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
+    ctls = [Controller("A", ["a.local"]), Controller("B", ["b.local"])]
+    assert mgr.set_layout([StripLayout(14, 3, controller=1), StripLayout(14, 3)], save=True, controllers=ctls)
+    assert mgr.sender.groups == [["a.local"], ["b.local"]]
+    layouts = [(g, c.params) for g, c in sent if c.fx == "layout"]
+    assert [g for g, _ in layouts] == [0, 1, "extra"]
+    assert layouts[1][1]["zone0"] == 3 and len(layouts[2][1]["strips"]) == 2      # simulador: todo
+    assert [c.name for c in mgr.controllers] == ["A", "B"]
+    saved = json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))
+    assert saved["lights"]["layout"]["strips"][1]["controller"] == 1

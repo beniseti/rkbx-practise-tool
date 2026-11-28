@@ -249,19 +249,102 @@ int main() {
   StripLayout two[2] = {{10, 2, 0}, {10, 2, 0}};
   st.setLayout(two, 2);
   // tira 1 a la izquierda; tira 2 a la derecha, con el cable entrando por la derecha (reverse)
-  StripGeometry geo[2] = {{0.25f, 0.5f, 0.0f, 0.4f, false}, {0.75f, 0.5f, 0.0f, 0.4f, true}};
+  StripGeometry geo[2] = {{0.25f, 0.5f, 0.0f, 0.4f, false, 0, 0.0f, 0.5f, 2.0f},
+                          {0.75f, 0.5f, 0.0f, 0.4f, true, 0, 0.0f, 0.5f, 2.0f}};
   st.setGeometry(geo, 2);
   CHECK(fabsf(st.stageX(0, 0.0f) - 0.05f) < 1e-4f && fabsf(st.stageX(0, 1.0f) - 0.45f) < 1e-4f);
   CHECK(fabsf(st.stageX(1, 0.0f) - 0.95f) < 1e-4f);              // invertida: empieza a la derecha
   // zonas de izquierda a derecha: 1, 2 (tira 1) y luego 4, 3 (tira 2 invertida)
   CHECK(st.zoneCenterX(0) < st.zoneCenterX(1) && st.zoneCenterX(1) < st.zoneCenterX(3) &&
         st.zoneCenterX(3) < st.zoneCenterX(2));
-  StripGeometry vert[1] = {{0.5f, 0.5f, 90.0f, 0.8f, false}};   // vertical: misma x en toda la tira
+  StripGeometry vert[1] = {{0.5f, 0.5f, 90.0f, 0.8f, false, 0, 0.0f, 0.5f, 2.0f}};   // vertical: misma x en toda la tira
   Engine sv;
   StripLayout one[1] = {{10, 1, 0}};
   sv.setLayout(one, 1);
   sv.setGeometry(vert, 1);
   CHECK(fabsf(sv.stageX(0, 0.0f) - sv.stageX(0, 1.0f)) < 1e-4f);
+
+  // --- formas: arco, círculo, esquina en L y rectángulo (misma geometría que layout.py)
+  CHECK(parseShape("arc") == Shape::Arc && parseShape("anillo") == Shape::Circle &&
+        parseShape("corner") == Shape::Corner && parseShape("rect") == Shape::Rect &&
+        parseShape("otra") == Shape::Line);
+  float cu, cv;
+  StripGeometry circ = {0.5f, 0.5f, 0.0f, 0.6f, false, (uint8_t)Shape::Circle, 0.0f, 0.5f, 2.0f};
+  float r = 0.6f / (2 * 3.14159265f);
+  shapeLocal(circ, 0.0f, cu, cv);                                  // empieza abajo
+  CHECK(fabsf(cu) < 1e-4f && fabsf(cv - r) < 1e-4f);
+  shapeLocal(circ, 0.25f, cu, cv);                                 // un cuarto: a la izquierda
+  CHECK(fabsf(cu + r) < 1e-4f && fabsf(cv) < 1e-4f);
+  shapeLocal(circ, 0.5f, cu, cv);                                  // mitad: arriba
+  CHECK(fabsf(cu) < 1e-4f && fabsf(cv + r) < 1e-4f);
+  StripGeometry arc = {0.5f, 0.5f, 0.0f, 0.6f, false, (uint8_t)Shape::Arc, 180.0f, 0.5f, 2.0f};
+  float ua, va, ub, vb;
+  shapeLocal(arc, 0.0f, ua, va);
+  shapeLocal(arc, 0.5f, ub, vb);
+  CHECK(ua < 0 && fabsf(ub) < 1e-4f && vb < va);                 // el centro del arco queda arriba
+  StripGeometry ele = {0.5f, 0.5f, 0.0f, 1.0f, false, (uint8_t)Shape::Corner, 90.0f, 0.5f, 2.0f};
+  shapeLocal(ele, 0.0f, ua, va);
+  shapeLocal(ele, 1.0f, ub, vb);
+  CHECK(fabsf(ua + 0.25f) < 1e-4f && fabsf(va + 0.25f) < 1e-4f);  // esquina en L centrada
+  CHECK(fabsf(ub - 0.25f) < 1e-4f && fabsf(vb - 0.25f) < 1e-4f);
+  StripGeometry box = {0.5f, 0.5f, 0.0f, 1.2f, false, (uint8_t)Shape::Rect, 0.0f, 0.5f, 2.0f};
+  shapeLocal(box, 0.0f, ua, va);                                 // marco 0,4 × 0,2: esquina sup. izq.
+  CHECK(fabsf(ua + 0.2f) < 1e-4f && fabsf(va + 0.1f) < 1e-4f);
+  shapeLocal(box, 0.5f, ua, va);                                 // mitad: esquina inf. der.
+  CHECK(fabsf(ua - 0.2f) < 1e-4f && fabsf(va - 0.1f) < 1e-4f);
+  box.reverse = true;                                            // al revés: empieza por el final
+  shapeLocal(box, 1.0f, ub, vb);
+  CHECK(fabsf(ub + 0.2f) < 1e-4f && fabsf(vb + 0.1f) < 1e-4f);
+  Engine sc;
+  StripLayout ring[1] = {{40, 4, 0}};
+  sc.setLayout(ring, 1);
+  StripGeometry ringG[1] = {circ};
+  sc.setGeometry(ringG, 1);
+  // anillo: zonas abajo-izq, arriba-izq, arriba-der, abajo-der → persecución 1, 2 a la izquierda
+  CHECK(sc.zoneCenterX(0) < 0.5f && sc.zoneCenterX(1) < 0.5f && sc.zoneCenterX(2) > 0.5f &&
+        sc.zoneCenterX(3) > 0.5f);
+
+  // --- varias placas: numeración común de zonas
+  // Placa 2 de un montaje con 3 tiras de 3 partes (placa 1: tiras 1-2 → zonas 1-6; placa 2: tira 3 → 7-9)
+  Engine b2;
+  Command ml;
+  ml.fx = Fx::Layout;
+  ml.layoutCount = 1;
+  ml.layout[0] = StripLayout{9, 3, 25};
+  ml.globalCount = 3;
+  ml.globalSegs[0] = ml.globalSegs[1] = ml.globalSegs[2] = 3;
+  ml.zone0 = 6;
+  ml.cxCount = 9;
+  const uint16_t cxs[9] = {100, 200, 300, 400, 500, 600, 700, 800, 900};
+  for (int i = 0; i < 9; ++i) ml.cx[i] = cxs[i];
+  b2.apply(ml, 0);
+  CHECK(b2.zoneCount() == 9 && b2.localZoneCount() == 3 && b2.zone0() == 6);
+  RGB p2[9];
+  RGB* p2out[1] = {p2};
+  Command odd;
+  odd.fx = Fx::Color;
+  odd.hasColor = parseColor("verde", odd.color);
+  odd.zoneMask = parseZones("odd", b2.globalSegments(), b2.globalStripCount());   // 1,3,5,7,9
+  b2.apply(odd, 10);
+  b2.render(500, p2out);
+  CHECK(p2[0].g == 255 && p2[3].g == 0 && p2[6].g == 255);       // zonas 7 y 9 sí, 8 no
+  Command s3;
+  s3.fx = Fx::Color;
+  s3.hasColor = parseColor("rojo", s3.color);
+  s3.zoneMask = parseZones("strip:3", b2.globalSegments(), b2.globalStripCount());
+  b2.apply(s3, 20);
+  b2.render(600, p2out);
+  CHECK(p2[0].r == 255 && p2[8].r == 255);
+  Command mc;                                                    // persecución: zona 7 = paso 7 de 9
+  mc.fx = Fx::Chase;
+  mc.bpm = 60;
+  mc.beats = 1;
+  mc.hasColor = parseColor("blanco", mc.color);
+  b2.apply(mc, 0);
+  b2.render(6500, p2out);                                        // paso 6 (desde 0) → zona 7 encendida
+  CHECK(p2[0].r > 150 && p2[4].r < 40);
+  b2.render(1500, p2out);                                        // paso 1 → otra placa
+  CHECK(p2[0].r < 40);
 
   if (failures) {
     printf("%d fallos\n", failures);

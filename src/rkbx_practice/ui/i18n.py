@@ -254,6 +254,47 @@ EN: dict[str, str] = {
     "Girar a la izquierda": "Rotate left",
     "Girar a la derecha": "Rotate right",
     "También con la rueda del ratón (Mayús = de 5 en 5)": "Also with the mouse wheel (Shift = 5° steps)",
+    # Formas y varias placas
+    "Placa {n}": "Board {n}",
+    "Nombre en la red (rkbx-luces-2.local) o IP. Varias, separadas por comas.":
+        "Network name (rkbx-luces-2.local) or IP. Several, separated by commas.",
+    "Nombre": "Name",
+    "Dónde está en la red": "Where it is on the network",
+    "Cada placa se programa con su número (placa {n}: «pio run -e placa{n} -t upload»; la 1, sin -e) y se llama rkbx-luces-{n}.local. Con varias placas, todas tienen que estar en la Wi-Fi de casa.":
+        "Each board is flashed with its number (board {n}: “pio run -e placa{n} -t upload”; board 1 "
+        "without -e) and is called rkbx-luces-{n}.local. With several boards, all of them must be on "
+        "the home Wi-Fi.",
+    "Va en la placa": "On board",
+    "A qué placa ESP32 va conectado el cable de datos de esta tira":
+        "Which ESP32 board this strip's data cable is connected to",
+    "Añade tus tiras (hasta 8 por placa) y dile cuántas luces tiene cada una y en cuántas partes la quieres dividir. Cada parte de color puede tener su propio efecto. Toca una parte para verla encenderse.":
+        "Add your strips (up to 8 per board) and tell it how many lights each one has and how many "
+        "parts to split it into. Each coloured part can have its own effect. Tap a part to see it light up.",
+    "Placas:": "Boards:",
+    "＋ Añadir placa": "＋ Add board",
+    "Otra placa ESP32 con sus propias tiras (hasta {n})": "Another ESP32 board with its own strips (up to {n})",
+    "Quitar placa": "Remove board",
+    "{name}: {address}. Clic para cambiar el nombre o la dirección.":
+        "{name}: {address}. Click to change the name or the address.",
+    "Máximo {n} tiras por placa": "Maximum {n} strips per board",
+    "{n} placas": "{n} boards",
+    "Forma": "Shape",
+    "Recta": "Straight",
+    "Arco": "Arc",
+    "Círculo": "Circle",
+    "Esquina en L": "L corner",
+    "Rectángulo": "Rectangle",
+    "Curvatura": "Curvature",
+    "Cuánto se curva: 90° = un cuarto de círculo, 180° = medio círculo":
+        "How much it bends: 90° = a quarter circle, 180° = half a circle",
+    "Giro de la esquina": "Corner angle",
+    "90° = esquina en L": "90° = L corner",
+    "Dónde dobla": "Where it bends",
+    "En qué punto del largo de la tira está la esquina (desde la entrada del cable)":
+        "Where along the strip the corner is (from the cable input)",
+    "Proporción (ancho ÷ alto)": "Proportion (width ÷ height)",
+    "⇅  Hacia el otro lado": "⇅  Other way",
+    "La curva o la esquina se dobla hacia el lado contrario": "The curve or corner bends the other way",
 }
 
 

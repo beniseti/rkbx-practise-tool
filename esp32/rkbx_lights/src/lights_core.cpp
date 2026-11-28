@@ -148,8 +148,16 @@ uint8_t brightnessFromPercent(float pct) {
 }
 
 uint64_t parseZones(const char* spec, const StripLayout* strips, int n) {
+  uint8_t segs[MAX_GLOBAL_STRIPS];
+  if (n > MAX_GLOBAL_STRIPS) n = MAX_GLOBAL_STRIPS;
+  for (int i = 0; i < n; ++i) segs[i] = strips[i].segments;
+  return parseZones(spec, segs, n);
+}
+
+uint64_t parseZones(const char* spec, const uint8_t* segments, int n) {
   int total = 0;
-  for (int i = 0; i < n; ++i) total += strips[i].segments;
+  for (int i = 0; i < n; ++i) total += segments[i];
+  if (total > MAX_ZONES) total = MAX_ZONES;
   uint64_t all = total >= 64 ? ~(uint64_t)0 : (((uint64_t)1 << total) - 1);
   if (!spec || !*spec || ieq(spec, "all") || ieq(spec, "todas")) return all;
   if (ieq(spec, "odd") || ieq(spec, "impares")) {
@@ -176,8 +184,8 @@ uint64_t parseZones(const char* spec, const StripLayout* strips, int n) {
     uint64_t m = 0;
     int z = 1;
     for (int s = 0; s < n; ++s)
-      for (int c = 1; c <= strips[s].segments; ++c, ++z)
-        if ((strip && s + 1 == k) || (section && c == k)) m |= bit(z);
+      for (int c = 1; c <= segments[s]; ++c, ++z)
+        if (z <= MAX_ZONES && ((strip && s + 1 == k) || (section && c == k))) m |= bit(z);
     return m;
   }
   uint64_t m = 0;   // lista "1,5,9"
@@ -218,6 +226,80 @@ uint64_t zonesFromList(const int* list, int n, int strips, int sections) {
 }
 
 // ---------------------------------------------------------------------------
+// Formas (vista desde arriba). Misma geometría que layout.py (shape_local) y el simulador.
+Shape parseShape(const char* n) {
+  if (!n) return Shape::Line;
+  if (ieq(n, "arc") || ieq(n, "arco") || ieq(n, "curve")) return Shape::Arc;
+  if (ieq(n, "circle") || ieq(n, "circulo") || ieq(n, "ring") || ieq(n, "anillo")) return Shape::Circle;
+  if (ieq(n, "corner") || ieq(n, "esquina") || ieq(n, "l")) return Shape::Corner;
+  if (ieq(n, "rect") || ieq(n, "rectangle") || ieq(n, "marco")) return Shape::Rect;
+  return Shape::Line;
+}
+
+void shapeLocal(const StripGeometry& g, float t, float& u, float& v) {
+  if (g.reverse) t = 1 - t;
+  t = clamp01(t);
+  const float L = g.len;
+  u = (t - 0.5f) * L;
+  v = 0;
+  switch ((Shape)g.shape) {
+    case Shape::Arc:
+    case Shape::Circle: {
+      // Arco de `bend` grados (círculo = 360) centrado en su caja; bend > 0 se curva hacia arriba.
+      float deg = (Shape)g.shape == Shape::Circle ? 360.0f : fabsf(g.bend);
+      if (deg < 1) return;                                   // casi recta
+      if (deg > 360) deg = 360;
+      float th = deg * PI_F / 180.0f, r = L / th, ph = (t - 0.5f) * th;
+      float sg = ((Shape)g.shape == Shape::Arc && g.bend < 0) ? -1.0f : 1.0f;
+      u = r * sinf(ph);
+      v = sg * (r * (1 + cosf(th / 2)) / 2 - r * cosf(ph));
+      return;
+    }
+    case Shape::Corner: {
+      // Recta, giro de `bend` grados (90 = esquina en L) en `split` del largo, y recta.
+      float sp = g.split < 0.05f ? 0.05f : (g.split > 0.95f ? 0.95f : g.split);
+      float be = g.bend * PI_F / 180.0f, cb = cosf(be), sb = sinf(be);
+      float cxu = sp * L + (1 - sp) * L * cb;                // tercer vértice
+      float cxv = (1 - sp) * L * sb;
+      float minU = 0 < cxu ? 0 : cxu, maxU = sp * L > cxu ? sp * L : cxu;
+      float minV = 0 < cxv ? 0 : cxv, maxV = 0 > cxv ? 0 : cxv;
+      if (t <= sp) {
+        u = t * L;
+        v = 0;
+      } else {
+        u = sp * L + (t - sp) * L * cb;
+        v = (t - sp) * L * sb;
+      }
+      u -= (minU + maxU) / 2;
+      v -= (minV + maxV) / 2;
+      return;
+    }
+    case Shape::Rect: {
+      // Marco de proporción `ratio` (ancho/alto): arriba →, derecha ↓, abajo ←, izquierda ↑.
+      float k = g.ratio < 0.1f ? 0.1f : (g.ratio > 10 ? 10 : g.ratio);
+      float w = L * k / (2 * (k + 1)), h = L / (2 * (k + 1)), d = t * L;
+      if (d <= w) {
+        u = -w / 2 + d;
+        v = -h / 2;
+      } else if (d <= w + h) {
+        u = w / 2;
+        v = -h / 2 + (d - w);
+      } else if (d <= 2 * w + h) {
+        u = w / 2 - (d - w - h);
+        v = h / 2;
+      } else {
+        u = -w / 2;
+        v = h / 2 - (d - 2 * w - h);
+      }
+      return;
+    }
+    case Shape::Line:
+    default:
+      return;
+  }
+}
+
+// ---------------------------------------------------------------------------
 void Engine::begin(int strips, int sections, int pixelsPerStrip) {
   StripLayout l[MAX_STRIPS];
   int n = uniform(l, strips < 1 ? 1 : strips, sections, pixelsPerStrip);
@@ -240,14 +322,16 @@ void Engine::setLayout(const StripLayout* strips, int n) {
   }
   zoneStart_[MAX_STRIPS] = zones_n_;
   for (auto& z : zones_) z = Zone();
+  globalSet_ = false;                  // la numeración común llega después (setGlobal)
   if (!geomSet_) defaultGeometry();
   computeCenters();
 }
 
 void Engine::defaultGeometry() {
   for (int s = 0; s < MAX_STRIPS; ++s) {
-    geom_[s] = StripGeometry{0.5f, (s + 1.0f) / (strips_ + 1.0f), 0.0f, 0.6f, false};
+    geom_[s] = StripGeometry{0.5f, (s + 1.0f) / (strips_ + 1.0f), 0.0f, 0.6f, false, 0, 0.0f, 0.5f, 2.0f};
     cos_[s] = 1.0f;
+    sin_[s] = 0.0f;
   }
 }
 
@@ -257,25 +341,70 @@ void Engine::setGeometry(const StripGeometry* g, int n) {
   for (int s = 0; s < n; ++s) {
     geom_[s] = g[s];
     if (geom_[s].len < 0) geom_[s].len = 0;
+    if (geom_[s].shape > (uint8_t)Shape::Rect) geom_[s].shape = 0;
     cos_[s] = cosf(geom_[s].angle * PI_F / 180.0f);
+    sin_[s] = sinf(geom_[s].angle * PI_F / 180.0f);
   }
   geomSet_ = true;
   computeCenters();
 }
 
+void Engine::setGlobal(const uint8_t* segments, int n, int zone0, const uint16_t* cx, int ncx) {
+  globalSet_ = n > 0 && segments;
+  if (globalSet_) {
+    if (n > MAX_GLOBAL_STRIPS) n = MAX_GLOBAL_STRIPS;
+    gStrips_ = n;
+    gZones_ = 0;
+    for (int i = 0; i < n; ++i) {
+      gSegs_[i] = segments[i];
+      gZones_ += segments[i];
+    }
+    if (gZones_ > MAX_ZONES) gZones_ = MAX_ZONES;
+    zone0_ = zone0 < 0 ? 0 : zone0;
+    if (zone0_ + zones_n_ > gZones_) zone0_ = gZones_ - zones_n_ < 0 ? 0 : gZones_ - zones_n_;
+    for (auto& z : zones_) z = Zone();
+  }
+  computeCenters();                                    // centros propios (y numeración local si n = 0)
+  if (globalSet_)
+    for (int z = 0; z < gZones_; ++z)
+      gCx_[z] = (cx && z < ncx) ? cx[z] : (z >= zone0_ && z < zone0_ + zones_n_ ? gCx_[z] : 500);
+}
+
+void Engine::applyLayout(const Command& c) {
+  if (c.layoutCount) setLayout(c.layout, c.layoutCount);
+  if (c.hasGeometry) setGeometry(c.geometry, c.layoutCount);
+  setGlobal(c.globalSegs, c.globalCount, c.zone0, c.cx, c.cxCount);
+}
+
 float Engine::stageX(int strip, float t) const {
   const StripGeometry& g = geom_[strip];
-  if (g.reverse) t = 1 - t;
-  float sx = g.x + cos_[strip] * (t - 0.5f) * g.len;
+  float u, v;
+  shapeLocal(g, t, u, v);
+  float sx = g.x + cos_[strip] * u - sin_[strip] * v;
   return sx < 0 ? 0 : (sx > 1 ? 1 : sx);
 }
 
+void Engine::computeStrip(int s) {
+  const StripLayout& l = layout_[s];
+  for (int i = 0; i < l.pixels && i < MAX_PIXELS; ++i)
+    sx_[s][i] = (uint16_t)(stageX(s, (i + 0.5f) / l.pixels) * 65535.0f + 0.5f);
+}
+
 void Engine::computeCenters() {
+  // x de cada luz (tabla: las formas curvas no se recalculan en cada fotograma) y de cada zona.
+  if (!globalSet_) {
+    gStrips_ = strips_;
+    gZones_ = zones_n_;
+    zone0_ = 0;
+    for (int s = 0; s < MAX_GLOBAL_STRIPS; ++s) gSegs_[s] = s < strips_ ? layout_[s].segments : 0;
+  }
   for (int s = 0; s < strips_; ++s) {
+    computeStrip(s);
     const StripLayout& l = layout_[s];
     for (int c = 0; c < l.segments; ++c) {
       float t = (segmentStart(s, c) + segmentStart(s, c + 1)) * 0.5f / (l.pixels ? l.pixels : 1);
-      zoneCenter_[zoneStart_[s] + c] = stageX(s, t);
+      int z = zone0_ + zoneStart_[s] + c;
+      if (z < MAX_ZONES) gCx_[z] = (uint16_t)(stageX(s, t) * 1000.0f + 0.5f);
     }
   }
 }
@@ -308,7 +437,7 @@ void Engine::apply(const Command& c, uint32_t now) {
     return;
   }
   if (c.fx == Fx::Layout) {
-    if (c.layoutCount) setLayout(c.layout, c.layoutCount);
+    applyLayout(c);
     return;
   }
   if (c.fx == Fx::Brightness) return;     // lo aplica main.cpp (brillo global de FastLED)
@@ -321,11 +450,12 @@ void Engine::apply(const Command& c, uint32_t now) {
     if (c.zoneMask & ((uint64_t)1 << zi)) ++count;
   for (int zi = 0; zi < total; ++zi) {
     if (!(c.zoneMask & ((uint64_t)1 << zi))) continue;
-    // Persecución: orden de las zonas de izquierda a derecha en la sala (diseñador de escenario).
+    // Persecución: orden de las zonas de izquierda a derecha en la sala (diseñador de escenario),
+    // contando las de todas las placas (cada placa calcula lo mismo y dibuja solo las suyas).
     int pos = 0;
     for (int zj = 0; zj < total; ++zj)
       if ((c.zoneMask & ((uint64_t)1 << zj)) &&
-          (zoneCenter_[zj] < zoneCenter_[zi] || (zoneCenter_[zj] == zoneCenter_[zi] && zj < zi)))
+          (gCx_[zj] < gCx_[zi] || (gCx_[zj] == gCx_[zi] && zj < zi)))
         ++pos;
     Zone& z = zones_[zi];
     auto setBase = [&](Base b) {
@@ -509,12 +639,14 @@ void Engine::render(uint32_t now, RGB* const* out) const {
     const StripLayout& l = layout_[s];
     if (strip) {
       for (int c = 0; c < l.segments; ++c) {
-        int zone = zoneStart_[s] + c;
+        int zone = zone0_ + zoneStart_[s] + c;               // numeración común a todas las placas
+        if (zone >= MAX_ZONES) break;
         const Zone& z = zones_[zone];
         int a = segmentStart(s, c), n = segmentStart(s, c + 1) - a;
         for (int i = 0; i < n; ++i) {
           float x = (a + i + 0.5f) / (float)l.pixels;        // posición a lo largo de la tira
-          strip[a + i] = ledColor(z, now, zone, i, n, x, stageX(s, x), s, k0 + a + i);
+          float sx = sx_[s][a + i] / 65535.0f;               // posición en la sala
+          strip[a + i] = ledColor(z, now, zone, i, n, x, sx, s, k0 + a + i);
         }
       }
     }

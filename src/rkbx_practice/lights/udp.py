@@ -4,6 +4,10 @@ El ESP32 puede estar en la Wi-Fi de casa o en su propia Wi-Fi (192.168.4.1), as�
 `lights.esp32_ip` admite una lista de direcciones y nombres (``rkbx-luces.local``, mDNS). Los
 nombres se resuelven en segundo plano (nunca en el bucle en vivo) y se vuelven a resolver cada
 `RESOLVE_EVERY_S` por si cambia la red. Se envía a todas las direcciones distintas resueltas.
+
+Varias placas: `groups` = una lista de direcciones por placa. Los efectos van a todas; el montaje
+(`layout`) se envía a cada placa por separado con `send(cmd, group=i)`, y `group="extra"` envía solo
+a los destinos añadidos (el simulador).
 """
 
 from __future__ import annotations
@@ -37,31 +41,52 @@ def _resolve(host: str, port: int) -> str | None:
         return None
 
 
+def _as_list(host) -> list[str]:
+    return [host] if isinstance(host, str) else [str(h) for h in (host or [])]
+
+
 class UdpSender:
-    def __init__(self, host: str | list[str], port: int, *, resolver=_resolve, background: bool = True):
-        hosts = [host] if isinstance(host, str) else [str(h) for h in host]
+    def __init__(self, host: str | list[str], port: int, *, resolver=_resolve, background: bool = True,
+                 groups: list | None = None):
         self.port = int(port)
-        self.hosts = [h for h in hosts if h]
         self._resolver = resolver
-        self._resolved: dict[str, str | None] = {h: (h if _is_ip(h) else None) for h in self.hosts}
+        self._resolved: dict[str, str | None] = {}
         self._extra: list[tuple[str, int]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setblocking(False)
         self.sent = 0
         self.errors = 0
-        names = [h for h in self.hosts if not _is_ip(h)]
-        if names:
-            if background:
-                threading.Thread(target=self._resolve_loop, args=(names,), daemon=True,
-                                 name="lights-resolve").start()
-            else:
+        self._background = background
+        self._resolving = False
+        self.set_groups(groups if groups else [_as_list(host)])
+
+    def set_groups(self, groups: list) -> None:
+        """Direcciones de cada placa (lista de listas). Los nombres nuevos se resuelven aparte."""
+        groups = [[h for h in _as_list(g) if h] for g in groups]
+        hosts: list[str] = []
+        for g in groups:
+            hosts += [h for h in g if h not in hosts]
+        with self._lock:
+            self.groups = groups
+            self.hosts = hosts
+            for h in hosts:
+                self._resolved.setdefault(h, h if _is_ip(h) else None)
+        if any(not _is_ip(h) for h in hosts):
+            if not self._background:
                 self.resolve_now()
+            elif self._resolving:
+                self._wake.set()                  # placa nueva: buscarla ya, sin esperar 30 s
+            else:
+                self._resolving = True
+                threading.Thread(target=self._resolve_loop, args=(None,), daemon=True,
+                                 name="lights-resolve").start()
 
     # -- resolución --------------------------------------------------------
     def resolve_now(self) -> None:
-        for h in self.hosts:
+        for h in list(self.hosts):
             if not _is_ip(h):
                 ip = self._resolver(h, self.port)
                 with self._lock:
@@ -69,24 +94,32 @@ class UdpSender:
                         log.info("Luces: %s → %s", h, ip or "no encontrado")
                     self._resolved[h] = ip
 
-    def _resolve_loop(self, names: list[str]) -> None:
+    def _resolve_loop(self, _names=None) -> None:
         while not self._stop.is_set():
             self.resolve_now()
-            self._stop.wait(RESOLVE_EVERY_S)
+            self._wake.wait(RESOLVE_EVERY_S)
+            self._wake.clear()
 
     # -- destinos ----------------------------------------------------------
     @property
     def targets(self) -> list[tuple[str, int]]:
         """Direcciones a las que se envía ahora mismo (sin repetidas)."""
+        return self.targets_for(None)
+
+    def targets_for(self, group=None) -> list[tuple[str, int]]:
+        """Destinos de una placa (`group` = índice), solo los añadidos ("extra") o todos (None)."""
         out: list[tuple[str, int]] = []
         with self._lock:
-            for h in self.hosts:
-                ip = self._resolved.get(h)
-                if ip and (ip, self.port) not in out:
-                    out.append((ip, self.port))
-            for t in self._extra:
-                if t not in out:
-                    out.append(t)
+            if group != "extra":
+                hosts = self.hosts if group is None else (self.groups[group] if 0 <= group < len(self.groups) else [])
+                for h in hosts:
+                    ip = self._resolved.get(h)
+                    if ip and (ip, self.port) not in out:
+                        out.append((ip, self.port))
+            if group is None or group == "extra":
+                for t in self._extra:
+                    if t not in out:
+                        out.append(t)
         return out
 
     @property
@@ -95,17 +128,22 @@ class UdpSender:
         return t[0] if t else (self.hosts[0] if self.hosts else "", self.port)
 
     def describe(self) -> str:
-        """Texto para la ventana: «rkbx-luces.local=192.168.1.50:4210, 192.168.4.1:4210»."""
-        parts = []
+        """Texto para la ventana: «rkbx-luces.local=192.168.1.50:4210, 192.168.4.1:4210»
+        (con varias placas, separadas por « | »)."""
+        groups = []
         with self._lock:
-            for h in self.hosts:
-                ip = self._resolved.get(h)
-                if _is_ip(h):
-                    parts.append(f"{h}:{self.port}")
-                else:
-                    parts.append(f"{h}={ip}:{self.port}" if ip else f"{h} (buscando…)")
-            parts += [f"{h}:{p}" for h, p in self._extra]
-        return ", ".join(parts)
+            for g in self.groups:
+                parts = []
+                for h in g:
+                    ip = self._resolved.get(h)
+                    if _is_ip(h):
+                        parts.append(f"{h}:{self.port}")
+                    else:
+                        parts.append(f"{h}={ip}:{self.port}" if ip else f"{h} (buscando…)")
+                groups.append(", ".join(parts))
+            extra = ", ".join(f"{h}:{p}" for h, p in self._extra)
+        text = " | ".join(g for g in groups if g)
+        return f"{text}, {extra}" if text and extra else (text or extra)
 
     def add_target(self, host: str, port: int) -> None:
         with self._lock:
@@ -118,11 +156,12 @@ class UdpSender:
                 self._extra.remove((host, int(port)))
 
     # -- envío -------------------------------------------------------------
-    def send(self, cmd: LightCommand) -> bool:
-        """True si llegó a salir hacia al menos un destino."""
+    def send(self, cmd: LightCommand, group=None) -> bool:
+        """True si llegó a salir hacia al menos un destino. `group`: solo esa placa (índice) o
+        solo los destinos añadidos ("extra"); None = todos."""
         data = cmd.to_json()
         ok = False
-        for addr in self.targets:
+        for addr in self.targets_for(group):
             try:
                 self._sock.sendto(data, addr)
                 ok = True
@@ -136,4 +175,5 @@ class UdpSender:
 
     def close(self) -> None:
         self._stop.set()
+        self._wake.set()
         self._sock.close()

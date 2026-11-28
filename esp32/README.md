@@ -54,6 +54,7 @@ PlatformIO descarga solo la plataforma ESP32 y las librerías con las versiones 
 pip install platformio          # una vez (o la extensión «PlatformIO IDE» de VS Code)
 cd esp32\rkbx_lights
 pio run -t upload               # compila y sube (con la placa conectada por USB)
+pio run -e placa2 -t upload     # otra placa (la 2, la 3…): se llamará rkbx-luces-2.local
 pio device monitor              # monitor serie a 115200
 ```
 

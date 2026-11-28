@@ -4,6 +4,10 @@ Cada tira se dibuja como una tira de luz real, partida en sus partes (cada parte
 los efectos, con su número). Se cambia con botones − / +: cuántas tiras, cuántos puntos de luz y
 en cuántas partes se divide cada una. Clic en una parte = se enciende esa parte en las luces.
 Se guarda en config.json (`lights.layout`) y se envía al ESP32, que lo recuerda.
+
+Varias placas ESP32 (pedido del usuario): arriba, una ficha por placa (nombre y dirección en la
+red) y «＋ Añadir placa»; cada tira elige en qué placa va. Las tiras se ordenan por placa, así las
+zonas de cada placa van seguidas.
 """
 
 from __future__ import annotations
@@ -12,13 +16,14 @@ from dataclasses import replace
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QMessageBox, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+                               QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+                               QScrollArea, QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import tr
-from ..lights.layout import (CM_PER_LED, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_ZONES, SAFE_PINS, StripLayout,
-                             needs_restart, normalize_layout)
+from ..lights.layout import (CM_PER_LED, MAX_BOARDS, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_TOTAL_STRIPS,
+                             MAX_ZONES, SAFE_PINS, Controller, StripLayout, default_address,
+                             layout_to_config, needs_restart, normalize_layout)
 
 PART_COLORS = ["#ff5c5c", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#748ffc", "#da77f2"]
 
@@ -157,10 +162,50 @@ class StripView(QWidget):
                 return
 
 
+class BoardDialog(QDialog):
+    """Nombre de una placa y dónde encontrarla en la red."""
+
+    def __init__(self, ctl: Controller, number: int, can_remove: bool, parent=None):
+        super().__init__(parent)
+        self.removed = False
+        self.setWindowTitle(tr("Placa {n}", n=number))
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit(ctl.name)
+        self.address = QLineEdit(", ".join(ctl.address))
+        self.address.setToolTip(tr("Nombre en la red (rkbx-luces-2.local) o IP. Varias, separadas por comas."))
+        form.addRow(tr("Nombre"), self.name)
+        form.addRow(tr("Dónde está en la red"), self.address)
+        lay.addLayout(form)
+        hint = QLabel(tr("Cada placa se programa con su número (placa {n}: «pio run -e placa{n} -t upload»; "
+                         "la 1, sin -e) y se llama rkbx-luces-{n}.local. Con varias placas, todas "
+                         "tienen que estar en la Wi-Fi de casa.", n=number))
+        hint.setWordWrap(True)
+        hint.setProperty("role", "dim")
+        lay.addWidget(hint)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(self.accept)
+        btns.rejected.connect(self.reject)
+        if can_remove:
+            rm = btns.addButton(tr("Quitar placa"), QDialogButtonBox.DestructiveRole)
+            rm.clicked.connect(self._remove)
+        lay.addWidget(btns)
+
+    def _remove(self) -> None:
+        self.removed = True
+        self.accept()
+
+    def controller(self, number: int) -> Controller:
+        addr = [a.strip() for a in self.address.text().replace(";", ",").split(",") if a.strip()]
+        return Controller(self.name.text().strip() or tr("Placa {n}", n=number),
+                          addr or default_address(number - 1))
+
+
 class StripCard(QFrame):
     """Una tira: nombre, dibujo y botones − / + para puntos de luz y partes."""
 
     changed = Signal()
+    board_changed = Signal()
     removed = Signal(object)
     part_clicked = Signal(int)
 
@@ -195,6 +240,13 @@ class StripCard(QFrame):
         self.view = StripView()
         lay.addWidget(self.view)
         bottom = QHBoxLayout()
+        self.board_label = QLabel(tr("Va en la placa"))
+        self.board_label.setProperty("role", "dim")
+        self.board = QComboBox()
+        self.board.setToolTip(tr("A qué placa ESP32 va conectado el cable de datos de esta tira"))
+        self.board.currentIndexChanged.connect(lambda _i: self.board_changed.emit())
+        bottom.addWidget(self.board_label)
+        bottom.addWidget(self.board)
         bottom.addStretch(1)
         pin_label = QLabel(tr("Cable de datos en el pin"))
         pin_label.setProperty("role", "dim")
@@ -219,8 +271,19 @@ class StripCard(QFrame):
         length = o.length_cm
         if length is not None and abs(length - o.leds * CM_PER_LED) < 0.05:
             length = None              # largo calculado por los puntos de luz: se recalcula
+        board = self.board.currentIndex() if self.board.count() else o.controller
         return replace(o, leds=leds, segments=self.parts.value(), pin=self.pin.currentData(),
-                       length_cm=length)
+                       length_cm=length, controller=max(0, board))
+
+    def set_boards(self, names: list[str], current: int) -> None:
+        """Placas que se pueden elegir (el desplegable solo se ve si hay más de una)."""
+        self.board.blockSignals(True)
+        self.board.clear()
+        self.board.addItems(names)
+        self.board.setCurrentIndex(min(max(0, current), len(names) - 1))
+        self.board.blockSignals(False)
+        self.board.setVisible(len(names) > 1)
+        self.board_label.setVisible(len(names) > 1)
 
     def set_taken_pins(self, taken: set[int]) -> None:
         """Pines que usan otras tiras: se ven en gris y no se pueden elegir."""
@@ -236,17 +299,22 @@ class LayoutDialog(QDialog):
         super().__init__(parent)
         self.ctl = ctl
         self.setWindowTitle(tr("Mis luces"))
-        self.resize(760, 560)
+        self.resize(780, 600)
         root = QVBoxLayout(self)
         head = QLabel(tr("Tus tiras de luz"))
         head.setStyleSheet("font-size:18px; font-weight:bold;")
         root.addWidget(head)
-        sub = QLabel(tr("Añade tus tiras (hasta 8) y dile cuántas luces tiene cada una y en cuántas partes la "
-                        "quieres dividir. Cada parte de color puede tener su propio efecto. "
+        sub = QLabel(tr("Añade tus tiras (hasta 8 por placa) y dile cuántas luces tiene cada una y en cuántas "
+                        "partes la quieres dividir. Cada parte de color puede tener su propio efecto. "
                         "Toca una parte para verla encenderse."))
         sub.setWordWrap(True)
         sub.setProperty("role", "dim")
         root.addWidget(sub)
+
+        # placas ESP32
+        self.boards_row = QHBoxLayout()
+        self.boards_row.setSpacing(6)
+        root.addLayout(self.boards_row)
 
         self.cards_box = QVBoxLayout()
         self.cards_box.setSpacing(10)
@@ -272,6 +340,7 @@ class LayoutDialog(QDialog):
 
         self.summary = QLabel()
         self.summary.setProperty("role", "dim")
+        self.summary.setWordWrap(True)
         root.addWidget(self.summary)
 
         btns = QHBoxLayout()
@@ -291,29 +360,107 @@ class LayoutDialog(QDialog):
         root.addLayout(btns)
 
         self.cards: list[StripCard] = []
-        self._original = list(ctl.lights.layout)     # para deshacer las pruebas si se cancela
+        self.controllers: list[Controller] = list(ctl.lights.controllers)
+        self._original = (list(ctl.lights.layout), list(self.controllers))   # para deshacer si se cancela
         for s in ctl.lights.layout:
             self._add_card(s)
+        self._show_boards()
+        self._refresh()
+
+    # --- placas -----------------------------------------------------------------
+    def _show_boards(self) -> None:
+        while self.boards_row.count():
+            w = self.boards_row.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        title = QLabel(tr("Placas:"))
+        title.setProperty("role", "dim")
+        self.boards_row.addWidget(title)
+        for i, c in enumerate(self.controllers):
+            b = QPushButton(f"🔌 {c.name}  ✎")
+            b.setToolTip(tr("{name}: {address}. Clic para cambiar el nombre o la dirección.",
+                            name=c.name, address=", ".join(c.address)))
+            b.clicked.connect(lambda _c=False, k=i: self._edit_board(k))
+            self.boards_row.addWidget(b)
+        add = QPushButton(tr("＋ Añadir placa"))
+        add.setToolTip(tr("Otra placa ESP32 con sus propias tiras (hasta {n})", n=MAX_BOARDS))
+        add.setEnabled(len(self.controllers) < MAX_BOARDS)
+        add.clicked.connect(self._add_board)
+        self.boards_row.addWidget(add)
+        self.boards_row.addStretch(1)
+        names = [c.name for c in self.controllers]
+        for card in self.cards:
+            card.set_boards(names, card.strip().controller)
+
+    def _add_board(self) -> None:
+        if len(self.controllers) >= MAX_BOARDS:
+            return
+        n = len(self.controllers) + 1
+        self.controllers.append(Controller(tr("Placa {n}", n=n), default_address(n - 1)))
+        self._show_boards()
+        self._refresh()
+
+    def _edit_board(self, index: int) -> None:
+        dlg = BoardDialog(self.controllers[index], index + 1, len(self.controllers) > 1, self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        if dlg.removed:
+            # sus tiras pasan a la placa anterior (o a la 1); las de placas posteriores bajan un número
+            dest = max(0, index - 1)
+            strips = []
+            for s in self.strips():
+                c = s.controller
+                c = dest if c == index else (c - 1 if c > index else c)
+                strips.append(replace(s, controller=c))
+            del self.controllers[index]
+            self._rebuild_cards(strips)
+        else:
+            self.controllers[index] = dlg.controller(index + 1)
+        self._show_boards()
         self._refresh()
 
     # --- tiras ----------------------------------------------------------------
     def _add_card(self, s: StripLayout) -> None:
         card = StripCard(s)
+        card.set_boards([c.name for c in self.controllers], s.controller)
         card.changed.connect(self._refresh)
+        card.board_changed.connect(self._board_changed)
         card.removed.connect(self._remove)
         card.part_clicked.connect(self._flash_part)
         self.cards.append(card)
         self.cards_box.addWidget(card)
 
+    def _rebuild_cards(self, strips: list[StripLayout]) -> None:
+        """Vuelve a crear las tarjetas (ordenadas por placa, como se numeran las zonas)."""
+        for c in self.cards:
+            c.setParent(None)
+            c.deleteLater()
+        self.cards = []
+        for s in sorted(strips, key=lambda s: s.controller):
+            self._add_card(s)
+
+    def _board_changed(self) -> None:
+        self._rebuild_cards(self.strips())
+        self._refresh()
+
+    def _count(self, board: int) -> int:
+        return sum(1 for s in self.strips() if s.controller == board)
+
     def _add(self) -> None:
-        if len(self.cards) < MAX_STRIPS:
-            last = self.cards[-1].strip() if self.cards else StripLayout(14, 3)
-            # pin: el de fábrica de esa posición (o el primero libre)
-            new = normalize_layout({"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin}
-                                               for s in self.strips()]
-                                    + [{"leds": last.leds, "segments": last.segments}]})[-1]
-            self._add_card(new)
-            self._refresh()
+        if len(self.cards) >= MAX_TOTAL_STRIPS:
+            return
+        last = self.cards[-1].strip() if self.cards else StripLayout(14, 3)
+        board = last.controller
+        if self._count(board) >= MAX_STRIPS:          # placa llena: la siguiente con sitio
+            free = [b for b in range(len(self.controllers)) if self._count(b) < MAX_STRIPS]
+            if not free:
+                return
+            board = free[0]
+        strips = self.strips() + [StripLayout(last.leds, last.segments, controller=board)]
+        new = normalize_layout(layout_to_config(strips, controllers=self.controllers))
+        self._rebuild_cards(new)
+        self._refresh()
 
     def _remove(self, card: StripCard) -> None:
         if len(self.cards) <= 1:
@@ -326,47 +473,52 @@ class LayoutDialog(QDialog):
     def strips(self) -> list[StripLayout]:
         return [c.strip() for c in self.cards]
 
+    def _normalized(self) -> list[StripLayout]:
+        return normalize_layout(layout_to_config(self.strips(), controllers=self.controllers))
+
     def _refresh(self) -> None:
         scale = max(c.leds.value() for c in self.cards)
         zone = 1
         used = sum(c.parts.value() for c in self.cards)
-        pins = [c.pin.currentData() for c in self.cards]
+        strips = self.strips()
         for i, c in enumerate(self.cards, start=1):
-            c.title.setText(tr("Tira {n}", n=i))
-            c.set_taken_pins({p for k, p in enumerate(pins) if k != i - 1})
-            # no más partes que luces ni más de 32 partes en total
+            board = strips[i - 1].controller
+            name = self.controllers[board].name if len(self.controllers) > 1 and board < len(self.controllers) else ""
+            c.title.setText(tr("Tira {n}", n=i) + (f"  ·  {name}" if name else ""))
+            c.set_taken_pins({s.pin for k, s in enumerate(strips) if k != i - 1 and s.controller == board})
+            # no más partes que luces ni más de 64 partes en total
             room = MAX_ZONES - (used - c.parts.value())
             c.parts.set_max(min(MAX_SEGMENTS, c.leds.value(), room))
             c.delete.setVisible(len(self.cards) > 1)
             c.view.set_data(c.leds.value(), c.parts.value(), zone, scale)
             zone += c.parts.value()
         n = len(self.cards)
-        self.add_btn.setEnabled(n < MAX_STRIPS)
-        self.add_btn.setText(tr("＋  Añadir tira") if n < MAX_STRIPS else tr("Máximo {n} tiras", n=MAX_STRIPS))
+        full = n >= MAX_TOTAL_STRIPS or all(self._count(b) >= MAX_STRIPS for b in range(len(self.controllers)))
+        self.add_btn.setEnabled(not full)
+        self.add_btn.setText(tr("＋  Añadir tira") if not full else tr("Máximo {n} tiras por placa", n=MAX_STRIPS))
         parts = zone - 1
         text = tr("{n} tira · {parts} partes con efecto propio" if n == 1
                   else "{n} tiras · {parts} partes con efecto propio", n=n, parts=parts)
+        if len(self.controllers) > 1:
+            text += " · " + tr("{n} placas", n=len(self.controllers))
         # Tiras nuevas o pines cambiados: el ESP32 solo los usa tras guardar (se reinicia).
-        new = normalize_layout({"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin}
-                                           for s in self.strips()]})
-        if needs_restart(self._original if hasattr(self, "_original") else new, new):
+        if hasattr(self, "_original") and needs_restart(self._original[0], self._normalized()):
             text += "\n⚠ " + tr("Pulsa «Guardar» para que las luces usen las tiras o pines nuevos "
                                 "(se reinician un momento). Hasta entonces, probar no las enciende.")
         self.summary.setText(text)
 
     def reject(self) -> None:  # Cancelar: las luces vuelven al montaje guardado
-        if self.ctl.lights.layout != self._original:
-            self.ctl.lights.set_layout(self._original, save=False)
+        strips, controllers = self._original
+        if self.ctl.lights.layout != strips or self.ctl.lights.controllers != controllers:
+            self.ctl.lights.set_layout(strips, save=False, controllers=controllers)
         super().reject()
 
     # --- en las luces -----------------------------------------------------------
     def _send_layout(self) -> None:
         # Probar no reinicia las luces: si cambian pines o nº de tiras, se prueba con lo que hay
         # hasta pulsar «Guardar».
-        new = normalize_layout({"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin}
-                                           for s in self.strips()]})
-        if not needs_restart(self.ctl.lights.layout, new):
-            self.ctl.lights.set_layout(self.strips(), save=False)
+        if not needs_restart(self.ctl.lights.layout, self._normalized()):
+            self.ctl.lights.set_layout(self.strips(), save=False, controllers=self.controllers)
 
     def _flash_part(self, zone: int) -> None:
         from ..lights.commands import LightCommand
@@ -380,9 +532,8 @@ class LayoutDialog(QDialog):
         self.ctl.lights.sender.send(LightCommand("identify", {"dur_ms": 8000}))
 
     def _save(self) -> None:
-        restart = needs_restart(self.ctl.lights.layout, normalize_layout(
-            {"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin} for s in self.strips()]}))
-        ok = self.ctl.lights.set_layout(self.strips(), save=True)
+        restart = needs_restart(self.ctl.lights.layout, self._normalized())
+        ok = self.ctl.lights.set_layout(self.strips(), save=True, controllers=self.controllers)
         if not ok:
             QMessageBox.information(self, tr("Mis luces"),
                                     tr("Guardado. Las luces no han respondido (¿están encendidas y en la "

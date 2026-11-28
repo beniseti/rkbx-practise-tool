@@ -30,9 +30,10 @@ static uint8_t hwPins[rl::MAX_STRIPS];      // pin de cada controlador creado al
 static int hwStrips = 0;                    // controladores creados (no se pueden quitar en marcha)
 static uint32_t restartAt = 0;              // reinicio pendiente para aplicar pines nuevos
 static const uint8_t kDefaultPins[rl::MAX_STRIPS] = DEFAULT_PINS;
-// Copia del montaje para interpretar «zones» en la tarea de red (se actualiza desde loop()).
-static rl::StripLayout zoneLayout[rl::MAX_STRIPS];
-static volatile int zoneLayoutN = 0;
+// Copia de las partes de cada tira (de TODAS las placas) para interpretar «zones» en la tarea de
+// red (se actualiza desde loop()).
+static uint8_t zoneSegs[rl::MAX_GLOBAL_STRIPS];
+static volatile int zoneSegsN = 0;
 static Preferences prefs;
 static rl::Engine engine;
 static AsyncUDP udp;
@@ -84,7 +85,7 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
   if (doc["phase"].is<float>()) c.phase = doc["phase"].as<float>();
   JsonVariantConst z = doc["zones"];
   if (z.is<const char*>()) {
-    c.zoneMask = rl::parseZones(z.as<const char*>(), zoneLayout, zoneLayoutN);
+    c.zoneMask = rl::parseZones(z.as<const char*>(), zoneSegs, zoneSegsN);
   } else if (z.is<JsonArrayConst>()) {
     int list[rl::MAX_ZONES];
     int n = 0;
@@ -109,11 +110,19 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
       int seg = v["segments"] | 1;
       int pin = v["pin"] | 0;
       if (!v["x"].isNull()) c.hasGeometry = true;     // posición en la sala (diseñador de escenario)
-      c.geometry[c.layoutCount] = rl::StripGeometry{v["x"] | 0.5f, v["y"] | 0.5f, v["angle"] | 0.0f,
-                                                    v["len"] | 0.6f, (bool)(v["rev"] | false)};
+      c.geometry[c.layoutCount] = rl::StripGeometry{
+          v["x"] | 0.5f, v["y"] | 0.5f, v["angle"] | 0.0f, v["len"] | 0.6f, (bool)(v["rev"] | false),
+          (uint8_t)rl::parseShape(v["shape"] | "line"), v["bend"] | 0.0f, v["split"] | 0.5f, v["ratio"] | 2.0f};
       c.layout[c.layoutCount++] = rl::StripLayout{(uint16_t)(px < 0 ? 0 : px), (uint8_t)(seg < 0 ? 0 : seg),
                                                   (uint8_t)(pin < 0 ? 0 : pin)};
     }
+    // Varias placas: partes de las tiras de todas las placas, 1.ª zona de esta y centros (‰).
+    JsonArrayConst segs = doc["segs"].as<JsonArrayConst>();
+    for (JsonVariantConst v : segs)
+      if (c.globalCount < rl::MAX_GLOBAL_STRIPS) c.globalSegs[c.globalCount++] = (uint8_t)(v | 1);
+    c.zone0 = (uint8_t)(doc["zone0"] | 0);
+    for (JsonVariantConst v : doc["cx"].as<JsonArrayConst>())
+      if (c.cxCount < rl::MAX_ZONES) c.cx[c.cxCount++] = (uint16_t)(v | 500);
     return c.layoutCount > 0;
   }
   return c.zoneMask != 0;
@@ -306,15 +315,17 @@ static void useLayout() {
   for (int s = 0; s < rl::MAX_STRIPS; ++s) {
     fill_solid(leds[s], rl::MAX_PIXELS, CRGB::Black);
     if (s < hwStrips && controllers[s]) controllers[s]->setLeds(leds[s], s < n ? l[s].pixels : 1);
-    zoneLayout[s] = s < n ? l[s] : rl::StripLayout{0, 0, 0};
   }
-  zoneLayoutN = n;
+  int gn = engine.globalStripCount();
+  for (int s = 0; s < rl::MAX_GLOBAL_STRIPS; ++s) zoneSegs[s] = s < gn ? engine.globalSegments()[s] : 0;
+  zoneSegsN = gn;
   FastLED.show();
 }
 
 static void printLayout(const char* why) {
   int n = engine.stripCount();
-  Serial.printf("Montaje (%s): %d tiras, %d zonas:", why, n, engine.zoneCount());
+  Serial.printf("Placa %d · montaje (%s): %d tiras, zonas %d-%d de %d:", BOARD_NUMBER, why, n,
+                engine.zone0() + 1, engine.zone0() + engine.localZoneCount(), engine.zoneCount());
   for (int s = 0; s < n; ++s)
     Serial.printf(" [tira %d: pin %d, %d píxeles, %d partes]", s + 1, engine.layout()[s].pin,
                   engine.layout()[s].pixels, engine.layout()[s].segments);
@@ -352,29 +363,60 @@ static void loadLayout() {
   engine.setLayout(l, n);
 }
 
-// Posición de las tiras en la sala: NVS «geom» (n y 5 floats por tira).
+// Posición de las tiras en la sala: NVS «geom3» (n y 9 floats por tira: x, y, ángulo, largo,
+// al revés, forma, curva, dónde dobla, proporción).
+constexpr int GEOM_F = 9;
 static void saveGeometry(const rl::StripGeometry* g, int n) {
-  float buf[rl::MAX_STRIPS * 5];
+  float buf[rl::MAX_STRIPS * GEOM_F];
   for (int s = 0; s < n; ++s) {
-    buf[s * 5] = g[s].x;
-    buf[s * 5 + 1] = g[s].y;
-    buf[s * 5 + 2] = g[s].angle;
-    buf[s * 5 + 3] = g[s].len;
-    buf[s * 5 + 4] = g[s].reverse ? 1.0f : 0.0f;
+    float* b = buf + s * GEOM_F;
+    b[0] = g[s].x, b[1] = g[s].y, b[2] = g[s].angle, b[3] = g[s].len, b[4] = g[s].reverse ? 1.0f : 0.0f;
+    b[5] = g[s].shape, b[6] = g[s].bend, b[7] = g[s].split, b[8] = g[s].ratio;
   }
   prefs.putUChar("geomn", (uint8_t)n);
-  prefs.putBytes("geom", buf, sizeof(float) * 5 * n);
+  prefs.putBytes("geom3", buf, sizeof(float) * GEOM_F * n);
 }
 
 static void loadGeometry() {
   int n = prefs.getUChar("geomn", 0);
   if (n < 1 || n > rl::MAX_STRIPS) return;
-  float buf[rl::MAX_STRIPS * 5];
-  if (prefs.getBytes("geom", buf, sizeof(buf)) < sizeof(float) * 5 * n) return;
+  float buf[rl::MAX_STRIPS * GEOM_F];
+  if (prefs.getBytes("geom3", buf, sizeof(buf)) < sizeof(float) * GEOM_F * n) return;
   rl::StripGeometry g[rl::MAX_STRIPS];
-  for (int s = 0; s < n; ++s)
-    g[s] = rl::StripGeometry{buf[s * 5], buf[s * 5 + 1], buf[s * 5 + 2], buf[s * 5 + 3], buf[s * 5 + 4] > 0.5f};
+  for (int s = 0; s < n; ++s) {
+    const float* b = buf + s * GEOM_F;
+    g[s] = rl::StripGeometry{b[0], b[1], b[2], b[3], b[4] > 0.5f, (uint8_t)b[5], b[6], b[7], b[8]};
+  }
   engine.setGeometry(g, n);
+}
+
+// Varias placas: numeración común de zonas. NVS «glob»: n, partes de cada tira, 1.ª zona, nº de
+// centros y centros (‰, 2 bytes). n = 0 → esta placa sola.
+static void saveGlobal(const rl::Command& c) {
+  uint8_t buf[3 + rl::MAX_GLOBAL_STRIPS + 2 * rl::MAX_ZONES];
+  size_t k = 0;
+  buf[k++] = c.globalCount;
+  for (int i = 0; i < c.globalCount; ++i) buf[k++] = c.globalSegs[i];
+  buf[k++] = c.zone0;
+  buf[k++] = c.cxCount;
+  for (int i = 0; i < c.cxCount; ++i) {
+    buf[k++] = c.cx[i] & 0xFF;
+    buf[k++] = c.cx[i] >> 8;
+  }
+  prefs.putBytes("glob", buf, k);
+}
+
+static void loadGlobal() {
+  uint8_t buf[3 + rl::MAX_GLOBAL_STRIPS + 2 * rl::MAX_ZONES];
+  size_t got = prefs.getBytes("glob", buf, sizeof(buf));
+  if (got < 3 || buf[0] == 0 || buf[0] > rl::MAX_GLOBAL_STRIPS) return;
+  int n = buf[0];
+  if (got < (size_t)(n + 3)) return;
+  int zone0 = buf[1 + n], ncx = buf[2 + n];
+  if (ncx > rl::MAX_ZONES || got < (size_t)(n + 3 + 2 * ncx)) ncx = 0;
+  uint16_t cx[rl::MAX_ZONES];
+  for (int i = 0; i < ncx; ++i) cx[i] = buf[3 + n + 2 * i] | (buf[4 + n + 2 * i] << 8);
+  engine.setGlobal(buf + 1, n, zone0, cx, ncx);
 }
 
 static void applyCommand(const rl::Command& c, uint32_t now) {
@@ -393,13 +435,16 @@ static void applyCommand(const rl::Command& c, uint32_t now) {
     fixPins(l, n);
     saveLayout(l, n);
     if (c.hasGeometry) saveGeometry(c.geometry, n);
+    saveGlobal(c);
     if (needsRestart(l, n)) {                 // otros pines u otro nº de tiras: reiniciar
       Serial.println("Montaje con otros pines u otro número de tiras: guardado, reiniciando…");
       restartAt = now + 300;
       return;
     }
-    engine.setLayout(l, n);
-    if (c.hasGeometry) engine.setGeometry(c.geometry, n);
+    rl::Command fixed = c;                    // montaje ya saneado (pines corregidos)
+    fixed.layoutCount = (uint8_t)n;
+    for (int s = 0; s < n; ++s) fixed.layout[s] = l[s];
+    engine.applyLayout(fixed);
     useLayout();
     printLayout("nuevo, guardado");
     return;
@@ -433,6 +478,7 @@ void setup() {
   prefs.begin("rkbx", false);
   loadLayout();                               // el último montaje enviado desde la app
   loadGeometry();                             // y dónde está cada tira en la sala
+  loadGlobal();                               // y, con varias placas, qué zonas le tocan
   createControllers();                        // un controlador por tira, con su pin
   // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
   uint8_t savedPct = prefs.getUChar("bright", 255);
@@ -442,7 +488,7 @@ void setup() {
   for (int s = 0; s < rl::MAX_STRIPS; ++s) ledPtrs[s] = reinterpret_cast<rl::RGB*>(leds[s]);
 
   useLayout();
-  commandQueue = xQueueCreate(64, sizeof(rl::Command));
+  commandQueue = xQueueCreate(32, sizeof(rl::Command));   // ~600 bytes por comando
   logQueue = xQueueCreate(32, sizeof(LogLine));
 
   bootAnimation();

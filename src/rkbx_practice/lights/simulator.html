@@ -123,7 +123,7 @@ const nZones = () => L.owner.length;
 // angle en grados, len = largo en fracción del ancho, rev = el cable entra por el otro extremo.
 // Igual que el ESP32: la x de cada luz en la sala ordena la ola y la persecución.
 function setLayout(strips, aspect) {
-  const raw = (Array.isArray(strips) ? strips : []).slice(0, 8);
+  const raw = (Array.isArray(strips) ? strips : []).slice(0, 32);     // todas las placas
   const ok = raw.map((s, i) => {
     const leds = Math.max(1, Math.min(1000, Number(s.leds ?? s.pixels) || 14));
     const num = (v, d) => (v === undefined || v === null || isNaN(Number(v))) ? d : Number(v);
@@ -131,7 +131,10 @@ function setLayout(strips, aspect) {
               : (s.length_cm ? Number(s.length_cm) / 100 / 4 : 0.6);
     return { leds, segments: Math.max(1, Math.min(8, Number(s.segments) || 1)),
              x: num(s.x, 0.5), y: num(s.y, (i + 1) / (raw.length + 1)),
-             angle: num(s.angle, 0), len, rev: !!(s.rev ?? s.reverse) };
+             angle: num(s.angle, 0), len, rev: !!(s.rev ?? s.reverse),
+             shape: ["arc", "circle", "corner", "rect"].includes(s.shape) ? s.shape : "line",
+             bend: num(s.bend, s.shape === "corner" ? 90 : 180), split: num(s.split, 0.5),
+             ratio: num(s.ratio, 2) };
   });
   if (ok.length) L.strips = ok;
   if (aspect && Number(aspect) > 0) L.aspect = Number(aspect);
@@ -152,19 +155,44 @@ function setLayout(strips, aspect) {
     L.strips.map((s, i) => `T${i + 1}: ${s.leds} píx/${s.segments} seg`).join(" · ") + ")";
 }
 
-// x de la luz en la sala (0..1, izquierda → derecha); t = posición a lo largo de la tira desde la entrada de datos.
-function stageX(si, t) {
-  const g = L.strips[si];
+// Forma de la tira (vista desde arriba): punto t (0..1 desde la entrada de datos) relativo a su
+// centro, sin girar. Misma geometría que el ESP32 (shapeLocal) y layout.py (shape_local).
+function shapeLocal(g, t) {
   if (g.rev) t = 1 - t;
-  return Math.max(0, Math.min(1, g.x + Math.cos(g.angle * Math.PI / 180) * (t - 0.5) * g.len));
+  t = Math.max(0, Math.min(1, t));
+  const L0 = g.len;
+  if (g.shape === "arc" || g.shape === "circle") {
+    const deg = g.shape === "circle" ? 360 : Math.min(360, Math.abs(g.bend));
+    if (deg < 1) return [(t - 0.5) * L0, 0];
+    const th = deg * Math.PI / 180, r = L0 / th, ph = (t - 0.5) * th;
+    const sg = g.shape === "arc" && g.bend < 0 ? -1 : 1;
+    return [r * Math.sin(ph), sg * (r * (1 + Math.cos(th / 2)) / 2 - r * Math.cos(ph))];
+  }
+  if (g.shape === "corner") {
+    const sp = Math.max(0.05, Math.min(0.95, g.split)), be = g.bend * Math.PI / 180;
+    const cb = Math.cos(be), sb = Math.sin(be);
+    const cu = sp * L0 + (1 - sp) * L0 * cb, cv = (1 - sp) * L0 * sb;
+    const mu = (Math.min(0, cu) + Math.max(sp * L0, cu)) / 2, mv = (Math.min(0, cv) + Math.max(0, cv)) / 2;
+    const [u, v] = t <= sp ? [t * L0, 0] : [sp * L0 + (t - sp) * L0 * cb, (t - sp) * L0 * sb];
+    return [u - mu, v - mv];
+  }
+  if (g.shape === "rect") {
+    const k = Math.max(0.1, Math.min(10, g.ratio));
+    const w = L0 * k / (2 * (k + 1)), h = L0 / (2 * (k + 1)), d = t * L0;
+    if (d <= w) return [-w / 2 + d, -h / 2];
+    if (d <= w + h) return [w / 2, -h / 2 + (d - w)];
+    if (d <= 2 * w + h) return [w / 2 - (d - w - h), h / 2];
+    return [-w / 2, h / 2 - (d - 2 * w - h)];
+  }
+  return [(t - 0.5) * L0, 0];
 }
 // Punto de la luz en la sala (x en anchos, y en anchos también: 0..aspect).
 function stagePoint(si, t) {
-  const g = L.strips[si];
-  if (g.rev) t = 1 - t;
-  const r = g.angle * Math.PI / 180;
-  return [g.x + Math.cos(r) * (t - 0.5) * g.len, g.y * L.aspect + Math.sin(r) * (t - 0.5) * g.len];
+  const g = L.strips[si], [u, v] = shapeLocal(g, t), r = g.angle * Math.PI / 180;
+  return [g.x + Math.cos(r) * u - Math.sin(r) * v, g.y * L.aspect + Math.sin(r) * u + Math.cos(r) * v];
 }
+// x de la luz en la sala (0..1, izquierda → derecha).
+function stageX(si, t) { return Math.max(0, Math.min(1, stagePoint(si, t)[0])); }
 
 function expandZones(spec) {
   const all = Array.from({ length: nZones() }, (_, i) => i + 1);
@@ -380,17 +408,25 @@ function draw(now) {
   let avg = [0,0,0], total = 0;
   ctx.font = "11px Segoe UI, Arial"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
   L.strips.forEach((t, si) => {
-    const [x0, y0] = stagePoint(si, 0), [x1, y1] = stagePoint(si, 1);   // entrada del cable → final
+    const [x0, y0] = stagePoint(si, 0), [x1, y1] = stagePoint(si, 0.04);   // entrada del cable → hacia dentro
     const dl = Math.hypot(x1 - x0, y1 - y0) || 1, off = 14 + size * 2;
     ctx.fillStyle = "#777";                                   // nombre detrás de la entrada de datos
     ctx.fillText(`T${si + 1}`, ox + x0 * scale - (x1 - x0) / dl * off, oy + y0 * scale - (y1 - y0) / dl * off);
   });
   L.owner.forEach((o, zi) => {
     const z = zi + 1, st = S.zones[zi];
-    const [mx, my] = stagePoint(o.strip, (o.a + o.n / 2) / o.leds);
-    const g = L.strips[o.strip], r = g.angle * Math.PI / 180;
-    ctx.shadowBlur = 0; ctx.fillStyle = "#555";
-    ctx.fillText(String(z), ox + mx * scale + Math.sin(r) * 14, oy + my * scale - Math.cos(r) * 14 + 2);
+    // número de la zona, hacia fuera de la forma (o encima, si es una recta)
+    const tm = (o.a + o.n / 2) / o.leds, [mx, my] = stagePoint(o.strip, tm);
+    const g = L.strips[o.strip], gx = g.x, gy = g.y * L.aspect;
+    let nx = mx - gx, ny = my - gy, nl = Math.hypot(nx, ny) * scale;
+    if (nl < 6) {                                             // centro de una recta: perpendicular
+      const [ax, ay] = stagePoint(o.strip, Math.max(0, tm - 0.02)), [bx, by] = stagePoint(o.strip, Math.min(1, tm + 0.02));
+      nx = ay - by; ny = bx - ax; nl = Math.hypot(nx, ny) * scale || 1;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+    }
+    ctx.shadowBlur = 0; ctx.fillStyle = "#666";
+    ctx.fillText(String(z), ox + mx * scale + nx * scale / nl * (10 + size * 2),
+                 oy + my * scale + ny * scale / nl * (10 + size * 2));
     for (let i = 0; i < o.n; i++) {
       const col = ledColor(st, now, i, z).map(v => v * (S.brightness ?? 1));
       const [px, py] = stagePoint(o.strip, (o.a + i + 0.5) / o.leds);

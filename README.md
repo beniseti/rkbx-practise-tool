@@ -132,7 +132,15 @@ falta reprogramarlo. **Probar en las luces** enciende cada zona de un color para
 de 1 m. Arrastra cada tira a su sitio (Mayús = encajar cada 10 cm), gírala (botones o rueda del
 ratón) y cambia el sentido (la flecha marca por dónde entra el cable de datos). Ancho y fondo de la
 sala y largo de cada tira en cm. La ola y la persecución van de izquierda a derecha de la sala, en
-el simulador y en el ESP32 (hay que volver a subir el firmware).
+el simulador y en el ESP32 (hay que volver a subir el firmware). **Forma** de cada tira: recta, arco
+(curvatura), círculo, esquina en L (dónde dobla y cuánto) o rectángulo (proporción); «⇅ Hacia el otro
+lado» dobla la curva o la esquina al revés.
+
+**Varias placas ESP32**: en **Mis tiras…**, «＋ Añadir placa» (hasta 4) y en cada tira «Va en la
+placa». Cada placa se programa con su número y se llama `rkbx-luces-N.local`:
+`pio run -t upload` (placa 1) · `pio run -e placa2 -t upload --upload-port COM4` (placa 2)… Las zonas se
+numeran placa a placa y los efectos se ven como un único montaje. Con varias placas, todas tienen que
+estar en la Wi-Fi de casa.
 
 - **Efectos…** en la ventana: análisis de cada tema (frases y cambios de energía) en una línea de
   tiempo y asignación de efectos; se guardan en `data/lights/<id>.json`.

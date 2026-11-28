@@ -52,10 +52,24 @@
 // #define WIFI_STA_GATEWAY 192, 168, 1, 1
 // #define WIFI_STA_SUBNET 255, 255, 255, 0
 
+// Número de placa (varias placas ESP32, cada una con sus tiras): 1 = «rkbx-luces.local»,
+// 2 = «rkbx-luces-2.local», etc. Se elige al subir el firmware: `pio run -e placa2 -t upload`
+// (platformio.ini) o cambiando aquí el número. Con varias placas, todas deben estar en la Wi-Fi de
+// casa (cada una crearía su propia Wi-Fi y el PC solo puede estar en una).
+#ifndef BOARD_NUMBER
+#define BOARD_NUMBER 1
+#endif
+#define RKBX_STR2(x) #x
+#define RKBX_STR(x) RKBX_STR2(x)
+#if BOARD_NUMBER == 1
 #define HOSTNAME "rkbx-luces"              // mDNS: rkbx-luces.local
+#define WIFI_AP_SSID "RKBX-LUCES"
+#else
+#define HOSTNAME "rkbx-luces-" RKBX_STR(BOARD_NUMBER)     // mDNS: rkbx-luces-2.local…
+#define WIFI_AP_SSID "RKBX-LUCES-" RKBX_STR(BOARD_NUMBER)
+#endif
 
 // Wi-Fi propia (si no hay Wi-Fi de casa): el PC se conecta a ella.
-#define WIFI_AP_SSID "RKBX-LUCES"
 #define WIFI_AP_PASSWORD "rekordbox"       // mínimo 8 caracteres
 #define WIFI_AP_CHANNEL 6
 #define WIFI_AP_IP 192, 168, 4, 1

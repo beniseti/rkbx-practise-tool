@@ -14,7 +14,8 @@ struct RGB {
 constexpr int MAX_STRIPS = 8;           // tiras (una salida RMT y un pin cada una)
 constexpr int MAX_SECTIONS = 8;         // segmentos por tira
 constexpr int MAX_PIXELS = 1000;        // píxeles direccionables por tira
-constexpr int MAX_ZONES = 64;           // máscara de 64 bits
+constexpr int MAX_ZONES = 64;           // máscara de 64 bits (zonas de TODAS las placas)
+constexpr int MAX_GLOBAL_STRIPS = 32;   // tiras de todas las placas juntas (varios ESP32)
 constexpr uint64_t ALL_ZONES = ~(uint64_t)0;
 
 // Montaje de una tira (pedido del usuario: poder cambiar tiras, segmentos y LEDs sin reprogramar).
@@ -25,14 +26,27 @@ struct StripLayout {
   // (sin valores por defecto: el compilador del ESP32 usa C++11 y la struct debe ser un agregado)
 };
 
+// Forma de la tira vista desde arriba (diseñador de escenario).
+enum class Shape : uint8_t { Line = 0, Arc = 1, Circle = 2, Corner = 3, Rect = 4 };
+
 // Dónde está cada tira en la sala (diseñador de escenario de la app, vista desde arriba).
 // x, y: centro de la tira (0..1 del ancho/fondo de la sala); angle: grados (0 = horizontal);
 // len: largo de la tira en fracción del ancho de la sala; reverse: el cable de datos entra por el
 // otro extremo. Los efectos que recorren el espacio (ola, persecución) usan la x de la sala.
+// shape: Shape; bend: grados del arco (Arc) o del giro de la esquina (Corner); split: dónde dobla
+// la esquina (0..1 del largo); ratio: ancho/alto del rectángulo (Rect).
+// Misma geometría que src/rkbx_practice/lights/layout.py (shape_local) y el simulador.
 struct StripGeometry {
   float x, y, angle, len;
   bool reverse;
+  uint8_t shape;
+  float bend, split, ratio;
 };
+
+Shape parseShape(const char* name);       // "line", "arc", "circle", "corner", "rect"
+// Punto `t` (0..1 desde la entrada de datos) de la tira, relativo a su centro y sin girar,
+// en las mismas unidades que g.len (fracción del ancho de la sala).
+void shapeLocal(const StripGeometry& g, float t, float& u, float& v);
 
 enum class Fx : uint8_t {
   None, Color, Off, Pulse, Breathe, Alternate, Chase, Wave, Twinkle,   // fondos
@@ -64,6 +78,12 @@ struct Command {
   StripLayout layout[MAX_STRIPS] = {};
   bool hasGeometry = false;
   StripGeometry geometry[MAX_STRIPS] = {};
+  // Varias placas: numeración común de zonas. globalCount = 0 → esta placa sola.
+  uint8_t globalCount = 0;                       // tiras de todas las placas
+  uint8_t globalSegs[MAX_GLOBAL_STRIPS] = {};    // partes de cada una
+  uint8_t zone0 = 0;                             // 1.ª zona (desde 0) de esta placa
+  uint8_t cxCount = 0;
+  uint16_t cx[MAX_ZONES] = {};                   // x del centro de cada zona (‰ del ancho)
 };
 
 Fx parseFx(const char* name);
@@ -75,6 +95,8 @@ bool parseColor(const char* text, RGB& out);           // nombre (es/en) o #rrgg
 // Las zonas se numeran tira a tira (tira 1: 1..s1, tira 2: s1+1..). «section:N» = el segmento N
 // de cada tira que lo tenga. Devuelve 0 si no hay ninguna zona válida.
 uint64_t parseZones(const char* spec, const StripLayout* strips, int n);
+// Igual, con solo las partes de cada tira (las de todas las placas, en orden).
+uint64_t parseZones(const char* spec, const uint8_t* segments, int n);
 uint64_t zonesFromList(const int* list, int n, int totalZones);
 // Atajos para montajes uniformes (n tiras × s segmentos).
 uint64_t parseZones(const char* spec, int strips, int sections);
@@ -90,15 +112,24 @@ class Engine {
   void setLayout(const StripLayout* strips, int n);
   // Posición de las tiras en la sala (si no se da: todas horizontales, centradas y apiladas).
   void setGeometry(const StripGeometry* g, int n);
+  // Varias placas: partes de todas las tiras, 1.ª zona de esta placa y centro (‰) de cada zona.
+  // n = 0 → esta placa sola (zonas desde 1 y centros calculados aquí).
+  void setGlobal(const uint8_t* segments, int n, int zone0, const uint16_t* cx, int ncx);
+  // Montaje + posición + numeración común de un comando «layout».
+  void applyLayout(const Command& c);
+  int zone0() const { return zone0_; }
+  int localZoneCount() const { return zones_n_; }
+  const uint8_t* globalSegments() const { return gSegs_; }
+  int globalStripCount() const { return gStrips_; }
   const StripGeometry* geometry() const { return geom_; }
   // x en la sala (0..1) del punto `t` (0..1 desde la entrada de datos) de la tira `strip`.
   float stageX(int strip, float t) const;
-  float zoneCenterX(int zone) const { return zoneCenter_[zone]; }
+  float zoneCenterX(int zone) const { return gCx_[zone] / 1000.0f; }   // zona global (desde 0)
   void apply(const Command& c, uint32_t nowMs);
   // out[s] = píxeles de la tira s (layout[s].pixels, segmentos seguidos).
   void render(uint32_t nowMs, RGB* const* out) const;
 
-  int zoneCount() const { return zones_n_; }
+  int zoneCount() const { return gZones_; }        // zonas de todas las placas
   int stripCount() const { return strips_; }
   const StripLayout* layout() const { return layout_; }
   float lastSyncBpm() const { return lastSyncBpm_; }
@@ -136,6 +167,7 @@ class Engine {
                uint32_t k) const;
   void defaultGeometry();
   void computeCenters();
+  void computeStrip(int s);
   void applySync(const Command& c, uint32_t now);
 
   int segmentStart(int strip, int seg) const;
@@ -145,8 +177,13 @@ class Engine {
   Zone zones_[MAX_ZONES];
   StripGeometry geom_[MAX_STRIPS] = {};
   bool geomSet_ = false;
-  float cos_[MAX_STRIPS] = {};
-  float zoneCenter_[MAX_ZONES] = {};
+  float cos_[MAX_STRIPS] = {}, sin_[MAX_STRIPS] = {};
+  uint16_t sx_[MAX_STRIPS][MAX_PIXELS] = {};      // x en la sala de cada luz (1/65535 del ancho)
+  // Numeración común (varias placas)
+  bool globalSet_ = false;
+  uint8_t gSegs_[MAX_GLOBAL_STRIPS] = {};
+  int gStrips_ = 3, gZones_ = 9, zone0_ = 0;
+  uint16_t gCx_[MAX_ZONES] = {};                  // x del centro de cada zona global (‰)
   float lastSyncBpm_ = 0;
   uint32_t applied_ = 0;
 };
