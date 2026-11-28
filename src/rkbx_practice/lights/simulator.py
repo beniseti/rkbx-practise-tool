@@ -21,8 +21,9 @@ from pathlib import Path
 
 
 def _norm(layout):
-    from .layout import layout_to_config, normalize_layout
-    return layout_to_config(normalize_layout(layout))
+    """Montaje en el formato del comando `layout` (con la posición de cada tira en la sala)."""
+    from .layout import layout_command, normalize_layout, stage_size
+    return layout_command(normalize_layout(layout), stage_size(layout)).params
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +51,8 @@ class LightSimulator:
         self.http_addr = (http_host, http_port)
         self.leds = leds
         self.effects = effects or {}
-        from .layout import layout_to_config, normalize_layout
-        self.layout = layout_to_config(normalize_layout(layout or {}))
+        from .layout import layout_to_config, normalize_layout, stage_size
+        self.layout = layout_to_config(normalize_layout(layout or {}), stage_size(layout or {}))
         self._clients: list[queue.Queue] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()

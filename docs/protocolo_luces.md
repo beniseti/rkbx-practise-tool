@@ -40,7 +40,7 @@ Los segmentos se reparten los píxeles de su tira a partes iguales (14 píxeles 
 
 | `fx` | Parámetros | Qué hace |
 |---|---|---|
-| `layout` | `strips`: `[{"leds": 14, "segments": 3, "pin": 25}, …]` | Cambia el montaje y lo guarda en la memoria del ESP32 (se recuerda al reiniciar). Píxeles y segmentos se aplican al momento; si cambian los pines o el número de tiras, el ESP32 se reinicia (≈1 s) para usarlos. La app lo envía al activar «Luces» y al guardar el montaje |
+| `layout` | `strips`: `[{"leds": 14, "segments": 3, "pin": 25, "x": 0.5, "y": 0.25, "angle": 0, "len": 0.175, "rev": false}, …]`, `aspect` | Posición en la sala (diseñador de escenario, vista desde arriba): `x`, `y` = centro de la tira (0..1 del ancho/fondo), `angle` en grados, `len` = largo en fracción del ancho de la sala, `rev` = el cable de datos entra por el otro extremo; `aspect` = fondo/ancho (solo lo usa el simulador). Con ellos la ola y la persecución van de izquierda a derecha de la sala. Sin `x`, el ESP32 coloca las tiras centradas una debajo de otra. Cambia el montaje y lo guarda en la memoria del ESP32 (se recuerda al reiniciar). Píxeles y segmentos se aplican al momento; si cambian los pines o el número de tiras, el ESP32 se reinicia (≈1 s) para usarlos. La app lo envía al activar «Luces» y al guardar el montaje |
 | `brightness` | `level` (0-100) | Intensidad máxima de todas las luces (curva perceptiva: 50 % ≈ 25 % de potencia). Se guarda en el ESP32 |
 | `identify` | `dur_ms` | Cada zona parpadea con su color y su primer píxel en blanco, para ver qué número tiene cada una |
 

@@ -229,6 +229,31 @@ EN: dict[str, str] = {
         "Saved. The lights did not respond (are they on and on the same Wi-Fi?); it will be sent when «Lights» is enabled.",
     "Guardado. Como has cambiado pines o el número de tiras, las luces se reinician un momento para usarlos.":
         "Saved. Since you changed pins or the number of strips, the lights restart for a moment to use them.",
+    # Diseñador de escenario
+    "Es&cenario…": "S&tage…",
+    "Escenario": "Stage",
+    "Dónde está cada tira en la sala, vista desde arriba.": "Where each strip is in the room, seen from above.",
+    "{w} m de ancho · izquierda → derecha = sentido de la ola": "{w} m wide · left → right = wave direction",
+    "Dónde está cada tira": "Where each strip is",
+    "Tu sala vista desde arriba. Arrastra cada tira a su sitio, gírala y dile por qué extremo entra el cable (la flecha). Así la ola y la persecución cruzan la sala de izquierda a derecha.":
+        "Your room seen from above. Drag each strip into place, rotate it and tell it which end the data "
+        "cable goes in (the arrow). That way the wave and the chase cross the room from left to right.",
+    "⇄  Cambiar el sentido": "⇄  Reverse direction",
+    "El cable de datos entra por el otro extremo (la flecha cambia de lado)":
+        "The data cable goes in at the other end (the arrow switches sides)",
+    "Mayús al arrastrar = encajar cada 10 cm.": "Shift while dragging = snap every 10 cm.",
+    "🌊  Probar la ola": "🌊  Test the wave",
+    "Una ola recorre la sala de izquierda a derecha en las luces (y en el simulador)":
+        "A wave crosses the room from left to right on the lights (and in the simulator)",
+    "➜  Probar la persecución": "➜  Test the chase",
+    "Girada {deg}°": "Rotated {deg}°",
+    "Largo de la tira": "Strip length",
+    "Tamaño de la sala": "Room size",
+    "Ancho (izquierda → derecha)": "Width (left → right)",
+    "Fondo": "Depth",
+    "Girar a la izquierda": "Rotate left",
+    "Girar a la derecha": "Rotate right",
+    "También con la rueda del ratón (Mayús = de 5 en 5)": "Also with the mouse wheel (Shift = 5° steps)",
 }
 
 

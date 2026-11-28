@@ -618,6 +618,8 @@ class LightsPage(QWidget):
              win.show_lights_editor),
             ("💡  " + tr("Mis tiras"), tr("Cuántas tiras tienes, sus luces y en cuántas partes se dividen."),
              win.show_layout),
+            ("🗺  " + tr("Escenario"), tr("Dónde está cada tira en la sala, vista desde arriba."),
+             win.show_stage),
             ("🖥  " + tr("Simulador"), tr("Ver las luces en el navegador, sin el ESP32."), win.open_simulator),
             ("⏱  " + tr("Latencia"), tr("Ajustar el retraso para que las luces vayan con el bombo."),
              win.show_latency),
@@ -763,6 +765,7 @@ class MainWindow(QMainWindow):
             m.addSeparator()
             self._action(m, "&Efectos por tema…", self.show_lights_editor, "Ctrl+E")
             self._action(m, "&Mis tiras…", self.show_layout)
+            self._action(m, "Es&cenario…", self.show_stage)
             self._action(m, "&Simulador (navegador)", self.open_simulator)
             self._action(m, "&Latencia…", self.show_latency)
             m.addSeparator()
@@ -847,6 +850,10 @@ class MainWindow(QMainWindow):
     def show_layout(self) -> None:
         from .layout_dialog import LayoutDialog
         LayoutDialog(self.ctl, self).exec()
+
+    def show_stage(self) -> None:
+        from .stage_dialog import StageDialog
+        StageDialog(self.ctl, self).exec()
 
     def show_latency(self) -> None:
         from .lights_editor import LatencyDialog

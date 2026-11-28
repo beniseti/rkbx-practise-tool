@@ -25,6 +25,15 @@ struct StripLayout {
   // (sin valores por defecto: el compilador del ESP32 usa C++11 y la struct debe ser un agregado)
 };
 
+// Dónde está cada tira en la sala (diseñador de escenario de la app, vista desde arriba).
+// x, y: centro de la tira (0..1 del ancho/fondo de la sala); angle: grados (0 = horizontal);
+// len: largo de la tira en fracción del ancho de la sala; reverse: el cable de datos entra por el
+// otro extremo. Los efectos que recorren el espacio (ola, persecución) usan la x de la sala.
+struct StripGeometry {
+  float x, y, angle, len;
+  bool reverse;
+};
+
 enum class Fx : uint8_t {
   None, Color, Off, Pulse, Breathe, Alternate, Chase, Wave, Twinkle,   // fondos
   Flash, Strobe, Rainbow, Build, Prebuild, Identify, Unknown,         // temporales
@@ -53,6 +62,8 @@ struct Command {
   // Solo para Fx::Layout
   uint8_t layoutCount = 0;
   StripLayout layout[MAX_STRIPS] = {};
+  bool hasGeometry = false;
+  StripGeometry geometry[MAX_STRIPS] = {};
 };
 
 Fx parseFx(const char* name);
@@ -77,6 +88,12 @@ class Engine {
   void begin(int strips, int sections, int pixelsPerStrip);
   // Montaje libre: cada tira con sus píxeles y segmentos. Reinicia los efectos.
   void setLayout(const StripLayout* strips, int n);
+  // Posición de las tiras en la sala (si no se da: todas horizontales, centradas y apiladas).
+  void setGeometry(const StripGeometry* g, int n);
+  const StripGeometry* geometry() const { return geom_; }
+  // x en la sala (0..1) del punto `t` (0..1 desde la entrada de datos) de la tira `strip`.
+  float stageX(int strip, float t) const;
+  float zoneCenterX(int zone) const { return zoneCenter_[zone]; }
   void apply(const Command& c, uint32_t nowMs);
   // out[s] = píxeles de la tira s (layout[s].pixels, segmentos seguidos).
   void render(uint32_t nowMs, RGB* const* out) const;
@@ -113,9 +130,12 @@ class Engine {
     Overlay ov;
   };
 
-  RGB baseColor(const Base& b, uint32_t now, int zone, float x, int strip, uint32_t k) const;
-  RGB zoneBase(const Zone& z, uint32_t now, int zone, float x, int strip, uint32_t k) const;
-  RGB ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, int strip, uint32_t k) const;
+  RGB baseColor(const Base& b, uint32_t now, int zone, float sx, int strip, uint32_t k) const;
+  RGB zoneBase(const Zone& z, uint32_t now, int zone, float sx, int strip, uint32_t k) const;
+  RGB ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
+               uint32_t k) const;
+  void defaultGeometry();
+  void computeCenters();
   void applySync(const Command& c, uint32_t now);
 
   int segmentStart(int strip, int seg) const;
@@ -123,6 +143,10 @@ class Engine {
   int strips_ = 3, zones_n_ = 9, totalPixels_ = 180;
   int zoneStart_[MAX_STRIPS + 1] = {0, 3, 6, 9, 9, 9, 9, 9, 9};
   Zone zones_[MAX_ZONES];
+  StripGeometry geom_[MAX_STRIPS] = {};
+  bool geomSet_ = false;
+  float cos_[MAX_STRIPS] = {};
+  float zoneCenter_[MAX_ZONES] = {};
   float lastSyncBpm_ = 0;
   uint32_t applied_ = 0;
 };

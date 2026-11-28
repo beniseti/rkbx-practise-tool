@@ -646,7 +646,7 @@ def test_chained_buildups_use_one_prebuild_then_final_build():
 def test_layout_normalize_limits_and_old_format():
     from rkbx_practice.lights.layout import StripLayout, normalize_layout, total_zones, zone_table
     old = normalize_layout({"strips": 3, "sections_per_strip": 3, "leds_per_section": 5})
-    assert old == [StripLayout(15, 3, 25), StripLayout(15, 3, 26), StripLayout(15, 3, 27)]
+    assert [(s.leds, s.segments, s.pin) for s in old] == [(15, 3, 25), (15, 3, 26), (15, 3, 27)]
     lay = normalize_layout({"strips": [{"leds": 20, "segments": 4}, {"leds": 2, "segments": 5},
                                        {"leds": 9999, "segments": 1}, {"leds": 10, "segments": 2}]})
     assert [(s.leds, s.segments) for s in lay] == [(20, 4), (2, 2), (1000, 1), (10, 2)]
@@ -699,14 +699,17 @@ def test_set_layout_saves_config_and_sends_command(library, tmp_path):
     mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
     assert mgr.set_layout([StripLayout(20, 4), StripLayout(14, 3)]) is True
     assert sent[-1].fx == "layout"
-    assert json.loads(sent[-1].to_json())["strips"] == [{"leds": 20, "segments": 4, "pin": 25},
-                                                        {"leds": 14, "segments": 3, "pin": 26}]
+    sent_strips = json.loads(sent[-1].to_json())["strips"]
+    assert [(s["leds"], s["segments"], s["pin"]) for s in sent_strips] == [(20, 4, 25), (14, 3, 26)]
+    assert sent_strips[0]["x"] == 0.5 and sent_strips[0]["len"] == 0.25        # 20 × 5 cm en sala de 4 m
     saved = json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))
-    assert saved["lights"]["layout"]["strips"][0] == {"leds": 20, "segments": 4, "pin": 25}
+    assert {k: saved["lights"]["layout"]["strips"][0][k] for k in ("leds", "segments", "pin")} == {
+        "leds": 20, "segments": 4, "pin": 25}
+    assert saved["lights"]["layout"]["stage"] == {"width_m": 4.0, "depth_m": 3.0}
     original = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert original == {"lights": {"events_dir": str(tmp_path / "l")}}   # config.json no se toca
     assert load_config(cfg_path).lights.layout["strips"][0]["leds"] == 20
-    assert mgr.layout == [StripLayout(20, 4, 25), StripLayout(14, 3, 26)]
+    assert [(s.leds, s.segments, s.pin) for s in mgr.layout] == [(20, 4, 25), (14, 3, 26)]
 
 
 def test_set_brightness_sends_and_saves(library, tmp_path):
@@ -745,3 +748,26 @@ def test_layout_change_resends_current_effect():
     eng.resync()
     play(eng, 3.0, 3.5, pos0=3.0)
     assert len([c for c in sent if c.fx == "wave"]) == 2              # reenviado una sola vez más
+
+
+def test_layout_geometry_defaults_and_points():
+    from rkbx_practice.lights.layout import normalize_layout, stage_points
+    lay = normalize_layout({"strips": [{"leds": 14, "segments": 3},
+                                       {"leds": 20, "segments": 2, "x": 0.8, "y": 0.2, "angle": 90,
+                                        "reverse": True, "length_cm": 100}],
+                            "stage": {"width_m": 5, "depth_m": 4}})
+    assert (lay[0].x, round(lay[0].y, 3), lay[0].angle, lay[0].length_cm) == (0.5, 0.333, 0.0, 70.0)
+    assert (lay[1].x, lay[1].y, lay[1].angle, lay[1].reverse) == (0.8, 0.2, 90.0, True)
+    (ax, ay), (bx, by) = stage_points(lay[0], (5.0, 4.0))
+    assert (round(ax, 2), round(bx, 2)) == (2.15, 2.85)                 # entrada a la izquierda
+    (ax, ay), (bx, by) = stage_points(lay[1], (5.0, 4.0))
+    assert round(ay, 2) == 1.3 and round(by, 2) == 0.3                  # vertical, entra por abajo
+
+
+def test_simulator_gets_layout_with_stage_geometry():
+    from rkbx_practice.lights.simulator import _norm
+    p = _norm({"strips": [{"leds": 20, "segments": 2, "x": 0.25, "angle": 180, "reverse": True}],
+               "stage": {"width_m": 5, "depth_m": 2.5}})
+    assert p["aspect"] == 0.5
+    s = p["strips"][0]
+    assert (s["x"], s["angle"], s["rev"], s["len"]) == (0.25, 180.0, True, 0.2)   # 100 cm / 5 m

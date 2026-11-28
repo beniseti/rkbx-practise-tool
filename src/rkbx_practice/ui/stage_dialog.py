@@ -1,0 +1,346 @@
+"""Diseñador de escenario: dónde está cada tira en la sala, vista desde arriba.
+
+Pedido del usuario: «un diseñador de escenario para ubicar las luces». Se ve la sala con una
+cuadrícula de 1 m y cada tira con sus partes de colores (los mismos que en «Mis tiras») y una
+flecha en el extremo por donde entra el cable de datos. Se arrastra para moverla, se gira con
+los botones o la rueda del ratón y se invierte el sentido. El simulador dibuja las tiras donde
+están y los efectos que recorren el espacio (ola, persecución) van de izquierda a derecha de la
+sala de verdad. Se guarda en `lights.layout` (x, y, angle, reverse, length_cm + `stage`).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
+
+from . import theme
+from .i18n import tr
+from .layout_dialog import part_color
+from ..lights.layout import CM_PER_LED, StripLayout, stage_points
+
+PAD = 28
+
+
+class StageCanvas(QWidget):
+    """La sala desde arriba. Clic = elegir tira; arrastrar = moverla; rueda = girarla."""
+
+    selected_changed = Signal(int)
+    moved = Signal()          # cambia mientras se arrastra (solo dibujo)
+    committed = Signal()      # fin de un cambio (se manda a las luces)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.strips: list[StripLayout] = []
+        self.stage = (4.0, 3.0)
+        self.selected = 0
+        self._drag: tuple[float, float] | None = None   # desplazamiento del clic al centro (m)
+        self.setMinimumSize(420, 320)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    # --- geometría ----------------------------------------------------------------
+    def _scale(self) -> tuple[float, float, float]:
+        w, d = self.stage
+        s = min((self.width() - 2 * PAD) / w, (self.height() - 2 * PAD) / d)
+        ox = (self.width() - s * w) / 2
+        oy = (self.height() - s * d) / 2
+        return s, ox, oy
+
+    def to_px(self, x: float, y: float) -> QPointF:
+        s, ox, oy = self._scale()
+        return QPointF(ox + x * s, oy + y * s)
+
+    def to_m(self, p: QPointF) -> tuple[float, float]:
+        s, ox, oy = self._scale()
+        return (p.x() - ox) / s, (p.y() - oy) / s
+
+    def _hit(self, p: QPointF) -> int | None:
+        """Tira más cercana al punto (si está a menos de 16 px)."""
+        best, best_d = None, 16.0
+        for i, st in enumerate(self.strips):
+            (ax, ay), (bx, by) = stage_points(st, self.stage)
+            a, b = self.to_px(ax, ay), self.to_px(bx, by)
+            vx, vy = b.x() - a.x(), b.y() - a.y()
+            ll = vx * vx + vy * vy or 1.0
+            t = max(0.0, min(1.0, ((p.x() - a.x()) * vx + (p.y() - a.y()) * vy) / ll))
+            dist = math.hypot(a.x() + t * vx - p.x(), a.y() + t * vy - p.y())
+            if dist < best_d:
+                best, best_d = i, dist
+        return best
+
+    # --- dibujo -------------------------------------------------------------------
+    def paintEvent(self, _ev):  # noqa: N802 (Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        s, ox, oy = self._scale()
+        w, d = self.stage
+        room = QRectF(ox, oy, w * s, d * s)
+        p.fillRect(self.rect(), QColor(theme.BG))
+        p.fillRect(room, QColor(theme.PANEL))
+        # cuadrícula de 1 m
+        p.setPen(QPen(QColor(theme.BORDER), 1, Qt.DotLine))
+        for i in range(1, int(math.ceil(w))):
+            p.drawLine(QPointF(ox + i * s, oy), QPointF(ox + i * s, oy + d * s))
+        for j in range(1, int(math.ceil(d))):
+            p.drawLine(QPointF(ox, oy + j * s), QPointF(ox + w * s, oy + j * s))
+        p.setPen(QPen(QColor(theme.TEXT_DIM), 2))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(room)
+        f = QFont(self.font())
+        f.setPointSizeF(max(7.0, f.pointSizeF() - 1))
+        p.setFont(f)
+        p.setPen(QColor(theme.TEXT_DIM))
+        p.drawText(QRectF(ox, oy + d * s + 2, w * s, PAD - 4), Qt.AlignCenter,
+                   tr("{w} m de ancho · izquierda → derecha = sentido de la ola", w=f"{w:g}"))
+
+        zone = 1
+        for i, st in enumerate(self.strips):
+            (ax, ay), (bx, by) = stage_points(st, self.stage)
+            a, b = self.to_px(ax, ay), self.to_px(bx, by)
+            sel = i == self.selected
+            if sel:                                   # halo de la tira elegida
+                p.setPen(QPen(QColor(theme.ACCENT), 16, Qt.SolidLine, Qt.RoundCap))
+                p.setOpacity(0.35)
+                p.drawLine(a, b)
+                p.setOpacity(1.0)
+            # partes de colores, desde la entrada de datos (a) hasta el final (b)
+            for c in range(st.segments):
+                t0 = (c * st.leds // st.segments) / st.leds
+                t1 = ((c + 1) * st.leds // st.segments) / st.leds
+                pa = QPointF(a.x() + (b.x() - a.x()) * t0, a.y() + (b.y() - a.y()) * t0)
+                pb = QPointF(a.x() + (b.x() - a.x()) * t1, a.y() + (b.y() - a.y()) * t1)
+                p.setPen(QPen(part_color(zone + c), 8, Qt.SolidLine, Qt.FlatCap))
+                p.drawLine(pa, pb)
+            zone += st.segments
+            # flecha en la entrada del cable de datos, apuntando hacia dentro de la tira
+            ang = math.atan2(b.y() - a.y(), b.x() - a.x())
+            path = QPainterPath()
+            tip = QPointF(a.x() + math.cos(ang) * 4, a.y() + math.sin(ang) * 4)
+            path.moveTo(tip)
+            for da in (2.5, -2.5):
+                path.lineTo(QPointF(tip.x() - math.cos(ang + da) * 12, tip.y() - math.sin(ang + da) * 12))
+            path.closeSubpath()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.TEXT))
+            p.drawPath(path)
+            # nombre de la tira, al lado del centro
+            c = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
+            nx, ny = -math.sin(ang), math.cos(ang)
+            p.setPen(QColor(theme.ACCENT if sel else theme.TEXT))
+            p.drawText(QRectF(c.x() + nx * 18 - 30, c.y() + ny * 18 - 10, 60, 20), Qt.AlignCenter,
+                       tr("Tira {n}", n=i + 1))
+        p.end()
+
+    # --- ratón --------------------------------------------------------------------
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt)
+        hit = self._hit(ev.position())
+        if hit is None:
+            return
+        if hit != self.selected:
+            self.selected = hit
+            self.selected_changed.emit(hit)
+        st = self.strips[hit]
+        mx, my = self.to_m(ev.position())
+        w, d = self.stage
+        self._drag = (st.x * w - mx, st.y * d - my)
+        self.setCursor(Qt.ClosedHandCursor)
+        self.update()
+
+    def mouseMoveEvent(self, ev):  # noqa: N802 (Qt)
+        if self._drag is None:
+            self.setCursor(Qt.OpenHandCursor if self._hit(ev.position()) is not None else Qt.ArrowCursor)
+            return
+        mx, my = self.to_m(ev.position())
+        w, d = self.stage
+        x = min(1.0, max(0.0, (mx + self._drag[0]) / w))
+        y = min(1.0, max(0.0, (my + self._drag[1]) / d))
+        if ev.modifiers() & Qt.ShiftModifier:          # Mayús = encajar cada 10 cm
+            x, y = round(x * w * 10) / (w * 10), round(y * d * 10) / (d * 10)
+        self.strips[self.selected] = replace(self.strips[self.selected], x=round(x, 4), y=round(y, 4))
+        self.moved.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, _ev):  # noqa: N802 (Qt)
+        if self._drag is not None:
+            self._drag = None
+            self.setCursor(Qt.OpenHandCursor)
+            self.committed.emit()
+
+    def wheelEvent(self, ev):  # noqa: N802 (Qt)
+        if not self.strips:
+            return
+        step = 5 if ev.modifiers() & Qt.ShiftModifier else 15
+        self.rotate(step if ev.angleDelta().y() < 0 else -step)
+
+    def rotate(self, deg: float) -> None:
+        st = self.strips[self.selected]
+        self.strips[self.selected] = replace(st, angle=round((st.angle + deg) % 360, 1))
+        self.moved.emit()
+        self.committed.emit()
+        self.update()
+
+
+class StageDialog(QDialog):
+    def __init__(self, ctl, parent=None):
+        super().__init__(parent)
+        self.ctl = ctl
+        self.setWindowTitle(tr("Escenario"))
+        self.resize(900, 600)
+        self._original = (list(ctl.lights.layout), ctl.lights.stage)
+        root = QVBoxLayout(self)
+        head = QLabel(tr("Dónde está cada tira"))
+        head.setStyleSheet("font-size:18px; font-weight:bold;")
+        root.addWidget(head)
+        sub = QLabel(tr("Tu sala vista desde arriba. Arrastra cada tira a su sitio, gírala y dile por qué "
+                        "extremo entra el cable (la flecha). Así la ola y la persecución cruzan la sala "
+                        "de izquierda a derecha."))
+        sub.setWordWrap(True)
+        sub.setProperty("role", "dim")
+        root.addWidget(sub)
+
+        body = QHBoxLayout()
+        self.canvas = StageCanvas()
+        self.canvas.strips = list(ctl.lights.layout)
+        self.canvas.stage = ctl.lights.stage
+        body.addWidget(self.canvas, 1)
+
+        side = QFrame()
+        side.setObjectName("card")
+        side.setFixedWidth(250)
+        sl = QVBoxLayout(side)
+        self.sel_label = QLabel()
+        self.sel_label.setStyleSheet("font-size:15px; font-weight:bold;")
+        sl.addWidget(self.sel_label)
+        rot = QGridLayout()
+        for k, (text, deg, tip) in enumerate([("⟲ 15°", -15, tr("Girar a la izquierda")),
+                                              ("⟳ 15°", 15, tr("Girar a la derecha")),
+                                              ("⟲ 90°", -90, tr("Girar a la izquierda")),
+                                              ("⟳ 90°", 90, tr("Girar a la derecha"))]):
+            b = QPushButton(text)
+            b.setToolTip(tip + "\n" + tr("También con la rueda del ratón (Mayús = de 5 en 5)"))
+            b.clicked.connect(lambda _c=False, g=deg: self.canvas.rotate(g))
+            rot.addWidget(b, k // 2, k % 2)
+        sl.addLayout(rot)
+        self.angle_label = QLabel()
+        self.angle_label.setProperty("role", "dim")
+        sl.addWidget(self.angle_label)
+        self.flip = QPushButton(tr("⇄  Cambiar el sentido"))
+        self.flip.setToolTip(tr("El cable de datos entra por el otro extremo (la flecha cambia de lado)"))
+        self.flip.clicked.connect(self._flip)
+        sl.addWidget(self.flip)
+        sl.addSpacing(8)
+        sl.addWidget(QLabel(tr("Largo de la tira")))
+        self.length = QSpinBox()
+        self.length.setRange(5, 2000)
+        self.length.setSuffix(" cm")
+        self.length.valueChanged.connect(self._length_changed)
+        sl.addWidget(self.length)
+        sl.addSpacing(12)
+        sl.addWidget(QLabel(tr("Tamaño de la sala")))
+        size = QHBoxLayout()
+        self.room_w = QDoubleSpinBox()
+        self.room_d = QDoubleSpinBox()
+        for spin, val, tip in ((self.room_w, self.canvas.stage[0], tr("Ancho (izquierda → derecha)")),
+                               (self.room_d, self.canvas.stage[1], tr("Fondo"))):
+            spin.setRange(0.5, 50.0)
+            spin.setDecimals(1)
+            spin.setSingleStep(0.5)
+            spin.setSuffix(" m")
+            spin.setValue(val)
+            spin.setToolTip(tip)
+            spin.valueChanged.connect(self._room_changed)
+            size.addWidget(spin)
+        sl.addLayout(size)
+        sl.addStretch(1)
+        hint = QLabel(tr("Mayús al arrastrar = encajar cada 10 cm."))
+        hint.setWordWrap(True)
+        hint.setProperty("role", "dim")
+        sl.addWidget(hint)
+        body.addWidget(side)
+        root.addLayout(body, 1)
+
+        btns = QHBoxLayout()
+        test = QPushButton(tr("🌊  Probar la ola"))
+        test.setToolTip(tr("Una ola recorre la sala de izquierda a derecha en las luces (y en el simulador)"))
+        test.clicked.connect(self._test_wave)
+        test2 = QPushButton(tr("➜  Probar la persecución"))
+        test2.clicked.connect(self._test_chase)
+        save = QPushButton(tr("Guardar"))
+        save.setDefault(True)
+        save.setProperty("role", "primary")
+        save.clicked.connect(self._save)
+        cancel = QPushButton(tr("Cancelar"))
+        cancel.clicked.connect(self.reject)
+        btns.addWidget(test)
+        btns.addWidget(test2)
+        btns.addStretch(1)
+        btns.addWidget(cancel)
+        btns.addWidget(save)
+        root.addLayout(btns)
+
+        self.canvas.selected_changed.connect(lambda _i: self._show_selected())
+        self.canvas.moved.connect(self._show_selected)
+        self.canvas.committed.connect(self._send)
+        self._show_selected()
+
+    # --- tira elegida -------------------------------------------------------------------
+    def _current(self) -> StripLayout:
+        return self.canvas.strips[self.canvas.selected]
+
+    def _set_current(self, st: StripLayout) -> None:
+        self.canvas.strips[self.canvas.selected] = st
+        self.canvas.update()
+
+    def _show_selected(self) -> None:
+        st = self._current()
+        self.sel_label.setText(tr("Tira {n}", n=self.canvas.selected + 1))
+        self.angle_label.setText(tr("Girada {deg}°", deg=f"{st.angle:g}"))
+        self.length.blockSignals(True)
+        self.length.setValue(int(round(st.length_cm or st.leds * CM_PER_LED)))
+        self.length.blockSignals(False)
+
+    def _flip(self) -> None:
+        st = self._current()
+        self._set_current(replace(st, reverse=not st.reverse))
+        self._send()
+
+    def _length_changed(self, v: int) -> None:
+        self._set_current(replace(self._current(), length_cm=float(v)))
+        self._send()
+
+    def _room_changed(self, _v=None) -> None:
+        self.canvas.stage = (self.room_w.value(), self.room_d.value())
+        self.canvas.update()
+        self._send()
+
+    # --- en las luces -------------------------------------------------------------------
+    def _send(self) -> None:
+        """Probar en vivo (sin guardar): el simulador y el ESP32 usan ya la nueva posición."""
+        self.ctl.lights.set_layout(self.canvas.strips, save=False, stage=self.canvas.stage)
+
+    def _test_wave(self) -> None:
+        from ..lights.commands import LightCommand
+        self._send()
+        self.ctl.lights.sender.send(LightCommand("wave", {"color": "#4dabf7", "color2": "#da77f2",
+                                                          "bpm": 120, "beats": 4, "zones": "all"}))
+
+    def _test_chase(self) -> None:
+        from ..lights.commands import LightCommand
+        self._send()
+        self.ctl.lights.sender.send(LightCommand("chase", {"color": "#ffa94d", "bpm": 120, "beats": 1,
+                                                           "zones": "all"}))
+
+    def reject(self) -> None:  # Cancelar: las luces vuelven a donde estaban
+        strips, stage = self._original
+        if (self.canvas.strips, self.canvas.stage) != (strips, stage):
+            self.ctl.lights.set_layout(strips, save=False, stage=stage)
+        super().reject()
+
+    def _save(self) -> None:
+        self.ctl.lights.set_layout(self.canvas.strips, save=True, stage=self.canvas.stage)
+        self.accept()

@@ -124,9 +124,15 @@ entró el tema nuevo.
 
 ## Luces
 
-**Mis tiras…** (en la ventana): cuántas tiras (hasta 4), cuántos píxeles y cuántos segmentos (zonas)
-tiene cada una. Se guarda en `config/config.json` y se envía al ESP32, que lo recuerda; no hace
-falta reprogramarlo. **Identificar zonas** enciende cada zona de un color para ver su número.
+**Mis tiras…** (en la ventana): cuántas tiras (hasta 8), cuántos píxeles y cuántos segmentos (zonas)
+tiene cada una y en qué pin va cada una. Se guarda en `config/config.local.json` y se envía al ESP32, que lo recuerda; no hace
+falta reprogramarlo. **Probar en las luces** enciende cada zona de un color para ver su número.
+
+**Escenario…** (menú Luces o botón del módulo Luces): la sala vista desde arriba con una cuadrícula
+de 1 m. Arrastra cada tira a su sitio (Mayús = encajar cada 10 cm), gírala (botones o rueda del
+ratón) y cambia el sentido (la flecha marca por dónde entra el cable de datos). Ancho y fondo de la
+sala y largo de cada tira en cm. La ola y la persecución van de izquierda a derecha de la sala, en
+el simulador y en el ESP32 (hay que volver a subir el firmware).
 
 - **Efectos…** en la ventana: análisis de cada tema (frases y cambios de energía) en una línea de
   tiempo y asignación de efectos; se guardan en `data/lights/<id>.json`.

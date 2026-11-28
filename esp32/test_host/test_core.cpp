@@ -1,5 +1,6 @@
 // Pruebas del núcleo de efectos en el PC (sin placa):
 //   g++ -std=c++17 -O2 -I rkbx_lights/include rkbx_lights/src/lights_core.cpp test_host/test_core.cpp -o /tmp/t && /tmp/t
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -242,6 +243,25 @@ int main() {
   uint32_t before = lv.commandsApplied();
   lv.apply(bc, 3000);                       // el motor no cambia ninguna zona
   CHECK(lv.commandsApplied() == before + 1);
+
+  // --- escenario: posición de las tiras en la sala (vista desde arriba)
+  Engine st;
+  StripLayout two[2] = {{10, 2, 0}, {10, 2, 0}};
+  st.setLayout(two, 2);
+  // tira 1 a la izquierda; tira 2 a la derecha, con el cable entrando por la derecha (reverse)
+  StripGeometry geo[2] = {{0.25f, 0.5f, 0.0f, 0.4f, false}, {0.75f, 0.5f, 0.0f, 0.4f, true}};
+  st.setGeometry(geo, 2);
+  CHECK(fabsf(st.stageX(0, 0.0f) - 0.05f) < 1e-4f && fabsf(st.stageX(0, 1.0f) - 0.45f) < 1e-4f);
+  CHECK(fabsf(st.stageX(1, 0.0f) - 0.95f) < 1e-4f);              // invertida: empieza a la derecha
+  // zonas de izquierda a derecha: 1, 2 (tira 1) y luego 4, 3 (tira 2 invertida)
+  CHECK(st.zoneCenterX(0) < st.zoneCenterX(1) && st.zoneCenterX(1) < st.zoneCenterX(3) &&
+        st.zoneCenterX(3) < st.zoneCenterX(2));
+  StripGeometry vert[1] = {{0.5f, 0.5f, 90.0f, 0.8f, false}};   // vertical: misma x en toda la tira
+  Engine sv;
+  StripLayout one[1] = {{10, 1, 0}};
+  sv.setLayout(one, 1);
+  sv.setGeometry(vert, 1);
+  CHECK(fabsf(sv.stageX(0, 0.0f) - sv.stageX(0, 1.0f)) < 1e-4f);
 
   if (failures) {
     printf("%d fallos\n", failures);

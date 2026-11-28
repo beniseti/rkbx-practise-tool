@@ -107,11 +107,16 @@ class LightsManager:
         from .layout import normalize_layout
         return normalize_layout(self.cfg.lights.layout)
 
+    @property
+    def stage(self) -> tuple[float, float]:
+        from .layout import stage_size
+        return stage_size(self.cfg.lights.layout)
+
     def send_layout(self) -> bool:
         """Envía el montaje al ESP32 (y al simulador), que lo guarda y lo aplica sin reiniciar."""
         from .layout import layout_command
         try:
-            return bool(self.sender.send(layout_command(self.layout)))
+            return bool(self.sender.send(layout_command(self.layout, self.stage)))
         except Exception:  # noqa: BLE001
             log.exception("No se pudo enviar el montaje")
             return False
@@ -134,13 +139,13 @@ class LightsManager:
             save_value(self.cfg.source_path, ["lights", "brightness"], self.cfg.lights.brightness)
         return self.send_brightness()
 
-    def set_layout(self, strips, save: bool = True) -> bool:
-        """Cambia el montaje: config.json (si `save`), simulador y ESP32."""
+    def set_layout(self, strips, save: bool = True, stage: tuple[float, float] | None = None) -> bool:
+        """Cambia el montaje (y, si se da, el tamaño de la sala): config (si `save`), simulador y ESP32."""
         from ..config import save_value
         from .layout import layout_to_config, needs_restart, normalize_layout
         strips = normalize_layout(layout_to_config(strips))
         restart = needs_restart(self.layout, strips)
-        self.cfg.lights.layout = layout_to_config(strips)
+        self.cfg.lights.layout = layout_to_config(strips, stage or self.stage)
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "layout"], self.cfg.lights.layout)
         if self.simulator is not None:

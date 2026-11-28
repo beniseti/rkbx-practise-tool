@@ -108,6 +108,9 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
       int px = v["leds"] | (v["pixels"] | 0);
       int seg = v["segments"] | 1;
       int pin = v["pin"] | 0;
+      if (!v["x"].isNull()) c.hasGeometry = true;     // posición en la sala (diseñador de escenario)
+      c.geometry[c.layoutCount] = rl::StripGeometry{v["x"] | 0.5f, v["y"] | 0.5f, v["angle"] | 0.0f,
+                                                    v["len"] | 0.6f, (bool)(v["rev"] | false)};
       c.layout[c.layoutCount++] = rl::StripLayout{(uint16_t)(px < 0 ? 0 : px), (uint8_t)(seg < 0 ? 0 : seg),
                                                   (uint8_t)(pin < 0 ? 0 : pin)};
     }
@@ -349,6 +352,31 @@ static void loadLayout() {
   engine.setLayout(l, n);
 }
 
+// Posición de las tiras en la sala: NVS «geom» (n y 5 floats por tira).
+static void saveGeometry(const rl::StripGeometry* g, int n) {
+  float buf[rl::MAX_STRIPS * 5];
+  for (int s = 0; s < n; ++s) {
+    buf[s * 5] = g[s].x;
+    buf[s * 5 + 1] = g[s].y;
+    buf[s * 5 + 2] = g[s].angle;
+    buf[s * 5 + 3] = g[s].len;
+    buf[s * 5 + 4] = g[s].reverse ? 1.0f : 0.0f;
+  }
+  prefs.putUChar("geomn", (uint8_t)n);
+  prefs.putBytes("geom", buf, sizeof(float) * 5 * n);
+}
+
+static void loadGeometry() {
+  int n = prefs.getUChar("geomn", 0);
+  if (n < 1 || n > rl::MAX_STRIPS) return;
+  float buf[rl::MAX_STRIPS * 5];
+  if (prefs.getBytes("geom", buf, sizeof(buf)) < sizeof(float) * 5 * n) return;
+  rl::StripGeometry g[rl::MAX_STRIPS];
+  for (int s = 0; s < n; ++s)
+    g[s] = rl::StripGeometry{buf[s * 5], buf[s * 5 + 1], buf[s * 5 + 2], buf[s * 5 + 3], buf[s * 5 + 4] > 0.5f};
+  engine.setGeometry(g, n);
+}
+
 static void applyCommand(const rl::Command& c, uint32_t now) {
   if (c.fx == rl::Fx::Brightness) {
     float pct = c.level > 100 ? 100 : c.level;
@@ -364,12 +392,14 @@ static void applyCommand(const rl::Command& c, uint32_t now) {
     n = rl::sanitizeLayout(l, n);
     fixPins(l, n);
     saveLayout(l, n);
+    if (c.hasGeometry) saveGeometry(c.geometry, n);
     if (needsRestart(l, n)) {                 // otros pines u otro nº de tiras: reiniciar
       Serial.println("Montaje con otros pines u otro número de tiras: guardado, reiniciando…");
       restartAt = now + 300;
       return;
     }
     engine.setLayout(l, n);
+    if (c.hasGeometry) engine.setGeometry(c.geometry, n);
     useLayout();
     printLayout("nuevo, guardado");
     return;
@@ -402,6 +432,7 @@ void setup() {
 
   prefs.begin("rkbx", false);
   loadLayout();                               // el último montaje enviado desde la app
+  loadGeometry();                             // y dónde está cada tira en la sala
   createControllers();                        // un controlador por tira, con su pin
   // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
   uint8_t savedPct = prefs.getUChar("bright", 255);

@@ -23,7 +23,7 @@
   .stage { background: #000; border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
            position: relative; }
   #room { position: absolute; inset: 0; transition: background 60ms linear; opacity: .35; }
-  canvas { display: block; width: 100%; height: 260px; position: relative; }
+  canvas { display: block; width: 100%; height: 380px; position: relative; }
   .now { display: flex; gap: 16px; padding: 8px 12px; border-top: 1px solid var(--border);
          background: var(--panel); position: relative; flex-wrap: wrap; }
   .now b { color: #fff; }
@@ -117,24 +117,53 @@ function hsv(h, s, v) {
 // --- Montaje: cada tira con sus píxeles y segmentos; zonas numeradas tira a tira ------------
 // (igual que el ESP32: config.json lights.layout, cambia en marcha con el comando "layout")
 const L = { strips: [{ leds: 14, segments: 3 }, { leds: 14, segments: 3 }, { leds: 14, segments: 3 }],
-            owner: [], total: 0 };
+            owner: [], total: 0, aspect: 0.75 };
 const nZones = () => L.owner.length;
-function setLayout(strips) {
-  const ok = (Array.isArray(strips) ? strips : []).slice(0, 8).map(s => ({
-    leds: Math.max(1, Math.min(1000, Number(s.leds ?? s.pixels) || 14)),
-    segments: Math.max(1, Math.min(8, Number(s.segments) || 1)) }));
+// Escenario (vista desde arriba): x, y = centro de la tira (0..1 del ancho/fondo de la sala),
+// angle en grados, len = largo en fracción del ancho, rev = el cable entra por el otro extremo.
+// Igual que el ESP32: la x de cada luz en la sala ordena la ola y la persecución.
+function setLayout(strips, aspect) {
+  const raw = (Array.isArray(strips) ? strips : []).slice(0, 8);
+  const ok = raw.map((s, i) => {
+    const leds = Math.max(1, Math.min(1000, Number(s.leds ?? s.pixels) || 14));
+    const num = (v, d) => (v === undefined || v === null || isNaN(Number(v))) ? d : Number(v);
+    const len = s.len !== undefined ? num(s.len, 0.6)
+              : (s.length_cm ? Number(s.length_cm) / 100 / 4 : 0.6);
+    return { leds, segments: Math.max(1, Math.min(8, Number(s.segments) || 1)),
+             x: num(s.x, 0.5), y: num(s.y, (i + 1) / (raw.length + 1)),
+             angle: num(s.angle, 0), len, rev: !!(s.rev ?? s.reverse) };
+  });
   if (ok.length) L.strips = ok;
+  if (aspect && Number(aspect) > 0) L.aspect = Number(aspect);
+  L.strips.forEach((s, i) => {
+    if (s.x === undefined) Object.assign(s, { x: 0.5, y: (i + 1) / (L.strips.length + 1), angle: 0, len: 0.6, rev: false });
+  });
   L.owner = []; L.total = 0;
   L.strips.forEach((s, si) => {
     for (let c = 0; c < s.segments; c++) {
       const a = Math.floor(c * s.leds / s.segments), b = Math.floor((c + 1) * s.leds / s.segments);
-      L.owner.push({ strip: si, seg: c, a, n: b - a, leds: s.leds, k0: L.total + a });
+      L.owner.push({ strip: si, seg: c, a, n: b - a, leds: s.leds, k0: L.total + a,
+                     cx: stageX(si, (a + b) / 2 / s.leds) });
     }
     L.total += s.leds;
   });
   document.getElementById("layoutInfo").textContent =
     `${L.strips.length} tiras · ${nZones()} zonas (` +
     L.strips.map((s, i) => `T${i + 1}: ${s.leds} píx/${s.segments} seg`).join(" · ") + ")";
+}
+
+// x de la luz en la sala (0..1, izquierda → derecha); t = posición a lo largo de la tira desde la entrada de datos.
+function stageX(si, t) {
+  const g = L.strips[si];
+  if (g.rev) t = 1 - t;
+  return Math.max(0, Math.min(1, g.x + Math.cos(g.angle * Math.PI / 180) * (t - 0.5) * g.len));
+}
+// Punto de la luz en la sala (x en anchos, y en anchos también: 0..aspect).
+function stagePoint(si, t) {
+  const g = L.strips[si];
+  if (g.rev) t = 1 - t;
+  const r = g.angle * Math.PI / 180;
+  return [g.x + Math.cos(r) * (t - 0.5) * g.len, g.y * L.aspect + Math.sin(r) * (t - 0.5) * g.len];
 }
 
 function expandZones(spec) {
@@ -168,7 +197,7 @@ function apply(cmd) {
   const now0 = performance.now();
   const fx = String(cmd.fx || "?").toLowerCase();
   if (fx === "sync") { applySync(cmd, now0); return; }
-  if (fx === "layout") { setLayout(cmd.strips); resetZones(); return; }
+  if (fx === "layout") { setLayout(cmd.strips, cmd.aspect); resetZones(); return; }
   if (fx === "brightness" || fx === "brillo") {             // intensidad máxima (misma curva que el ESP32)
     const p = Math.max(0, Math.min(100, Number(cmd.level ?? cmd.value ?? 100))) / 100;
     S.brightness = p * p; return;
@@ -180,7 +209,11 @@ function apply(cmd) {
   const color = (d) => parseColor(cmd.color, d);
   const targets = expandZones(cmd.zones);
   const bpm = Number(cmd.bpm) || 128;
-  targets.forEach((z, pos) => {
+  // Orden de la persecución: de izquierda a derecha en la sala (igual que el ESP32).
+  const rank = new Map([...targets].sort((p, q) => (L.owner[p - 1].cx - L.owner[q - 1].cx) || (p - q))
+                                   .map((z, i) => [z, i]));
+  targets.forEach((z) => {
+    const pos = rank.get(z);
     const st = S.zones[z - 1];
     const setBase = (b) => { st.prevBase = st.base; st.base = { ...b, since: now }; st.baseAt = now; st.overlay = null; };
     const over = (o) => { st.overlay = { ...o, start: now, pos, count: targets.length }; };
@@ -262,7 +295,7 @@ function baseColor(b, now, x = 0, s = 0, k = 0) {
   if (b.mode === "wave") {                        // ola que recorre las tiras: una vuelta cada `beats` beats
     const cycle = beatMs * b.beats;
     const ph = ((now - b.since) % cycle) / cycle;
-    const v = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x * 1.5 - ph) + s * 0.9);
+    const v = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x * 1.5 - ph));   // x = posición en la sala
     return mix(scale(b.color2, 0.25), b.color, Math.pow(v, 2));
   }
   if (b.mode === "twinkle") {                     // destellos aleatorios sobre un fondo tenue
@@ -290,7 +323,7 @@ function ledColor(st, now, i, z) {
   const o0 = L.owner[z - 1], n = o0.n, s = o0.strip;
   const x = (o0.a + i + 0.5) / o0.leds;                    // posición a lo largo de la tira
   const k = o0.k0 + i;                                     // píxel en el conjunto de tiras
-  const base = zoneBase(st, now, x, s, k);
+  const base = zoneBase(st, now, stageX(s, x), s, k);
   const o = st.overlay;
   if (!o) return base;
   const p = (now - o.start) / o.dur;
@@ -328,7 +361,7 @@ function ledColor(st, now, i, z) {
   return mix(base, o.color, Math.sin(p * Math.PI));
 }
 
-// --- Dibujo: una fila por tira, cada tira partida en sus secciones ---------------------
+// --- Dibujo: la sala vista desde arriba, cada luz donde está ------------------------
 const canvas = document.getElementById("strip"), ctx = canvas.getContext("2d");
 const room = document.getElementById("room");
 function draw(now) {
@@ -337,29 +370,39 @@ function draw(now) {
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const nS = L.strips.length, gap = 14, padX = 34, rowH = h / nS;
-  const maxLeds = Math.max(...L.strips.map(t => t.leds));
-  const unit = (w - 2 * padX - gap * 7) / maxLeds;          // misma escala para todas las tiras
-  const size = Math.max(1.5, Math.min(7, unit * 0.36));
+  // Sala vista desde arriba (diseñador de escenario): ancho = 1, fondo = L.aspect.
+  const pad = 22, scale = Math.min((w - 2 * pad) / 1, (h - 2 * pad) / L.aspect);
+  const ox = (w - scale) / 2, oy = (h - scale * L.aspect) / 2;
+  ctx.shadowBlur = 0; ctx.strokeStyle = "#2c2c2c"; ctx.lineWidth = 1;
+  ctx.strokeRect(ox, oy, scale, scale * L.aspect);
+  const totalLen = L.strips.reduce((m, t) => Math.max(m, t.len / t.leds), 0.001);
+  const size = Math.max(1.5, Math.min(7, totalLen * scale * 0.38));
   let avg = [0,0,0], total = 0;
-  ctx.font = "11px Segoe UI, Arial"; ctx.textBaseline = "middle";
+  ctx.font = "11px Segoe UI, Arial"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  L.strips.forEach((t, si) => {
+    const [x0, y0] = stagePoint(si, 0), [x1, y1] = stagePoint(si, 1);   // entrada del cable → final
+    const dl = Math.hypot(x1 - x0, y1 - y0) || 1, off = 14 + size * 2;
+    ctx.fillStyle = "#777";                                   // nombre detrás de la entrada de datos
+    ctx.fillText(`T${si + 1}`, ox + x0 * scale - (x1 - x0) / dl * off, oy + y0 * scale - (y1 - y0) / dl * off);
+  });
   L.owner.forEach((o, zi) => {
-    const z = zi + 1, st = S.zones[zi], y = rowH * (o.strip + 0.5);
-    if (o.seg === 0) { ctx.shadowBlur = 0; ctx.fillStyle = "#666"; ctx.fillText(`T${o.strip + 1}`, 6, y); }
-    const x0 = padX + o.a * unit + o.seg * gap, segW = o.n * unit;
-    ctx.shadowBlur = 0; ctx.fillStyle = "#444";
-    ctx.fillText(String(z), x0 + segW / 2 - 3, y - Math.max(14, size * 3));
+    const z = zi + 1, st = S.zones[zi];
+    const [mx, my] = stagePoint(o.strip, (o.a + o.n / 2) / o.leds);
+    const g = L.strips[o.strip], r = g.angle * Math.PI / 180;
+    ctx.shadowBlur = 0; ctx.fillStyle = "#555";
+    ctx.fillText(String(z), ox + mx * scale + Math.sin(r) * 14, oy + my * scale - Math.cos(r) * 14 + 2);
     for (let i = 0; i < o.n; i++) {
       const col = ledColor(st, now, i, z).map(v => v * (S.brightness ?? 1));
-      const x = x0 + (i + 0.5) * unit;
+      const [px, py] = stagePoint(o.strip, (o.a + i + 0.5) / o.leds);
       const rgb = `rgb(${col.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
       const lit = Math.max(...col) > 8;
       ctx.shadowBlur = lit ? size * 3 : 0; ctx.shadowColor = rgb;
       ctx.fillStyle = lit ? rgb : "#1a1a1a";
-      ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ox + px * scale, oy + py * scale, size, 0, Math.PI * 2); ctx.fill();
       avg = avg.map((v, k) => v + col[k]); total++;
     }
   });
+  ctx.textAlign = "start";
   ctx.shadowBlur = 0;
   avg = avg.map(v => v / Math.max(total, 1));
   room.style.background = `radial-gradient(ellipse at center, rgb(${avg.map(Math.round).join(",")}) 0%, transparent 70%)`;
@@ -413,7 +456,7 @@ function parseParams(text) {
   return out;
 }
 fetch("/config").then(r => r.json()).then(cfg => {
-  setLayout((cfg.layout || {}).strips);
+  setLayout((cfg.layout || {}).strips, (cfg.layout || {}).aspect);
   resetZones();
   document.getElementById("udp").textContent = `UDP ${cfg.udp}`;
   const effects = Object.keys(cfg.effects || {}).length ? cfg.effects

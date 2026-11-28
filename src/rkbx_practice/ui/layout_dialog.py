@@ -8,6 +8,8 @@ Se guarda en config.json (`lights.layout`) y se envía al ESP32, que lo recuerda
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
@@ -15,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QFrame, QHB
                                QWidget)
 
 from .i18n import tr
-from ..lights.layout import (MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_ZONES, SAFE_PINS, StripLayout,
+from ..lights.layout import (CM_PER_LED, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_ZONES, SAFE_PINS, StripLayout,
                              needs_restart, normalize_layout)
 
 PART_COLORS = ["#ff5c5c", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#748ffc", "#da77f2"]
@@ -165,6 +167,7 @@ class StripCard(QFrame):
     def __init__(self, strip: StripLayout, parent=None):
         super().__init__(parent)
         self._pin = strip.pin
+        self._orig = strip            # conserva su sitio en el escenario
         self.setObjectName("card")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 10)
@@ -212,7 +215,12 @@ class StripCard(QFrame):
         self.view.part_clicked.connect(self.part_clicked.emit)
 
     def strip(self) -> StripLayout:
-        return StripLayout(self.leds.value(), self.parts.value(), self.pin.currentData())
+        o, leds = self._orig, self.leds.value()
+        length = o.length_cm
+        if length is not None and abs(length - o.leds * CM_PER_LED) < 0.05:
+            length = None              # largo calculado por los puntos de luz: se recalcula
+        return replace(o, leds=leds, segments=self.parts.value(), pin=self.pin.currentData(),
+                       length_cm=length)
 
     def set_taken_pins(self, taken: set[int]) -> None:
         """Pines que usan otras tiras: se ven en gris y no se pueden elegir."""

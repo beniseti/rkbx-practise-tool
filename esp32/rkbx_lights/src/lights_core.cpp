@@ -240,6 +240,44 @@ void Engine::setLayout(const StripLayout* strips, int n) {
   }
   zoneStart_[MAX_STRIPS] = zones_n_;
   for (auto& z : zones_) z = Zone();
+  if (!geomSet_) defaultGeometry();
+  computeCenters();
+}
+
+void Engine::defaultGeometry() {
+  for (int s = 0; s < MAX_STRIPS; ++s) {
+    geom_[s] = StripGeometry{0.5f, (s + 1.0f) / (strips_ + 1.0f), 0.0f, 0.6f, false};
+    cos_[s] = 1.0f;
+  }
+}
+
+void Engine::setGeometry(const StripGeometry* g, int n) {
+  if (n > MAX_STRIPS) n = MAX_STRIPS;
+  defaultGeometry();
+  for (int s = 0; s < n; ++s) {
+    geom_[s] = g[s];
+    if (geom_[s].len < 0) geom_[s].len = 0;
+    cos_[s] = cosf(geom_[s].angle * PI_F / 180.0f);
+  }
+  geomSet_ = true;
+  computeCenters();
+}
+
+float Engine::stageX(int strip, float t) const {
+  const StripGeometry& g = geom_[strip];
+  if (g.reverse) t = 1 - t;
+  float sx = g.x + cos_[strip] * (t - 0.5f) * g.len;
+  return sx < 0 ? 0 : (sx > 1 ? 1 : sx);
+}
+
+void Engine::computeCenters() {
+  for (int s = 0; s < strips_; ++s) {
+    const StripLayout& l = layout_[s];
+    for (int c = 0; c < l.segments; ++c) {
+      float t = (segmentStart(s, c) + segmentStart(s, c + 1)) * 0.5f / (l.pixels ? l.pixels : 1);
+      zoneCenter_[zoneStart_[s] + c] = stageX(s, t);
+    }
+  }
 }
 
 bool Engine::hasOverlay(int zone, uint32_t now) const {
@@ -281,9 +319,14 @@ void Engine::apply(const Command& c, uint32_t now) {
   int count = 0;
   for (int zi = 0; zi < total; ++zi)
     if (c.zoneMask & ((uint64_t)1 << zi)) ++count;
-  int pos = 0;
   for (int zi = 0; zi < total; ++zi) {
     if (!(c.zoneMask & ((uint64_t)1 << zi))) continue;
+    // Persecución: orden de las zonas de izquierda a derecha en la sala (diseñador de escenario).
+    int pos = 0;
+    for (int zj = 0; zj < total; ++zj)
+      if ((c.zoneMask & ((uint64_t)1 << zj)) &&
+          (zoneCenter_[zj] < zoneCenter_[zi] || (zoneCenter_[zj] == zoneCenter_[zi] && zj < zi)))
+        ++pos;
     Zone& z = zones_[zi];
     auto setBase = [&](Base b) {
       z.prev = z.base;
@@ -349,12 +392,11 @@ void Engine::apply(const Command& c, uint32_t now) {
       case Fx::Unknown:
       default: over(Fx::Unknown, 600, RGB{160, 0, 255}); break;
     }
-    ++pos;
   }
 }
 
 // ---------------------------------------------------------------------------
-RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float x, int strip, uint32_t k) const {
+RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float sx, int strip, uint32_t k) const {
   float bm = beatMs(b.bpm);
   float el = (float)(uint32_t)(now - b.since);
   switch (b.mode) {
@@ -379,10 +421,11 @@ RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float x, int strip,
       float ph = fmodf(el, stepMs) / stepMs;
       return (step % b.count) == b.pos ? scale(b.color, 0.4f + 0.6f * (1 - ph)) : scale(b.color, 0.06f);
     }
-    case Mode::Wave: {                                    // ola que recorre cada tira
+    case Mode::Wave: {                                    // ola que cruza la sala de izquierda a derecha
       float cycle = bm * b.beats;
       float ph = fmodf(el, cycle) / cycle;
-      float v = 0.5f + 0.5f * sinf(2 * PI_F * (x * 1.5f - ph) + strip * 0.9f);
+      (void)strip;
+      float v = 0.5f + 0.5f * sinf(2 * PI_F * (sx * 1.5f - ph));
       return mix(scale(b.color2, 0.25f), b.color, v * v);
     }
     case Mode::Twinkle: {                                 // destellos aleatorios sobre fondo tenue
@@ -398,16 +441,16 @@ RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float x, int strip,
   }
 }
 
-RGB Engine::zoneBase(const Zone& z, uint32_t now, int zone, float x, int strip, uint32_t k) const {
+RGB Engine::zoneBase(const Zone& z, uint32_t now, int zone, float sx, int strip, uint32_t k) const {
   uint32_t since = now - z.baseAt;
-  RGB cur = baseColor(z.base, now, zone, x, strip, k);
+  RGB cur = baseColor(z.base, now, zone, sx, strip, k);
   if (since >= BASE_FADE_MS) return cur;
-  return mix(baseColor(z.prev, now, zone, x, strip, k), cur, (float)since / BASE_FADE_MS);
+  return mix(baseColor(z.prev, now, zone, sx, strip, k), cur, (float)since / BASE_FADE_MS);
 }
 
-RGB Engine::ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, int strip,
+RGB Engine::ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
                      uint32_t k) const {
-  RGB base = zoneBase(z, now, zone, x, strip, k);
+  RGB base = zoneBase(z, now, zone, sx, strip, k);
   const Overlay& o = z.ov;
   if (o.fx == Fx::None) return base;
   uint32_t el = now - o.start;
@@ -471,7 +514,7 @@ void Engine::render(uint32_t now, RGB* const* out) const {
         int a = segmentStart(s, c), n = segmentStart(s, c + 1) - a;
         for (int i = 0; i < n; ++i) {
           float x = (a + i + 0.5f) / (float)l.pixels;        // posición a lo largo de la tira
-          strip[a + i] = ledColor(z, now, zone, i, n, x, s, k0 + a + i);
+          strip[a + i] = ledColor(z, now, zone, i, n, x, stageX(s, x), s, k0 + a + i);
         }
       }
     }
