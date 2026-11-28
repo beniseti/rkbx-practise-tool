@@ -139,6 +139,10 @@ EN: dict[str, str] = {
         "Adjust the delay so the lights hit with the kick.",
     "Deck {deck}": "Deck {deck}",
     "Ver luces aquí": "Show lights here",
+    "Intensidad máxima": "Maximum brightness",
+    "Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente.":
+        "Lower the brightness in dark places: too much light dazzles and kills the vibe.",
+    "Poner al {pct} %": "Set to {pct} %",
     "Las luces en un lateral de esta ventana, sin abrir el navegador.":
         "The lights in a side panel of this window, without opening the browser.",
     "&Ver luces en la ventana (lateral)": "&Show lights in the window (side panel)",

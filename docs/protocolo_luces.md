@@ -41,6 +41,7 @@ Los segmentos se reparten los píxeles de su tira a partes iguales (14 píxeles 
 | `fx` | Parámetros | Qué hace |
 |---|---|---|
 | `layout` | `strips`: `[{"leds": 14, "segments": 3, "pin": 25}, …]` | Cambia el montaje y lo guarda en la memoria del ESP32 (se recuerda al reiniciar). Píxeles y segmentos se aplican al momento; si cambian los pines o el número de tiras, el ESP32 se reinicia (≈1 s) para usarlos. La app lo envía al activar «Luces» y al guardar el montaje |
+| `brightness` | `level` (0-100) | Intensidad máxima de todas las luces (curva perceptiva: 50 % ≈ 25 % de potencia). Se guarda en el ESP32 |
 | `identify` | `dur_ms` | Cada zona parpadea con su color y su primer píxel en blanco, para ver qué número tiene cada una |
 
 Cada zona tiene su propio estado: un comando solo cambia las zonas a las que va.

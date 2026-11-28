@@ -80,6 +80,7 @@
     ],
     "esp32_port": 4210,
     "latency_compensation_ms": 0,
+    "brightness": 100,
     "events_dir": "data/lights",
     "send_to_simulator": false,
     "simulator_port": 4211,

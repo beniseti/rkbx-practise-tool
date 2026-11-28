@@ -116,6 +116,24 @@ class LightsManager:
             log.exception("No se pudo enviar el montaje")
             return False
 
+    def send_brightness(self) -> bool:
+        """Envía la intensidad máxima (%) al ESP32 y al simulador."""
+        from .commands import LightCommand
+        level = max(0, min(100, int(self.cfg.lights.brightness)))
+        try:
+            return bool(self.sender.send(LightCommand("brightness", {"level": level})))
+        except Exception:  # noqa: BLE001
+            log.exception("No se pudo enviar la intensidad")
+            return False
+
+    def set_brightness(self, level: int, save: bool = True) -> bool:
+        """Cambia la intensidad máxima (0-100 %): la envía y, si `save`, la guarda (config.local.json)."""
+        from ..config import save_value
+        self.cfg.lights.brightness = max(0, min(100, int(level)))
+        if save and self.cfg.source_path is not None:
+            save_value(self.cfg.source_path, ["lights", "brightness"], self.cfg.lights.brightness)
+        return self.send_brightness()
+
     def set_layout(self, strips, save: bool = True) -> bool:
         """Cambia el montaje: config.json (si `save`), simulador y ESP32."""
         from ..config import save_value

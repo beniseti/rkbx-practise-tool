@@ -232,6 +232,17 @@ int main() {
   lv.render(2100, wout);
   CHECK(idc.fx == Fx::Identify && m0[0].r == 255 && m0[0].g == 255 && m0[0].b == 255);
 
+  // --- intensidad máxima (curva cuadrática: más detalle en valores bajos)
+  CHECK(parseFx("brightness") == Fx::Brightness && parseFx("brillo") == Fx::Brightness);
+  CHECK(brightnessFromPercent(100) == 255 && brightnessFromPercent(0) == 0);
+  CHECK(brightnessFromPercent(50) == 64 && brightnessFromPercent(10) == 3 && brightnessFromPercent(1) == 1);
+  Command bc;
+  bc.fx = Fx::Brightness;
+  bc.level = 30;
+  uint32_t before = lv.commandsApplied();
+  lv.apply(bc, 3000);                       // el motor no cambia ninguna zona
+  CHECK(lv.commandsApplied() == before + 1);
+
   if (failures) {
     printf("%d fallos\n", failures);
     return 1;

@@ -29,7 +29,8 @@ enum class Fx : uint8_t {
   None, Color, Off, Pulse, Breathe, Alternate, Chase, Wave, Twinkle,   // fondos
   Flash, Strobe, Rainbow, Build, Prebuild, Identify, Unknown,         // temporales
   Sync,                                                                // re-alinear el beat
-  Layout                                                               // cambiar el montaje
+  Layout,                                                              // cambiar el montaje
+  Brightness                                                           // intensidad máxima
 };
 
 // Comando ya interpretado (el JSON se analiza en main.cpp con ArduinoJson).
@@ -48,12 +49,16 @@ struct Command {
   uint32_t durMs = 0;
   uint32_t periodMs = 0;
   uint64_t zoneMask = ALL_ZONES;
+  float level = -1;     // Fx::Brightness: intensidad máxima 0..100 %
   // Solo para Fx::Layout
   uint8_t layoutCount = 0;
   StripLayout layout[MAX_STRIPS] = {};
 };
 
 Fx parseFx(const char* name);
+// Intensidad máxima (0..100 %) → brillo de FastLED (0..255) con curva perceptiva (cuadrática):
+// así los valores bajos se pueden ajustar con detalle (pedido del usuario: sitios muy oscuros).
+uint8_t brightnessFromPercent(float pct);
 bool parseColor(const char* text, RGB& out);           // nombre (es/en) o #rrggbb
 // "all", "odd"/"impares", "even"/"pares", "strip:N"/"tira:N", "section:N"/"seccion:N", "1,5,9".
 // Las zonas se numeran tira a tira (tira 1: 1..s1, tira 2: s1+1..). «section:N» = el segmento N

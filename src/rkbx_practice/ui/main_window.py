@@ -20,7 +20,7 @@ from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QKeySequ
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
                                QDockWidget, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QTabWidget,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSlider, QSplitter, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import theme
@@ -560,6 +560,49 @@ class LightsPage(QWidget):
         hint.setWordWrap(True)
         root.addWidget(hint)
 
+        # Intensidad máxima (pedido del usuario: en sitios muy oscuros mucha luz molesta).
+        bright = QFrame()
+        bright.setObjectName("deckPanel")
+        bl = QVBoxLayout(bright)
+        bl.setContentsMargins(14, 10, 14, 10)
+        row = QHBoxLayout()
+        title = QLabel("🔆  " + tr("Intensidad máxima"))
+        f = title.font()
+        f.setBold(True)
+        title.setFont(f)
+        self.bright_label = QLabel()
+        row.addWidget(title)
+        row.addStretch(1)
+        row.addWidget(self.bright_label)
+        bl.addLayout(row)
+        srow = QHBoxLayout()
+        self.bright = QSlider(Qt.Horizontal)
+        self.bright.setRange(5, 100)
+        self.bright.setSingleStep(5)
+        self.bright.setPageStep(10)
+        self.bright.setValue(max(5, int(win.cfg.lights.brightness)))
+        self.bright.setToolTip(tr("Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente."))
+        srow.addWidget(self.bright, 1)
+        for pct, label in ((15, "🌙"), (50, "◐"), (100, "☀")):
+            b = QPushButton(label)
+            b.setToolTip(tr("Poner al {pct} %", pct=pct))
+            b.setFixedWidth(44)
+            b.clicked.connect(lambda _c=False, pct=pct: self.bright.setValue(pct))
+            srow.addWidget(b)
+        bl.addLayout(srow)
+        hint2 = QLabel(tr("Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente."))
+        hint2.setProperty("role", "dim")
+        hint2.setWordWrap(True)
+        bl.addWidget(hint2)
+        root.addWidget(bright)
+        # Se envía al soltar o tras 150 ms sin mover (no saturar el ESP32 ni su memoria).
+        self._bright_timer = QTimer(self)
+        self._bright_timer.setSingleShot(True)
+        self._bright_timer.setInterval(150)
+        self._bright_timer.timeout.connect(self._send_brightness)
+        self.bright.valueChanged.connect(self._brightness_moved)
+        self._show_brightness(self.bright.value())
+
         box = QFrame()
         box.setObjectName("deckPanel")
         grid = QGridLayout(box)
@@ -590,6 +633,16 @@ class LightsPage(QWidget):
         root.addLayout(tiles)
         root.addStretch(1)
         self.set_enabled_state(win.cfg.lights.enabled)
+
+    def _show_brightness(self, v: int) -> None:
+        self.bright_label.setText(f"{v} %")
+
+    def _brightness_moved(self, v: int) -> None:
+        self._show_brightness(v)
+        self._bright_timer.start()
+
+    def _send_brightness(self) -> None:
+        self.ctl.lights.set_brightness(self.bright.value(), save=True)
 
     def set_enabled_state(self, on: bool) -> None:
         self.toggle.blockSignals(True)

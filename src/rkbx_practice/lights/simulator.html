@@ -169,6 +169,10 @@ function apply(cmd) {
   const fx = String(cmd.fx || "?").toLowerCase();
   if (fx === "sync") { applySync(cmd, now0); return; }
   if (fx === "layout") { setLayout(cmd.strips); resetZones(); return; }
+  if (fx === "brightness" || fx === "brillo") {             // intensidad máxima (misma curva que el ESP32)
+    const p = Math.max(0, Math.min(100, Number(cmd.level ?? cmd.value ?? 100))) / 100;
+    S.brightness = p * p; return;
+  }
   // `phase`: punto del beat (0..1) en el que se aplica; se alinea el reloj de beats del efecto.
   const beatMsCmd = 60000 / (Number(cmd.bpm) || 128);
   const now = cmd.phase !== undefined ? now0 - Number(cmd.phase) * beatMsCmd : now0;
@@ -346,7 +350,7 @@ function draw(now) {
     ctx.shadowBlur = 0; ctx.fillStyle = "#444";
     ctx.fillText(String(z), x0 + segW / 2 - 3, y - Math.max(14, size * 3));
     for (let i = 0; i < o.n; i++) {
-      const col = ledColor(st, now, i, z);
+      const col = ledColor(st, now, i, z).map(v => v * (S.brightness ?? 1));
       const x = x0 + (i + 0.5) * unit;
       const rgb = `rgb(${col.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
       const lit = Math.max(...col) > 8;

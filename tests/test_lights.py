@@ -707,3 +707,26 @@ def test_set_layout_saves_config_and_sends_command(library, tmp_path):
     assert original == {"lights": {"events_dir": str(tmp_path / "l")}}   # config.json no se toca
     assert load_config(cfg_path).lights.layout["strips"][0]["leds"] == 20
     assert mgr.layout == [StripLayout(20, 4, 25), StripLayout(14, 3, 26)]
+
+
+def test_set_brightness_sends_and_saves(library, tmp_path):
+    from rkbx_practice.config import load_config
+    from rkbx_practice.library.anlz import BeatGridCache
+    from rkbx_practice.lights.manager import LightsManager
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l")}}), encoding="utf-8")
+    cfg = load_config(cfg_path)
+    sent = []
+
+    class Sender:
+        def send(self, cmd):
+            sent.append(cmd)
+            return True
+
+    mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
+    assert cfg.lights.brightness == 100
+    assert mgr.set_brightness(30) is True
+    assert json.loads(sent[-1].to_json()) == {"fx": "brightness", "level": 30}
+    assert load_config(cfg_path).lights.brightness == 30          # guardado en config.local.json
+    mgr.set_brightness(250, save=False)
+    assert json.loads(sent[-1].to_json())["level"] == 100          # se limita a 0-100

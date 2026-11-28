@@ -91,6 +91,7 @@ Fx parseFx(const char* n) {
       {"wave", Fx::Wave},     {"twinkle", Fx::Twinkle}, {"flash", Fx::Flash},
       {"strobe", Fx::Strobe}, {"rainbow", Fx::Rainbow}, {"build", Fx::Build}, {"prebuild", Fx::Prebuild},
       {"identify", Fx::Identify}, {"identificar", Fx::Identify}, {"layout", Fx::Layout},
+      {"brightness", Fx::Brightness}, {"brillo", Fx::Brightness},
       {"sync", Fx::Sync},
   };
   for (auto& e : table)
@@ -138,6 +139,13 @@ int sanitizeLayout(StripLayout* strips, int n) {
 }
 
 static uint64_t bit(int z) { return (uint64_t)1 << (z - 1); }
+
+uint8_t brightnessFromPercent(float pct) {
+  if (pct <= 0) return 0;
+  if (pct > 100) pct = 100;
+  float v = 255.0f * (pct / 100.0f) * (pct / 100.0f);
+  return (uint8_t)(v < 1 ? 1 : (v > 255 ? 255 : v + 0.5f));
+}
 
 uint64_t parseZones(const char* spec, const StripLayout* strips, int n) {
   int total = 0;
@@ -265,6 +273,7 @@ void Engine::apply(const Command& c, uint32_t now) {
     if (c.layoutCount) setLayout(c.layout, c.layoutCount);
     return;
   }
+  if (c.fx == Fx::Brightness) return;     // lo aplica main.cpp (brillo global de FastLED)
   float bpm = c.bpm > 1 ? c.bpm : 128.0f;
   // `phase`: punto del beat (0..1) en que se aplica → el reloj de beats empieza antes.
   uint32_t t0 = c.phase >= 0 ? now - (uint32_t)(c.phase * beatMs(bpm)) : now;

@@ -95,6 +95,11 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
     int one = z.as<int>();
     c.zoneMask = rl::zonesFromList(&one, 1, engine.zoneCount());
   }
+  if (c.fx == rl::Fx::Brightness) {
+    // {"fx":"brightness","level":40}  (0..100 %)
+    c.level = doc["level"] | (doc["value"] | -1.0f);
+    return c.level >= 0;
+  }
   if (c.fx == rl::Fx::Layout) {
     // {"fx":"layout","strips":[{"leds":14,"segments":3}, …]}
     JsonArrayConst arr = doc["strips"].as<JsonArrayConst>();
@@ -345,6 +350,13 @@ static void loadLayout() {
 }
 
 static void applyCommand(const rl::Command& c, uint32_t now) {
+  if (c.fx == rl::Fx::Brightness) {
+    float pct = c.level > 100 ? 100 : c.level;
+    FastLED.setBrightness(rl::brightnessFromPercent(pct));
+    if ((int)(pct + 0.5f) != prefs.getUChar("bright", 255)) prefs.putUChar("bright", (uint8_t)(pct + 0.5f));
+    Serial.printf("Intensidad máxima: %.0f %% (guardada)\n", pct);
+    return;
+  }
   if (c.fx == rl::Fx::Layout) {
     rl::StripLayout l[rl::MAX_STRIPS];
     int n = c.layoutCount;
@@ -391,7 +403,9 @@ void setup() {
   prefs.begin("rkbx", false);
   loadLayout();                               // el último montaje enviado desde la app
   createControllers();                        // un controlador por tira, con su pin
-  FastLED.setBrightness(BRIGHTNESS);
+  // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
+  uint8_t savedPct = prefs.getUChar("bright", 255);
+  FastLED.setBrightness(savedPct <= 100 ? rl::brightnessFromPercent(savedPct) : BRIGHTNESS);
   FastLED.setMaxPowerInVoltsAndMilliamps(POWER_VOLTS, POWER_MAX_MILLIAMPS);
   FastLED.setDither(DISABLE_DITHER);          // sin parpadeo de tramado a alta tasa de refresco
   for (int s = 0; s < rl::MAX_STRIPS; ++s) ledPtrs[s] = reinterpret_cast<rl::RGB*>(leds[s]);

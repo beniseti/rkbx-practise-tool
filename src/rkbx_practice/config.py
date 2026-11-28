@@ -119,6 +119,9 @@ class LightsConfig:
     esp32_ip: str | list = field(default_factory=lambda: ["rkbx-luces.local", "192.168.4.1"])
     esp32_port: int = 4210
     latency_compensation_ms: int = 0
+    # Intensidad máxima de las luces (0-100 %; pedido del usuario: en sitios muy oscuros mucha luz
+    # molesta). El ESP32 la aplica con curva perceptiva y la guarda; se cambia en el módulo Luces.
+    brightness: int = 100
     events_dir: str = "data/lights"
     simulator_port: int = 4211        # UDP del simulador (127.0.0.1)
     simulator_http_port: int = 8765   # página http://127.0.0.1:8765/
