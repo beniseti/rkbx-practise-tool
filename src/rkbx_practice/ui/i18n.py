@@ -298,6 +298,19 @@ EN: dict[str, str] = {
     "pin {pin}": "pin {pin}",
     "Se cambia en «Mis tiras…»": "Change it in “My strips…”",
     "Conectada a {board} · pin {pin}": "Connected to {board} · pin {pin}",
+    "Alinear": "Align",
+    "Alinear arriba": "Align top",
+    "Alinear abajo": "Align bottom",
+    "Alinear a la izquierda": "Align left",
+    "Alinear a la derecha": "Align right",
+    "Centrar en horizontal (misma altura)": "Centre horizontally (same height)",
+    "Centrar en vertical (misma columna)": "Centre vertically (same column)",
+    "Con varias elegidas (Ctrl+clic), entre ellas; con una sola, contra la pared.":
+        "With several selected (Ctrl+click), to each other; with only one, to the wall.",
+    "Elegir todo": "Select all",
+    "Mayús al arrastrar = encajar cada 10 cm. Ctrl+clic = elegir varias (tiras y placas) para moverlas o alinearlas juntas.":
+        "Shift while dragging = snap every 10 cm. Ctrl+click = select several (strips and boards) "
+        "to move or align them together.",
 }
 
 

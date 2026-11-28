@@ -900,3 +900,19 @@ def test_board_position_on_stage_is_saved():
     back = controllers_from(cfg)
     assert back[0].position(0, 2) == (0.1, 0.9)
     assert back[1].position(1, 2) == (2 / 3, 0.92)            # sin posición: en fila abajo
+
+
+def test_align_offsets():
+    from rkbx_practice.lights.layout import align_offsets as _align
+
+    def align_offsets(b, mode, stage):                       # redondeado (decimales de coma flotante)
+        return [(round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in _align(b, mode, stage)]
+    boxes = [(0.5, 1.0, 1.5, 1.2), (2.0, 0.4, 2.4, 2.0)]
+    assert align_offsets(boxes, "top", (4, 3)) == ([(0, -0.6), (0, 0)])
+    assert align_offsets(boxes, "bottom", (4, 3)) == ([(0, 0.8), (0, 0)])
+    assert align_offsets(boxes, "left", (4, 3)) == ([(0, 0), (-1.5, 0)])
+    assert align_offsets(boxes, "right", (4, 3)) == ([(0.9, 0), (0, 0)])
+    dx = [round(x, 6) for x, _ in align_offsets(boxes, "hcenter", (4, 3))]
+    assert dx == [0.45, -0.75]                             # centro común: 1,45
+    assert align_offsets([(0.5, 1.0, 1.5, 1.2)], "bottom", (4, 3))[0][1] == (3 - 1.2)   # contra la pared
+    assert align_offsets([], "top", (4, 3)) == []

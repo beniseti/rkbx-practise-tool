@@ -322,6 +322,38 @@ def stage_points(strip: StripLayout, stage: tuple[float, float]) -> tuple[tuple[
     return strip_point(strip, 0.0, stage), strip_point(strip, 1.0, stage)
 
 
+def align_offsets(boxes: list[tuple[float, float, float, float]], mode: str,
+                  stage: tuple[float, float]) -> list[tuple[float, float]]:
+    """Desplazamiento (dx, dy) de cada caja (izq., arriba, der., abajo) para alinearlas:
+    «top», «bottom», «left», «right», «hcenter» (misma columna) o «vcenter» (misma altura).
+    Con una sola caja, contra la pared de la sala (o su centro)."""
+    if not boxes:
+        return []
+    w, d = stage
+    if len(boxes) == 1:
+        l, t, r, b = 0.0, 0.0, w, d
+    else:
+        l, t = min(x[0] for x in boxes), min(x[1] for x in boxes)
+        r, b = max(x[2] for x in boxes), max(x[3] for x in boxes)
+    out = []
+    for bl, bt, br, bb in boxes:
+        dx = dy = 0.0
+        if mode == "left":
+            dx = l - bl
+        elif mode == "right":
+            dx = r - br
+        elif mode == "hcenter":
+            dx = (l + r) / 2 - (bl + br) / 2
+        elif mode == "top":
+            dy = t - bt
+        elif mode == "bottom":
+            dy = b - bb
+        elif mode == "vcenter":
+            dy = (t + b) / 2 - (bt + bb) / 2
+        out.append((dx, dy))
+    return out
+
+
 def zone_centers(strips: list[StripLayout], stage: tuple[float, float]) -> list[int]:
     """x del centro de cada zona en la sala, en ‰ del ancho (para ordenar la persecución)."""
     out = []

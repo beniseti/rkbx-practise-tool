@@ -21,14 +21,14 @@ import math
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+                               QLabel, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from . import theme
 from .i18n import tr
 from .layout_dialog import part_color
-from ..lights.layout import CM_PER_LED, StripLayout, strip_path, strip_point
+from ..lights.layout import CM_PER_LED, StripLayout, align_offsets, strip_path, strip_point
 
 PAD = 28
 BOARD_COLORS = ["#4dabf7", "#ffa94d", "#69db7c", "#da77f2"]
@@ -57,7 +57,9 @@ class StageCanvas(QWidget):
         self.selected = 0
         self.boards: list = []                           # placas ESP32 (Controller)
         self._drag: tuple[float, float] | None = None   # desplazamiento del clic al centro (m)
-        self._drag_board: int | None = None             # placa que se está arrastrando
+        self._drag_from: dict = {}                      # centro de cada elemento al empezar a arrastrar
+        self.sel_strips: set[int] = {0}                 # elegidas (Ctrl+clic = varias)
+        self.sel_boards: set[int] = set()
         self.setMinimumSize(420, 320)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -153,7 +155,7 @@ class StageCanvas(QWidget):
 
         zone = 1
         for i, st in enumerate(self.strips):
-            sel = i == self.selected
+            sel = i in self.sel_strips
             path = [self.to_px(*q) for q in strip_path(st, self.stage)]
             if sel:                                   # halo de la tira elegida
                 p.setPen(QPen(QColor(theme.ACCENT), 16, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -193,6 +195,11 @@ class StageCanvas(QWidget):
         for i, b in enumerate(self.boards):
             col = QColor(BOARD_COLORS[i % len(BOARD_COLORS)])
             r = self._board_rect(i)
+            if i in self.sel_boards:                  # placa elegida
+                p.setPen(QPen(QColor(theme.ACCENT), 6))
+                p.setOpacity(0.45)
+                p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 8, 8)
+                p.setOpacity(1.0)
             bg = QColor(col)
             bg.setAlpha(60)
             p.setPen(QPen(col, 2))
@@ -205,25 +212,58 @@ class StageCanvas(QWidget):
         p.end()
 
     # --- ratón --------------------------------------------------------------------
-    def mousePressEvent(self, ev):  # noqa: N802 (Qt)
-        hb = self._hit_board(ev.position())
-        if hb is not None:                              # arrastrar una placa
-            mx, my = self.to_m(ev.position())
-            bx, by = self.board_pos(hb)
-            self._drag_board = hb
-            self._drag = (bx - mx, by - my)
-            self.setCursor(Qt.ClosedHandCursor)
-            return
-        hit = self._hit(ev.position())
-        if hit is None:
-            return
-        if hit != self.selected:
-            self.selected = hit
-            self.selected_changed.emit(hit)
-        st = self.strips[hit]
-        mx, my = self.to_m(ev.position())
+    # --- selección (Ctrl+clic = varias) y arrastre ------------------------------------
+    def selection(self) -> list[tuple[str, int]]:
+        return [("strip", i) for i in sorted(self.sel_strips)] + [("board", i) for i in sorted(self.sel_boards)]
+
+    def select_all(self) -> None:
+        self.sel_strips = set(range(len(self.strips)))
+        self.sel_boards = set(range(len(self.boards)))
+        self.update()
+
+    def _center(self, kind: str, i: int) -> tuple[float, float]:
+        if kind == "board":
+            return self.board_pos(i)
+        st = self.strips[i]
+        return st.x * self.stage[0], st.y * self.stage[1]
+
+    def _move_to(self, kind: str, i: int, cx: float, cy: float) -> None:
+        """Pone el centro del elemento en (cx, cy) metros (dentro de la sala)."""
         w, d = self.stage
-        self._drag = (st.x * w - mx, st.y * d - my)
+        x, y = round(min(1.0, max(0.0, cx / w)), 4), round(min(1.0, max(0.0, cy / d)), 4)
+        if kind == "board":
+            self.boards[i] = replace(self.boards[i], x=x, y=y)
+        else:
+            self.strips[i] = replace(self.strips[i], x=x, y=y)
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt)
+        pos = ev.position()
+        add = bool(ev.modifiers() & Qt.ControlModifier)
+        hb = self._hit_board(pos)
+        hit = None if hb is not None else self._hit(pos)
+        if hb is None and hit is None:
+            if not add:                                  # clic en vacío: solo la tira del panel
+                self.sel_strips, self.sel_boards = {self.selected}, set()
+                self.update()
+            return
+        kind, idx = ("board", hb) if hb is not None else ("strip", hit)
+        group = self.sel_boards if kind == "board" else self.sel_strips
+        if add:                                          # Ctrl+clic: añadir o quitar de la selección
+            if idx in group and len(self.sel_strips) + len(self.sel_boards) > 1:
+                group.discard(idx)
+                self.update()
+                return
+            group.add(idx)
+        elif idx not in group:                           # clic normal: solo ese
+            self.sel_strips, self.sel_boards = set(), set()
+            (self.sel_boards if kind == "board" else self.sel_strips).add(idx)
+        if kind == "strip" and idx != self.selected:
+            self.selected = idx
+            self.selected_changed.emit(idx)
+        # arrastrar: se mueve todo lo elegido junto
+        mx, my = self.to_m(pos)
+        self._drag = (mx, my)
+        self._drag_from = {k: self._center(*k) for k in self.selection()}
         self.setCursor(Qt.ClosedHandCursor)
         self.update()
 
@@ -233,27 +273,53 @@ class StageCanvas(QWidget):
             self.setCursor(Qt.OpenHandCursor if over else Qt.ArrowCursor)
             return
         mx, my = self.to_m(ev.position())
-        w, d = self.stage
-        x = min(1.0, max(0.0, (mx + self._drag[0]) / w))
-        y = min(1.0, max(0.0, (my + self._drag[1]) / d))
-        if ev.modifiers() & Qt.ShiftModifier:          # Mayús = encajar cada 10 cm
-            x, y = round(x * w * 10) / (w * 10), round(y * d * 10) / (d * 10)
-        if self._drag_board is not None:
-            self.boards[self._drag_board] = replace(self.boards[self._drag_board], x=round(x, 4), y=round(y, 4))
-            self.update()
-            return
-        self.strips[self.selected] = replace(self.strips[self.selected], x=round(x, 4), y=round(y, 4))
-        self.moved.emit()
+        dx, dy = mx - self._drag[0], my - self._drag[1]
+        snap = bool(ev.modifiers() & Qt.ShiftModifier)    # Mayús = encajar cada 10 cm
+        for (kind, i), (cx, cy) in self._drag_from.items():
+            nx, ny = cx + dx, cy + dy
+            if snap:
+                nx, ny = round(nx * 10) / 10, round(ny * 10) / 10
+            self._move_to(kind, i, nx, ny)
+        if any(k == "strip" for k, _ in self._drag_from):
+            self.moved.emit()
         self.update()
 
     def mouseReleaseEvent(self, _ev):  # noqa: N802 (Qt)
         if self._drag is not None:
-            self._drag = None
+            moved_strips = any(k == "strip" for k, _ in self._drag_from)
+            self._drag, self._drag_from = None, {}
             self.setCursor(Qt.OpenHandCursor)
-            if self._drag_board is not None:            # mover una placa no cambia los efectos
-                self._drag_board = None
-                return
+            if moved_strips:                             # mover solo placas no cambia los efectos
+                self.committed.emit()
+
+    # --- alinear ------------------------------------------------------------------------
+    def _bbox(self, kind: str, i: int) -> tuple[float, float, float, float]:
+        """(izquierda, arriba, derecha, abajo) en metros."""
+        if kind == "board":
+            s, _, _ = self._scale()
+            cx, cy = self.board_pos(i)
+            hw, hh = BOARD_W / 2 / s, BOARD_H / 2 / s
+            return cx - hw, cy - hh, cx + hw, cy + hh
+        pts = strip_path(self.strips[i], self.stage, 65)
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def align(self, mode: str) -> bool:
+        """Alinea lo elegido: «top», «bottom», «left», «right», «hcenter», «vcenter». Con un solo
+        elemento, contra la pared de la sala (o su centro). Devuelve True si movió alguna tira."""
+        items = self.selection()
+        if not items:
+            return False
+        boxes = [self._bbox(*k) for k in items]
+        for k, (dx, dy) in zip(items, align_offsets(boxes, mode, self.stage)):
+            cx, cy = self._center(*k)
+            self._move_to(*k, cx + dx, cy + dy)
+        self.update()
+        moved = any(k == "strip" for k, _ in items)
+        if moved:
+            self.moved.emit()
             self.committed.emit()
+        return moved
 
     def wheelEvent(self, ev):  # noqa: N802 (Qt)
         if not self.strips:
@@ -274,7 +340,7 @@ class StageDialog(QDialog):
         super().__init__(parent)
         self.ctl = ctl
         self.setWindowTitle(tr("Escenario"))
-        self.resize(900, 600)
+        self.resize(920, 660)
         self._original = (list(ctl.lights.layout), ctl.lights.stage)
         root = QVBoxLayout(self)
         head = QLabel(tr("Dónde está cada tira"))
@@ -375,12 +441,37 @@ class StageDialog(QDialog):
             spin.valueChanged.connect(self._room_changed)
             size.addWidget(spin)
         sl.addLayout(size)
+        sl.addWidget(QLabel(tr("Alinear")))
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        aligns = [("⤒", "top", tr("Alinear arriba")), ("⤓", "bottom", tr("Alinear abajo")),
+                  ("⇹", "vcenter", tr("Centrar en horizontal (misma altura)")),
+                  ("⇤", "left", tr("Alinear a la izquierda")), ("⇥", "right", tr("Alinear a la derecha")),
+                  ("⇳", "hcenter", tr("Centrar en vertical (misma columna)"))]
+        for k, (icon, mode, tip) in enumerate(aligns):
+            b = QPushButton(icon)
+            b.setToolTip(tip + "\n" + tr("Con varias elegidas (Ctrl+clic), entre ellas; con una sola, contra la pared."))
+            b.setStyleSheet("font-size:16px;")
+            b.clicked.connect(lambda _c=False, m=mode: self.canvas.align(m))
+            grid.addWidget(b, k // 3, k % 3)
+        sl.addLayout(grid)
+        sel_all = QPushButton(tr("Elegir todo"))
+        sel_all.setToolTip("Ctrl+A")
+        sel_all.clicked.connect(self.canvas.select_all)
+        sl.addWidget(sel_all)
         sl.addStretch(1)
-        hint = QLabel(tr("Mayús al arrastrar = encajar cada 10 cm."))
+        hint = QLabel(tr("Mayús al arrastrar = encajar cada 10 cm. Ctrl+clic = elegir varias (tiras y placas) "
+                         "para moverlas o alinearlas juntas."))
         hint.setWordWrap(True)
         hint.setProperty("role", "dim")
         sl.addWidget(hint)
-        body.addWidget(side)
+        side_scroll = QScrollArea()                # el panel cabe aunque la ventana sea baja
+        side_scroll.setWidget(side)
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFrameShape(QFrame.NoFrame)
+        side_scroll.setFixedWidth(270)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body.addWidget(side_scroll)
         root.addLayout(body, 1)
 
         btns = QHBoxLayout()
@@ -406,6 +497,7 @@ class StageDialog(QDialog):
         self.canvas.moved.connect(self._show_selected)
         self.canvas.committed.connect(self._send)
         self._show_selected()
+        QShortcut(QKeySequence.SelectAll, self, self.canvas.select_all)
 
     # --- tira elegida -------------------------------------------------------------------
     def _current(self) -> StripLayout:
