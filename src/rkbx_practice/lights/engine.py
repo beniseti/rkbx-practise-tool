@@ -120,6 +120,12 @@ class LightsEngine:
         else:
             self.send(cmd)
 
+    def resync(self) -> None:
+        """En el próximo sondeo se vuelve a enviar el efecto que toca ahora (fondo de la sección
+        actual, efecto básico o reposo), p. ej. tras cambiar el montaje o reiniciarse el ESP32."""
+        self._last_pos = None
+        self._mode = None
+
     # --- efectos básicos -------------------------------------------------
     def _send_rule(self, mode: tuple, rule: dict, label: str, t: float, bpm: float | None,
                    pos: float | None = None, track_id: str | None = None) -> None:

@@ -336,8 +336,15 @@ class LayoutDialog(QDialog):
         self.add_btn.setEnabled(n < MAX_STRIPS)
         self.add_btn.setText(tr("＋  Añadir tira") if n < MAX_STRIPS else tr("Máximo {n} tiras", n=MAX_STRIPS))
         parts = zone - 1
-        self.summary.setText(tr("{n} tira · {parts} partes con efecto propio" if n == 1
-                                else "{n} tiras · {parts} partes con efecto propio", n=n, parts=parts))
+        text = tr("{n} tira · {parts} partes con efecto propio" if n == 1
+                  else "{n} tiras · {parts} partes con efecto propio", n=n, parts=parts)
+        # Tiras nuevas o pines cambiados: el ESP32 solo los usa tras guardar (se reinicia).
+        new = normalize_layout({"strips": [{"leds": s.leds, "segments": s.segments, "pin": s.pin}
+                                           for s in self.strips()]})
+        if needs_restart(self._original if hasattr(self, "_original") else new, new):
+            text += "\n⚠ " + tr("Pulsa «Guardar» para que las luces usen las tiras o pines nuevos "
+                                "(se reinician un momento). Hasta entonces, probar no las enciende.")
+        self.summary.setText(text)
 
     def reject(self) -> None:  # Cancelar: las luces vuelven al montaje guardado
         if self.ctl.lights.layout != self._original:

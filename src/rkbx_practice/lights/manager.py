@@ -137,14 +137,23 @@ class LightsManager:
     def set_layout(self, strips, save: bool = True) -> bool:
         """Cambia el montaje: config.json (si `save`), simulador y ESP32."""
         from ..config import save_value
-        from .layout import layout_to_config, normalize_layout
+        from .layout import layout_to_config, needs_restart, normalize_layout
         strips = normalize_layout(layout_to_config(strips))
+        restart = needs_restart(self.layout, strips)
         self.cfg.lights.layout = layout_to_config(strips)
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "layout"], self.cfg.lights.layout)
         if self.simulator is not None:
             self.simulator.layout = self.cfg.lights.layout
-        return self.send_layout()
+        ok = self.send_layout()
+        # Al cambiar el montaje, el ESP32 (y el simulador) vacían las zonas y, si cambian pines o
+        # el nº de tiras, el ESP32 se reinicia: hay que volver a mandar el efecto que toca ahora
+        # (visto en real: una tira nueva no se encendía hasta el siguiente cambio de sección).
+        self.engine.resync()
+        if restart and self.engine.schedule is not None:
+            for delay in (4.0, 8.0):             # cuando el ESP32 ya ha vuelto a la Wi-Fi
+                self.engine.schedule(delay, self.engine.resync)
+        return ok
 
     # --- simulador en el navegador -----------------------------------
     def start_simulator(self) -> str:

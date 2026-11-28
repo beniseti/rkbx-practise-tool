@@ -223,6 +223,8 @@ EN: dict[str, str] = {
     "Cada parte se enciende de su color en las luces de verdad (y en el simulador)":
         "Each part lights up in its colour on the real lights (and in the simulator)",
     "Cancelar": "Cancel",
+    "Pulsa «Guardar» para que las luces usen las tiras o pines nuevos (se reinician un momento). Hasta entonces, probar no las enciende.":
+        "Press «Save» so the lights use the new strips or pins (they restart for a moment). Until then, testing does not light them.",
     "Guardado. Las luces no han respondido (¿están encendidas y en la misma Wi-Fi?); se les enviará al activar «Luces».":
         "Saved. The lights did not respond (are they on and on the same Wi-Fi?); it will be sent when «Lights» is enabled.",
     "Guardado. Como has cambiado pines o el número de tiras, las luces se reinician un momento para usarlos.":

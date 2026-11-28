@@ -730,3 +730,18 @@ def test_set_brightness_sends_and_saves(library, tmp_path):
     assert load_config(cfg_path).lights.brightness == 30          # guardado en config.local.json
     mgr.set_brightness(250, save=False)
     assert json.loads(sent[-1].to_json())["level"] == 100          # se limita a 0-100
+
+
+def test_layout_change_resends_current_effect():
+    """Tras cambiar el montaje (zonas vacías o ESP32 reiniciado) se vuelve a mandar el efecto actual."""
+    sent = []
+    show = LightShow("A", events=[LightEvent(1, "Intro", "structure", "wave", {"bpm": "live"})])
+    eng = LightsEngine(LightsConfig(enabled=True), MixerConfig(), DetectionConfig(),
+                       shows=lambda tid: show, grids=lambda p: GRID, send=sent.append,
+                       track_bpm=lambda tid: 120.0)
+    play(eng, 0.0, 3.0, pos0=0.0)
+    waves = [c for c in sent if c.fx == "wave"]
+    assert len(waves) == 1
+    eng.resync()
+    play(eng, 3.0, 3.5, pos0=3.0)
+    assert len([c for c in sent if c.fx == "wave"]) == 2              # reenviado una sola vez más
