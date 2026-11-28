@@ -79,6 +79,14 @@ class Controller:
     """Una placa ESP32: nombre para la ventana y direcciones (IP o nombre .local)."""
     name: str
     address: list = field(default_factory=list)
+    # Dónde está la placa en el escenario (0..1 del ancho/fondo; None = en fila junto a la pared de abajo)
+    x: float | None = None
+    y: float | None = None
+
+    def position(self, index: int, count: int) -> tuple[float, float]:
+        if self.x is not None and self.y is not None:
+            return self.x, self.y
+        return (index + 1) / (count + 1), 0.92
 
 
 def default_address(index: int, esp32_ip=None) -> list[str]:
@@ -97,7 +105,13 @@ def controllers_from(raw, esp32_ip=None) -> list[Controller]:
             continue
         addr = c.get("address")
         addr = [addr] if isinstance(addr, str) else [str(a) for a in (addr or []) if a]
-        out.append(Controller(str(c.get("name") or f"Placa {i + 1}"), addr or default_address(i, esp32_ip)))
+        try:
+            x = min(1.0, max(0.0, float(c["x"]))) if c.get("x") is not None else None
+            y = min(1.0, max(0.0, float(c["y"]))) if c.get("y") is not None else None
+        except (TypeError, ValueError):
+            x = y = None
+        out.append(Controller(str(c.get("name") or f"Placa {i + 1}"), addr or default_address(i, esp32_ip),
+                              x, y))
     return out or [Controller("Placa 1", default_address(0, esp32_ip))]
 
 
@@ -108,6 +122,8 @@ def controllers_to_config(controllers: list[Controller]) -> list[dict]:
         d = {"name": c.name}
         if list(c.address) != default_address(i):
             d["address"] = list(c.address)
+        if c.x is not None and c.y is not None:
+            d["x"], d["y"] = round(c.x, 4), round(c.y, 4)
         out.append(d)
     return out
 

@@ -9,6 +9,10 @@ sala de verdad. Se guarda en `lights.layout` (x, y, angle, reverse, length_cm + 
 
 Formas (pedido del usuario): recta, arco, círculo, esquina en L y rectángulo (marco). Cada una con
 sus ajustes (curvatura, dónde dobla, proporción) y «hacia el otro lado».
+
+Placas (pedido del usuario: «deben salir también los controladores que tiene cada tira»): cada ESP32
+se dibuja como una caja de su color, con un cable discontinuo hasta la entrada de datos de cada una
+de sus tiras y el pin. Se arrastra a su sitio (se guarda en `controllers[].x/y`).
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ from .layout_dialog import part_color
 from ..lights.layout import CM_PER_LED, StripLayout, strip_path, strip_point
 
 PAD = 28
+BOARD_COLORS = ["#4dabf7", "#ffa94d", "#69db7c", "#da77f2"]
+BOARD_W, BOARD_H = 58, 30
 SHAPE_NAMES = [("line", "Recta"), ("arc", "Arco"), ("circle", "Círculo"), ("corner", "Esquina en L"),
                ("rect", "Rectángulo")]
 
@@ -49,8 +55,9 @@ class StageCanvas(QWidget):
         self.strips: list[StripLayout] = []
         self.stage = (4.0, 3.0)
         self.selected = 0
-        self.board_names: list[str] = []
+        self.boards: list = []                           # placas ESP32 (Controller)
         self._drag: tuple[float, float] | None = None   # desplazamiento del clic al centro (m)
+        self._drag_board: int | None = None             # placa que se está arrastrando
         self.setMinimumSize(420, 320)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -70,6 +77,25 @@ class StageCanvas(QWidget):
     def to_m(self, p: QPointF) -> tuple[float, float]:
         s, ox, oy = self._scale()
         return (p.x() - ox) / s, (p.y() - oy) / s
+
+    @property
+    def board_names(self) -> list[str]:
+        return [b.name for b in self.boards]
+
+    def board_pos(self, i: int) -> tuple[float, float]:
+        """Centro de la placa en metros."""
+        x, y = self.boards[i].position(i, len(self.boards))
+        return x * self.stage[0], y * self.stage[1]
+
+    def _board_rect(self, i: int) -> QRectF:
+        c = self.to_px(*self.board_pos(i))
+        return QRectF(c.x() - BOARD_W / 2, c.y() - BOARD_H / 2, BOARD_W, BOARD_H)
+
+    def _hit_board(self, p: QPointF) -> int | None:
+        for i in reversed(range(len(self.boards))):
+            if self._board_rect(i).adjusted(-4, -4, 4, 4).contains(p):
+                return i
+        return None
 
     def _hit(self, p: QPointF) -> int | None:
         """Tira más cercana al punto (si está a menos de 16 px)."""
@@ -110,6 +136,21 @@ class StageCanvas(QWidget):
         p.drawText(QRectF(ox, oy + d * s + 2, w * s, PAD - 4), Qt.AlignCenter,
                    tr("{w} m de ancho · izquierda → derecha = sentido de la ola", w=f"{w:g}"))
 
+        # cable de datos de cada placa a la entrada de cada una de sus tiras (con el pin)
+        for i, st in enumerate(self.strips):
+            if not 0 <= st.controller < len(self.boards):
+                continue
+            col = QColor(BOARD_COLORS[st.controller % len(BOARD_COLORS)])
+            a = self.to_px(*self.board_pos(st.controller))
+            b = self.to_px(*strip_point(st, 0.0, self.stage))
+            pen = QPen(col, 2.5 if i == self.selected else 1.5, Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(a, b)
+            p.setPen(col)
+            mid = QPointF(a.x() + (b.x() - a.x()) * 0.75, a.y() + (b.y() - a.y()) * 0.75)
+            p.drawText(QRectF(mid.x() - 40, mid.y() - 16, 80, 14), Qt.AlignCenter,
+                       tr("pin {pin}", pin=st.pin))
+
         zone = 1
         for i, st in enumerate(self.strips):
             sel = i == self.selected
@@ -147,10 +188,32 @@ class StageCanvas(QWidget):
             off = 22 if st.shape in ("line", "corner") else 0
             p.setPen(QColor(theme.ACCENT if sel else theme.TEXT))
             p.drawText(QRectF(c.x() - 80, c.y() + off - 10, 160, 20), Qt.AlignCenter, label)
+
+        # placas ESP32 (se pueden arrastrar a su sitio)
+        for i, b in enumerate(self.boards):
+            col = QColor(BOARD_COLORS[i % len(BOARD_COLORS)])
+            r = self._board_rect(i)
+            bg = QColor(col)
+            bg.setAlpha(60)
+            p.setPen(QPen(col, 2))
+            p.setBrush(bg)
+            p.drawRoundedRect(r, 6, 6)
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(r, Qt.AlignCenter, "ESP32")
+            p.setPen(col)
+            p.drawText(QRectF(r.center().x() - 70, r.bottom() + 1, 140, 16), Qt.AlignCenter, b.name)
         p.end()
 
     # --- ratón --------------------------------------------------------------------
     def mousePressEvent(self, ev):  # noqa: N802 (Qt)
+        hb = self._hit_board(ev.position())
+        if hb is not None:                              # arrastrar una placa
+            mx, my = self.to_m(ev.position())
+            bx, by = self.board_pos(hb)
+            self._drag_board = hb
+            self._drag = (bx - mx, by - my)
+            self.setCursor(Qt.ClosedHandCursor)
+            return
         hit = self._hit(ev.position())
         if hit is None:
             return
@@ -166,7 +229,8 @@ class StageCanvas(QWidget):
 
     def mouseMoveEvent(self, ev):  # noqa: N802 (Qt)
         if self._drag is None:
-            self.setCursor(Qt.OpenHandCursor if self._hit(ev.position()) is not None else Qt.ArrowCursor)
+            over = self._hit_board(ev.position()) is not None or self._hit(ev.position()) is not None
+            self.setCursor(Qt.OpenHandCursor if over else Qt.ArrowCursor)
             return
         mx, my = self.to_m(ev.position())
         w, d = self.stage
@@ -174,6 +238,10 @@ class StageCanvas(QWidget):
         y = min(1.0, max(0.0, (my + self._drag[1]) / d))
         if ev.modifiers() & Qt.ShiftModifier:          # Mayús = encajar cada 10 cm
             x, y = round(x * w * 10) / (w * 10), round(y * d * 10) / (d * 10)
+        if self._drag_board is not None:
+            self.boards[self._drag_board] = replace(self.boards[self._drag_board], x=round(x, 4), y=round(y, 4))
+            self.update()
+            return
         self.strips[self.selected] = replace(self.strips[self.selected], x=round(x, 4), y=round(y, 4))
         self.moved.emit()
         self.update()
@@ -182,6 +250,9 @@ class StageCanvas(QWidget):
         if self._drag is not None:
             self._drag = None
             self.setCursor(Qt.OpenHandCursor)
+            if self._drag_board is not None:            # mover una placa no cambia los efectos
+                self._drag_board = None
+                return
             self.committed.emit()
 
     def wheelEvent(self, ev):  # noqa: N802 (Qt)
@@ -220,7 +291,7 @@ class StageDialog(QDialog):
         self.canvas = StageCanvas()
         self.canvas.strips = list(ctl.lights.layout)
         self.canvas.stage = ctl.lights.stage
-        self.canvas.board_names = [c.name for c in ctl.lights.controllers]
+        self.canvas.boards = list(ctl.lights.controllers)
         body.addWidget(self.canvas, 1)
 
         side = QFrame()
@@ -230,6 +301,11 @@ class StageDialog(QDialog):
         self.sel_label = QLabel()
         self.sel_label.setStyleSheet("font-size:15px; font-weight:bold;")
         sl.addWidget(self.sel_label)
+        self.board_info = QLabel()
+        self.board_info.setProperty("role", "dim")
+        self.board_info.setWordWrap(True)
+        self.board_info.setToolTip(tr("Se cambia en «Mis tiras…»"))
+        sl.addWidget(self.board_info)
         rot = QGridLayout()
         for k, (text, deg, tip) in enumerate([("⟲ 15°", -15, tr("Girar a la izquierda")),
                                               ("⟳ 15°", 15, tr("Girar a la derecha")),
@@ -342,6 +418,9 @@ class StageDialog(QDialog):
     def _show_selected(self) -> None:
         st = self._current()
         self.sel_label.setText(tr("Tira {n}", n=self.canvas.selected + 1))
+        boards = self.canvas.boards
+        name = boards[st.controller].name if 0 <= st.controller < len(boards) else "?"
+        self.board_info.setText(tr("Conectada a {board} · pin {pin}", board=name, pin=st.pin))
         self.angle_label.setText(tr("Girada {deg}°", deg=f"{st.angle:g}"))
         widgets = (self.length, self.shape, self.bend, self.split, self.ratio)
         for w in widgets:
@@ -429,5 +508,6 @@ class StageDialog(QDialog):
         super().reject()
 
     def _save(self) -> None:
-        self.ctl.lights.set_layout(self.canvas.strips, save=True, stage=self.canvas.stage)
+        self.ctl.lights.set_layout(self.canvas.strips, save=True, stage=self.canvas.stage,
+                                   controllers=self.canvas.boards)   # con la posición de cada placa
         self.accept()

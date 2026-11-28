@@ -168,6 +168,7 @@ class BoardDialog(QDialog):
     def __init__(self, ctl: Controller, number: int, can_remove: bool, parent=None):
         super().__init__(parent)
         self.removed = False
+        self._ctl = ctl
         self.setWindowTitle(tr("Placa {n}", n=number))
         lay = QVBoxLayout(self)
         form = QFormLayout()
@@ -197,8 +198,8 @@ class BoardDialog(QDialog):
 
     def controller(self, number: int) -> Controller:
         addr = [a.strip() for a in self.address.text().replace(";", ",").split(",") if a.strip()]
-        return Controller(self.name.text().strip() or tr("Placa {n}", n=number),
-                          addr or default_address(number - 1))
+        return replace(self._ctl, name=self.name.text().strip() or tr("Placa {n}", n=number),
+                       address=addr or default_address(number - 1))      # conserva su sitio en el escenario
 
 
 class StripCard(QFrame):

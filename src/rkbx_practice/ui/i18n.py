@@ -295,6 +295,9 @@ EN: dict[str, str] = {
     "Proporción (ancho ÷ alto)": "Proportion (width ÷ height)",
     "⇅  Hacia el otro lado": "⇅  Other way",
     "La curva o la esquina se dobla hacia el lado contrario": "The curve or corner bends the other way",
+    "pin {pin}": "pin {pin}",
+    "Se cambia en «Mis tiras…»": "Change it in “My strips…”",
+    "Conectada a {board} · pin {pin}": "Connected to {board} · pin {pin}",
 }
 
 

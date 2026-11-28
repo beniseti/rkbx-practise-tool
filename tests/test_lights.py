@@ -890,3 +890,13 @@ def test_manager_sends_each_board_its_strips(library, tmp_path):
     assert [c.name for c in mgr.controllers] == ["A", "B"]
     saved = json.loads((tmp_path / "config.local.json").read_text(encoding="utf-8"))
     assert saved["lights"]["layout"]["strips"][1]["controller"] == 1
+
+
+def test_board_position_on_stage_is_saved():
+    from rkbx_practice.lights.layout import Controller, controllers_from, layout_to_config, normalize_layout
+    ctls = [Controller("Cabina", ["rkbx-luces.local", "192.168.4.1"], 0.1, 0.9), Controller("Pared", ["b.local"])]
+    cfg = layout_to_config(normalize_layout({}), controllers=ctls)
+    assert cfg["controllers"][0] == {"name": "Cabina", "x": 0.1, "y": 0.9}
+    back = controllers_from(cfg)
+    assert back[0].position(0, 2) == (0.1, 0.9)
+    assert back[1].position(1, 2) == (2 / 3, 0.92)            # sin posición: en fila abajo
