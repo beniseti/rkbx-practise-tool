@@ -416,6 +416,25 @@ def align_offsets(boxes: list[tuple[float, float, float, float]], mode: str,
     return out
 
 
+def room_to_fit(boxes: list[tuple[float, float, float, float]], stage: tuple[float, float],
+                margin: float = 0.2) -> tuple[float, float, float, float] | None:
+    """Si alguna caja (izq., arriba, der., abajo; metros) se sale de la sala, devuelve
+    (dx, dy, ancho, fondo): cuánto correr todo y el tamaño nuevo de la sala (redondeado a 10 cm).
+    None si todo cabe. La sala solo crece."""
+    if not boxes:
+        return None
+    w, d = stage
+    l, t = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    r, btm = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    dx = margin - l if l < 0 else 0.0
+    dy = margin - t if t < 0 else 0.0
+    nw = max(w + dx, r + dx + margin if r > w else 0.0)
+    nd = max(d + dy, btm + dy + margin if btm > d else 0.0)
+    if dx == 0 and dy == 0 and nw <= w + 1e-6 and nd <= d + 1e-6:
+        return None
+    return dx, dy, math.ceil(nw * 10 - 1e-6) / 10, math.ceil(nd * 10 - 1e-6) / 10
+
+
 def zone_centers(strips: list[StripLayout], stage: tuple[float, float]) -> list[int]:
     """x del centro de cada zona en la sala, en ‰ del ancho (para ordenar la persecución)."""
     out = []

@@ -34,12 +34,13 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QDoubleSpinBox, QFrame, QG
 from . import theme
 from .i18n import tr
 from .layout_dialog import part_color
-from ..lights.layout import (CM_PER_LED, StageObject, StripLayout, align_offsets, strip_path,
-                             strip_point)
+from ..lights.layout import (CM_PER_LED, StageObject, StripLayout, align_offsets, room_to_fit,
+                             strip_path, strip_point)
 
 PAD = 28
 BOARD_COLORS = ["#4dabf7", "#ffa94d", "#69db7c", "#da77f2"]
-BOARD_W, BOARD_H = 58, 30
+BOARD_W_M, BOARD_H_M = 0.30, 0.16     # tamaño de dibujo de una placa (m): encoge al alejar
+ROOM_MARGIN = 0.2                       # la sala crece sola dejando este margen (m)
 SHAPE_NAMES = [("line", "Recta"), ("arc", "Arco"), ("circle", "Círculo"), ("corner", "Esquina en L"),
                ("rect", "Rectángulo")]
 SHAPE_ICONS = {"line": "━", "arc": "◠", "circle": "◯", "corner": "┗", "rect": "▭"}
@@ -57,6 +58,7 @@ class StageCanvas(QWidget):
     arrastrar el fondo = desplazar la vista."""
 
     selected_changed = Signal(int)
+    stage_changed = Signal(float, float)  # la sala ha crecido para que quepa todo
     focus_changed = Signal()  # cambia el elemento del panel (tira u objeto)
     zoom_changed = Signal(float)
     moved = Signal()          # cambia mientras se arrastra (solo dibujo)
@@ -126,8 +128,11 @@ class StageCanvas(QWidget):
         return x * self.stage[0], y * self.stage[1]
 
     def _board_rect(self, i: int) -> QRectF:
+        s, _, _ = self._scale()
         c = self.to_px(*self.board_pos(i))
-        return QRectF(c.x() - BOARD_W / 2, c.y() - BOARD_H / 2, BOARD_W, BOARD_H)
+        bw = max(22.0, min(64.0, BOARD_W_M * s))
+        bh = max(13.0, min(34.0, BOARD_H_M * s))
+        return QRectF(c.x() - bw / 2, c.y() - bh / 2, bw, bh)
 
     def _hit_board(self, p: QPointF) -> int | None:
         for i in reversed(range(len(self.boards))):
@@ -262,7 +267,7 @@ class StageCanvas(QWidget):
             p.setBrush(bg)
             p.drawRoundedRect(r, 6, 6)
             p.setPen(QColor(theme.TEXT))
-            p.drawText(r, Qt.AlignCenter, "ESP32")
+            p.drawText(r, Qt.AlignCenter, "ESP32" if r.width() >= 42 else "E")
             p.setPen(col)
             p.drawText(QRectF(r.center().x() - 70, r.bottom() + 1, 140, 16), Qt.AlignCenter, b.name)
         p.end()
@@ -341,9 +346,10 @@ class StageCanvas(QWidget):
         return it.x * self.stage[0], it.y * self.stage[1]
 
     def _move_to(self, kind: str, i: int, cx: float, cy: float) -> None:
-        """Pone el centro del elemento en (cx, cy) metros (dentro de la sala)."""
+        """Pone el centro del elemento en (cx, cy) metros. Puede quedar fuera de la sala un momento:
+        al soltar, la sala crece para que quepa (grow_room)."""
         w, d = self.stage
-        x, y = round(min(1.0, max(0.0, cx / w)), 4), round(min(1.0, max(0.0, cy / d)), 4)
+        x, y = round(cx / w, 4), round(cy / d, 4)
         if kind == "board":
             self.boards[i] = replace(self.boards[i], x=x, y=y)
         elif kind == "object":
@@ -351,12 +357,44 @@ class StageCanvas(QWidget):
         else:
             self.strips[i] = replace(self.strips[i], x=x, y=y)
 
+    def items(self) -> list[tuple[str, int]]:
+        return ([("strip", i) for i in range(len(self.strips))] + [("board", i) for i in range(len(self.boards))]
+                + [("object", i) for i in range(len(self.objects))])
+
+    def set_room(self, w: float, d: float) -> None:
+        """Cambia el tamaño de la sala sin mover nada (las cosas siguen en los mismos metros);
+        nunca la deja más pequeña que lo que hay dentro."""
+        centers = {k: self._center(*k) for k in self.items()}
+        self.stage = (max(0.5, w), max(0.5, d))
+        for k, (cx, cy) in centers.items():
+            self._move_to(*k, cx, cy)
+        self.grow_room()
+        self.update()
+
+    def grow_room(self) -> bool:
+        """Si algo se sale de la sala, la agranda (y la corre si se sale por arriba o la izquierda)."""
+        items = self.items()
+        if not items:
+            return False
+        fit = room_to_fit([self._bbox(*k) for k in items], self.stage, ROOM_MARGIN)
+        if fit is None:
+            return False
+        sx, sy, nw, nd = fit
+        centers = {k: self._center(*k) for k in items}
+        self.stage = (nw, nd)
+        for k, (cx, cy) in centers.items():
+            self._move_to(*k, cx + sx, cy + sy)
+        self.stage_changed.emit(nw, nd)
+        self.update()
+        return True
+
     def add_object(self, kind: str) -> None:
         """Nueva cabina o altavoz en el centro de lo que se ve, ya elegido."""
         cx, cy = self.to_m(QPointF(self.width() / 2, self.height() / 2))
         w, d = self.stage
-        self.objects.append(StageObject(kind, min(1.0, max(0.0, cx / w)), min(1.0, max(0.0, cy / d))))
+        self.objects.append(StageObject(kind, round(cx / w, 4), round(cy / d, 4)))
         i = len(self.objects) - 1
+        self.grow_room()
         self.sel_strips, self.sel_boards, self.sel_objects = set(), set(), {i}
         self.focus = ("object", i)
         self.focus_changed.emit()
@@ -457,16 +495,16 @@ class StageCanvas(QWidget):
             moved_strips = any(k == "strip" for k, _ in self._drag_from)
             self._drag, self._drag_from = None, {}
             self.setCursor(Qt.OpenHandCursor)
-            if moved_strips:                             # mover solo placas no cambia los efectos
+            grew = self.grow_room()                      # si se ha sacado algo fuera, la sala crece
+            if moved_strips or grew:                     # mover solo placas no cambia los efectos
                 self.committed.emit()
 
     # --- alinear ------------------------------------------------------------------------
     def _bbox(self, kind: str, i: int) -> tuple[float, float, float, float]:
         """(izquierda, arriba, derecha, abajo) en metros."""
         if kind == "board":
-            s, _, _ = self._scale()
             cx, cy = self.board_pos(i)
-            hw, hh = BOARD_W / 2 / s, BOARD_H / 2 / s
+            hw, hh = BOARD_W_M / 2, BOARD_H_M / 2
             return cx - hw, cy - hh, cx + hw, cy + hh
         if kind == "object":
             pts = self.objects[i].corners(self.stage)
@@ -486,8 +524,9 @@ class StageCanvas(QWidget):
         for k, (dx, dy) in zip(items, align_offsets(boxes, mode, self.stage)):
             cx, cy = self._center(*k)
             self._move_to(*k, cx + dx, cy + dy)
+        grew = self.grow_room()
         self.update()
-        moved = any(k == "strip" for k, _ in items)
+        moved = any(k == "strip" for k, _ in items) or grew
         if moved:
             self.moved.emit()
             self.committed.emit()
@@ -510,8 +549,9 @@ class StageCanvas(QWidget):
         for i in self.sel_objects:
             o = self.objects[i]
             self.objects[i] = replace(o, angle=round((o.angle + deg) % 360, 1))
+        grew = self.grow_room()                          # una tira girada puede salirse
         self.moved.emit()
-        if strips:
+        if strips or grew:
             self.committed.emit()
         self.update()
 
@@ -521,7 +561,11 @@ class StageDialog(QDialog):
         super().__init__(parent)
         self.ctl = ctl
         self.setWindowTitle(tr("Escenario"))
-        self.resize(980, 700)
+        # se puede maximizar (pedido del usuario: el plano se quedaba pequeño)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        screen = self.screen().availableGeometry() if self.screen() else None
+        self.resize(min(1280, screen.width() - 40) if screen else 1100,
+                    min(860, screen.height() - 60) if screen else 760)
         self._original = (list(ctl.lights.layout), ctl.lights.stage)
         root = QVBoxLayout(self)
         head = QLabel(tr("Dónde está cada tira"))
@@ -749,6 +793,7 @@ class StageDialog(QDialog):
         self.canvas.focus_changed.connect(self._show_selected)
         self.canvas.moved.connect(self._show_selected)
         self.canvas.committed.connect(self._send)
+        self.canvas.stage_changed.connect(self._room_grew)
         self.canvas.zoom_changed.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)} %"))
         self._show_selected()
         QShortcut(QKeySequence.SelectAll, self, self.canvas.select_all)
@@ -858,13 +903,20 @@ class StageDialog(QDialog):
         self._send()
 
     def _room_changed(self, _v=None) -> None:
-        self.canvas.stage = (self.room_w.value(), self.room_d.value())
-        self.canvas.update()
+        self.canvas.set_room(self.room_w.value(), self.room_d.value())
+        self._room_grew(*self.canvas.stage)          # no se puede encoger más que lo que hay dentro
         self._send()
+
+    def _room_grew(self, w: float, d: float) -> None:
+        for spin, v in ((self.room_w, w), (self.room_d, d)):
+            spin.blockSignals(True)
+            spin.setValue(v)
+            spin.blockSignals(False)
 
     # --- en las luces -------------------------------------------------------------------
     def _send(self) -> None:
         """Probar en vivo (sin guardar): el simulador y el ESP32 usan ya la nueva posición."""
+        self.canvas.grow_room()                       # que nada quede fuera (largo, forma…)
         self.ctl.lights.set_layout(self.canvas.strips, save=False, stage=self.canvas.stage)
 
     def _test_wave(self) -> None:
@@ -886,6 +938,7 @@ class StageDialog(QDialog):
         super().reject()
 
     def _save(self) -> None:
+        self.canvas.grow_room()
         # con la posición de cada placa, la cabina y los altavoces
         self.ctl.lights.set_layout(self.canvas.strips, save=True, stage=self.canvas.stage,
                                    controllers=self.canvas.boards, objects=self.canvas.objects)

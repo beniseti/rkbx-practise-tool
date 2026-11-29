@@ -944,3 +944,12 @@ def test_stage_objects_saved_and_kept(library, tmp_path):
     mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
     mgr.set_layout(mgr.layout, save=False)                     # otras ventanas no los pierden
     assert [o.kind for o in mgr.objects] == ["booth", "speaker"]
+
+
+def test_room_grows_to_fit():
+    from rkbx_practice.lights.layout import room_to_fit
+    assert room_to_fit([(0.5, 0.5, 3.0, 2.0)], (4.0, 3.0)) is None              # cabe
+    assert room_to_fit([(0.5, 0.5, 5.0, 2.0)], (4.0, 3.0)) == (0.0, 0.0, 5.2, 3.0)   # por la derecha
+    dx, dy, w, d = room_to_fit([(-1.0, 0.5, 3.0, 3.5)], (4.0, 3.0))               # izquierda y abajo
+    assert (round(dx, 3), dy, w, d) == (1.2, 0.0, 5.2, 3.7)
+    assert room_to_fit([], (4.0, 3.0)) is None

@@ -136,7 +136,8 @@ el simulador y en el ESP32 (hay que volver a subir el firmware). **Forma** de ca
 (curvatura), círculo, esquina en L (dónde dobla y cuánto) o rectángulo (proporción); «⇅ Hacia el otro
 lado» dobla la curva o la esquina al revés. La forma se elige en la barra de encima del plano, que
 también tiene **＋ Cabina DJ**, **＋ Altavoz** (solo de referencia) y el **zoom** (rueda del ratón;
-Ctrl+rueda gira; arrastrar el fondo mueve la vista; ⤢ = ver la sala entera).
+Ctrl+rueda gira; arrastrar el fondo mueve la vista; ⤢ = ver la sala entera). La sala crece sola si
+arrastras algo fuera de ella.
 
 **Varias placas ESP32**: en **Mis tiras…**, «＋ Añadir placa» (hasta 4) y en cada tira «Va en la
 placa». Cada placa se programa con su número y se llama `rkbx-luces-N.local`:
