@@ -56,8 +56,11 @@ class Stepper(QWidget):
         self.label.setRange(lo, hi)
         self.label.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.label.setAlignment(Qt.AlignCenter)
-        self.label.setMinimumWidth(46)
-        self.label.setStyleSheet("font-size:16px; font-weight:bold;")
+        # Sin relleno vertical: con el tema Material (relleno de 5 px + letra de 16 px) el número
+        # quedaba recortado y no se veía (visto en real).
+        self.label.setMinimumWidth(56)
+        self.label.setFixedHeight(32)
+        self.label.setStyleSheet("QSpinBox { font-size:16px; font-weight:bold; padding: 0px 4px; }")
         self.label.valueChanged.connect(self.set_value)
         self.minus.clicked.connect(lambda: self.set_value(self._value - 1))
         self.plus.clicked.connect(lambda: self.set_value(self._value + 1))
