@@ -8,6 +8,10 @@ nombres se resuelven en segundo plano (nunca en el bucle en vivo) y se vuelven a
 Placas encontradas solas («Buscar placas», `discovery.py`): `id:a1b2c3` = la placa con ese
 identificador, esté en la IP que esté; `auto` = la única placa que responda (si hay una sola).
 
+Si una placa no aparece (la búsqueda no obtiene respuesta: cortafuegos, red…), los efectos se envían
+también por difusión a toda la red (`broadcast_fallback`), así le llegan igualmente (visto en real:
+con el firmware nuevo la placa ya no se llama rkbx-luces.local y la tira no cambiaba).
+
 Varias placas: `groups` = una lista de direcciones por placa. Los efectos van a todas; el montaje
 (`layout`) se envía a cada placa por separado con `send(cmd, group=i)`, y `group="extra"` envía solo
 a los destinos añadidos (el simulador).
@@ -58,7 +62,8 @@ def _as_list(host) -> list[str]:
 
 class UdpSender:
     def __init__(self, host: str | list[str], port: int, *, resolver=_resolve, background: bool = True,
-                 groups: list | None = None, discoverer=None):
+                 groups: list | None = None, discoverer=None, broadcast_fallback: bool = True,
+                 broadcasts=None):
         self.port = int(port)
         self._resolver = resolver
         if discoverer is None:
@@ -72,6 +77,15 @@ class UdpSender:
         self._wake = threading.Event()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setblocking(False)
+        try:
+            self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except OSError:
+            pass
+        self.broadcast_fallback = broadcast_fallback
+        if broadcasts is None:
+            from .discovery import broadcast_addresses as broadcasts
+        self._broadcasts_fn = broadcasts
+        self._broadcasts: list[str] | None = None
         self.sent = 0
         self.errors = 0
         self._background = background
@@ -123,6 +137,7 @@ class UdpSender:
     def _resolve_loop(self, _names=None) -> None:
         while not self._stop.is_set():
             self.resolve_now()
+            self._broadcasts = None               # la red puede haber cambiado
             self._wake.wait(RESOLVE_EVERY_S)
             self._wake.clear()
 
@@ -131,6 +146,26 @@ class UdpSender:
     def targets(self) -> list[tuple[str, int]]:
         """Direcciones a las que se envía ahora mismo (sin repetidas)."""
         return self.targets_for(None)
+
+    def _group_found(self, g: list[str]) -> bool:
+        """¿Se sabe dónde está esta placa? Con identificador o nombre, solo si se ha encontrado
+        (una IP fija de reserva como 192.168.4.1 no cuenta); si solo tiene IPs, sí."""
+        named = [h for h in g if not _is_ip(h)]
+        if named:
+            return any(self._resolved.get(h) for h in named)
+        return bool(g)
+
+    def missing_boards(self) -> list[int]:
+        with self._lock:
+            return [i for i, g in enumerate(self.groups) if not self._group_found(g)]
+
+    def broadcast_targets(self) -> list[tuple[str, int]]:
+        if self._broadcasts is None:
+            try:
+                self._broadcasts = list(self._broadcasts_fn())
+            except Exception:  # noqa: BLE001
+                self._broadcasts = ["255.255.255.255"]
+        return [(b, self.port) for b in self._broadcasts]
 
     def targets_for(self, group=None) -> list[tuple[str, int]]:
         """Destinos de una placa (`group` = índice), solo los añadidos ("extra"), solo las placas
@@ -144,6 +179,18 @@ class UdpSender:
                     ip = self._resolved.get(h)
                     if ip and (ip, self.port) not in out:
                         out.append((ip, self.port))
+                # placa no encontrada: difusión a toda la red (el montaje de una placa concreta
+                # solo si es la única, para no mandárselo a las demás)
+                if self.broadcast_fallback and self.groups:
+                    if group in (None, "boards"):
+                        lost = any(not self._group_found(g) for g in self.groups)
+                    else:
+                        lost = (len(self.groups) == 1 and 0 <= group < len(self.groups)
+                                and not self._group_found(self.groups[group]))
+                    if lost:
+                        for t in self.broadcast_targets():
+                            if t not in out:
+                                out.append(t)
             if group is None or group == "extra":
                 for t in self._extra:
                     if t not in out:
@@ -171,6 +218,8 @@ class UdpSender:
                 groups.append(", ".join(parts))
             extra = ", ".join(f"{h}:{p}" for h, p in self._extra)
         text = " | ".join(g for g in groups if g)
+        if self.broadcast_fallback and self.missing_boards():
+            text += (" | " if text else "") + "placa no encontrada: difusión a toda la red"
         return f"{text}, {extra}" if text and extra else (text or extra)
 
     def add_target(self, host: str, port: int) -> None:

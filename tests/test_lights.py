@@ -621,9 +621,28 @@ def test_udp_sender_resolves_names_and_dedupes():
 
 
 def test_udp_sender_unresolved_name_sends_nothing():
-    tx = UdpSender("rkbx-luces.local", 4210, resolver=lambda h, p: None, background=False)
+    tx = UdpSender("rkbx-luces.local", 4210, resolver=lambda h, p: None, background=False,
+                   broadcast_fallback=False)
     assert tx.targets == []
     assert tx.send(LightCommand("flash", {})) is False
+    tx.close()
+
+
+def test_udp_sender_broadcasts_when_board_not_found():
+    """Visto en real: la placa no aparecía y la tira no cambiaba → difusión a toda la red."""
+    tx = UdpSender(["auto", "rkbx-luces.local", "192.168.4.1"], 4210, resolver=lambda h, p: None,
+                   background=False, discoverer=lambda p: [], broadcasts=lambda: ["127.255.255.255"])
+    assert ("127.255.255.255", 4210) in tx.targets and ("192.168.4.1", 4210) in tx.targets
+    assert tx.missing_boards() == [0] and "difusión" in tx.describe()
+    assert tx.send(LightCommand("flash", {})) is True
+    # encontrada: ya sin difusión
+    from rkbx_practice.lights.discovery import BoardInfo
+    tx._discoverer = lambda p: [BoardInfo("a1b2c3", "127.0.0.1")]
+    tx.resolve_now()
+    assert tx.targets == [("127.0.0.1", 4210), ("192.168.4.1", 4210)]
+    # varias placas: el montaje de una placa perdida no se difunde (llegaría a las demás)
+    tx.set_groups([["id:a1b2c3"], ["id:ffffff"]])
+    assert tx.targets_for(1) == [] and ("127.255.255.255", 4210) in tx.targets_for("boards")
     tx.close()
 
 
@@ -992,6 +1011,7 @@ def test_discover_boards_and_send_by_id():
     tx = UdpSender("x", 4210, background=False, groups=controller_targets(two),
                    discoverer=lambda p: boards, resolver=lambda h, p: None)
     assert tx.targets_for(0) == [("127.0.0.1", 4210)] and tx.targets_for(1) == [("192.168.1.9", 4210)]
+    tx.broadcast_fallback = False
     tx.set_groups([["auto"]])                        # dos placas respondiendo: «auto» no adivina
     assert tx.targets == []
     assert tx.send(LightCommand("flash")) is False

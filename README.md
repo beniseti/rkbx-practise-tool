@@ -143,7 +143,8 @@ arrastras algo fuera de ella.
 placa». Todas las placas llevan el mismo programa (`pio run -t upload --upload-port COMx`); cada una
 se presenta con el identificador de su chip y **🔍 Buscar placas** las encuentra y las enlaza (con
 «💡 Parpadear» para saber cuál es cuál). Si no encuentran la Wi-Fi de casa, la primera placa crea la
-Wi-Fi `RKBX-LUCES` (clave `rekordbox`) y las demás se unen a ella: conecta el PC a esa Wi-Fi. Las zonas se
+Wi-Fi `RKBX-LUCES` (clave `rekordbox`) y las demás se unen a ella: conecta el PC a esa Wi-Fi. Si las luces no reaccionan: `python -m rkbx_practice lights find --blink` muestra qué placas
+responden y adónde envía la app. Las zonas se
 numeran placa a placa y los efectos se ven como un único montaje. Con varias placas, todas tienen que
 estar en la Wi-Fi de casa.
 

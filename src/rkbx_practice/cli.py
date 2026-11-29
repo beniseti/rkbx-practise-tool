@@ -486,6 +486,40 @@ def cmd_lights_send(cfg, args) -> int:
     return 0 if ok else 1
 
 
+def cmd_lights_find(cfg, args) -> int:
+    """Diagnóstico: qué placas responden en la red, adónde enviaría la app y prueba de parpadeo."""
+    from .lights.commands import LightCommand
+    from .lights.discovery import broadcast_addresses, discover, send_to
+    from .lights.layout import controller_targets, controllers_from
+    from .lights.udp import UdpSender
+    lc = cfg.lights
+    _out(f"Buscando placas (puerto {lc.esp32_port}) en: {', '.join(broadcast_addresses())}")
+    found = discover(lc.esp32_port, timeout=args.timeout)
+    if not found:
+        _out("  Ninguna placa ha respondido. Comprueba: placa encendida y con el programa nuevo "
+             "(en el monitor serie sale «Placa xxxxxx» y su IP), el PC en la misma Wi-Fi, y que el "
+             "cortafuegos de Windows deja a Python usar la red (redes privadas y públicas).")
+    for b in found:
+        net = {"home": "Wi-Fi de casa", "master": "maestra (crea RKBX-LUCES)",
+               "client": "unida a la maestra"}.get(b.net, "Wi-Fi propia" if b.access_point else "")
+        _out(f"  Placa {b.id}  ·  IP {b.ip}  ·  {b.host}  ·  {b.strips} tiras, {b.zones} zonas  ·  {net}")
+    ctls = controllers_from(lc.layout, lc.esp32_ip)
+    tx = UdpSender(lc.esp32_ip, lc.esp32_port, background=False, groups=controller_targets(ctls))
+    for c, g in zip(ctls, tx.groups):
+        _out(f"App · {c.name}: {', '.join(g) or '(sin dirección)'}")
+    _out(f"La app enviaría a: {', '.join(f'{h}:{p}' for h, p in tx.targets) or 'ningún sitio'}")
+    if tx.missing_boards():
+        _out("  (alguna placa no aparece: los efectos se envían por difusión a toda la red)")
+    if args.blink:
+        cmd = LightCommand("strobe", {"color": "blanco", "hz": 4, "dur_ms": 3000, "zones": "all"})
+        for b in found:
+            _out(f"Parpadeo → placa {b.id} ({b.ip}): {'enviado' if send_to(b.ip, lc.esp32_port, cmd.to_json()) else 'error'}")
+        ok = tx.send(cmd)
+        _out(f"Parpadeo por la ruta normal de la app: {'enviado' if ok else 'NO enviado'}")
+    tx.close()
+    return 0 if found else 1
+
+
 def cmd_lights_debug(cfg, args) -> int:
     """Lectura en vivo + motor de luces, imprimiendo por qué se envía o no cada efecto."""
     from .app import PracticeController
@@ -654,6 +688,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("params", nargs="*", help="Parámetros, p. ej. color=rojo dur_ms=200")
     sp.add_argument("--simulator", action="store_true", help="Enviar al simulador local en vez de al ESP32")
     sp.set_defaults(func=cmd_lights_send)
+    sp = li.add_parser("find", help="Buscar placas en la red y ver adónde envía la app")
+    sp.add_argument("--blink", action="store_true", help="Hacer parpadear las placas encontradas")
+    sp.add_argument("--timeout", type=float, default=1.5, help="Segundos esperando respuestas")
+    sp.set_defaults(func=cmd_lights_find)
     sp = li.add_parser("debug", help="En vivo: muestra por qué se envían o no los efectos")
     sp.add_argument("--simulator", action="store_true", help="Enviar también al simulador local")
     sp.set_defaults(func=cmd_lights_debug)
