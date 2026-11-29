@@ -150,7 +150,9 @@ EN: dict[str, str] = {
     "Esta instalación de PySide6 no incluye el navegador integrado (QtWebEngine). Se abre el simulador en el navegador.":
         "This PySide6 installation does not include the built-in browser (QtWebEngine). The simulator opens in the browser.",
     "Simulador en {url}{extra} · luces activadas": "Simulator at {url}{extra} · lights enabled",
-    " (ya estaba abierto: se usa ese)": " (already open: using it)",
+    " (ya estaba abierto aparte: se usa ese; si sus botones no llegan a las luces, ciérralo y vuelve a pulsar «Simulador»)":
+        " (already open separately: using it; if its buttons don't reach the lights, close it and press "
+        "“Simulator” again)",
     "No se pudo abrir el simulador: {error}": "Could not open the simulator: {error}",
     "Luces: {label} → {fx}": "Lights: {label} → {fx}",
     "Carga un tema en un deck o genera una sesión primero.": "Load a track on a deck or generate a session first.",

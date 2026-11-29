@@ -72,7 +72,7 @@
       </div>
     </div>
     <div class="panel" style="margin-top:16px">
-      <h2>Probar efectos</h2>
+      <h2>Probar efectos <span class="dim" id="fwd" style="text-transform:none;font-weight:normal"></span></h2>
       <div class="tests" id="tests"></div>
       <div class="opts">
         <span class="dim" id="layoutInfo"></span>
@@ -518,6 +518,9 @@ fetch("/config").then(r => r.json()).then(cfg => {
   setLayout((cfg.layout || {}).strips, (cfg.layout || {}).aspect, (cfg.layout || {}).objects);
   resetZones();
   document.getElementById("udp").textContent = `UDP ${cfg.udp}`;
+  // ¿Las pruebas llegan también a las luces de verdad? (si no, este simulador se abrió aparte o es antiguo)
+  document.getElementById("fwd").textContent = cfg.forward
+    ? "· también se envían a las luces" : "· solo aquí (no llegan a las luces: abre el simulador desde la app)";
   const effects = Object.keys(cfg.effects || {}).length ? cfg.effects
     : { color: { color: "azul" }, pulse: { color: "morado", bpm: 128 }, breathe: { color: "azul", period_ms: 4000 },
         alternate: { color: "morado", color2: "azul", bpm: 128 }, chase: { color: "naranja", bpm: 128, beats: 1 },

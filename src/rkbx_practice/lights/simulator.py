@@ -131,7 +131,8 @@ class LightSimulator:
                     self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 elif path == "/config":
                     body = json.dumps({"leds": sim.leds, "effects": sim.effects, "layout": _norm(sim.layout),
-                                       "udp": f"{sim.udp_addr[0]}:{sim.udp_addr[1]}"}).encode()
+                                       "udp": f"{sim.udp_addr[0]}:{sim.udp_addr[1]}",
+                                       "forward": sim.forward is not None}).encode()
                     self._send(200, body, "application/json")
                 elif path == "/events":
                     self.send_response(200)

@@ -868,7 +868,8 @@ class MainWindow(QMainWindow):
             return
         webbrowser.open(url)
         self.set_lights(True)                       # abrir el simulador sin luces no sirve de nada
-        extra = tr(" (ya estaba abierto: se usa ese)") if self.ctl.lights.external_simulator else ""
+        extra = (tr(" (ya estaba abierto aparte: se usa ese; si sus botones no llegan a las luces, "
+                    "ciérralo y vuelve a pulsar «Simulador»)") if self.ctl.lights.external_simulator else "")
         self.statusBar().showMessage(tr("Simulador en {url}{extra} · luces activadas", url=url, extra=extra), 8000)
 
     def set_light_view(self, on: bool) -> None:
