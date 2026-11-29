@@ -624,6 +624,7 @@ static void bootAnimation() {
 //   pixels N     puntos de luz de todas las tiras (se guarda; luego ponlo igual en «Mis tiras»)
 //   rojo / verde / azul / blanco / negro   toda la tira de un color fijo
 //   wifi off     apaga el Wi-Fi (para ver si interfiere); «wifi on» reinicia
+//   tx bajo|alto potencia de emisión del Wi-Fi (menos picos de consumo; solo hasta reiniciar)
 //   info         estado
 // ---------------------------------------------------------------------------
 static void solidColor(const char* name) {
@@ -641,7 +642,7 @@ static bool serialCommand(char* line) {
   int n = 0;
   if (!strcmp(line, "?") || !strcmp(line, "help") || !strcmp(line, "ayuda")) {
     Serial.println("Ordenes: khz 400|800 · fps N · pixels N · rojo|verde|azul|blanco|negro · "
-                   "wifi off|on · info · v (registro). O un JSON como los de la app.");
+                   "wifi off|on · tx bajo|alto · info · v (registro). O un JSON como los de la app.");
     return true;
   }
   if (!strcmp(line, "info")) {
@@ -685,6 +686,14 @@ static bool serialCommand(char* line) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     Serial.println("Wi-Fi apagado (solo se puede mandar por aquí). «wifi on» lo vuelve a encender");
+    return true;
+  }
+  if (!strcmp(line, "tx bajo") || !strcmp(line, "tx alto")) {
+    // Si con menos potencia hay menos puntos raros, el Wi-Fi molesta por los picos de consumo
+    // (problema eléctrico: masa, condensadores, conversor de nivel), no por el programa.
+    bool low = !strcmp(line, "tx bajo");
+    WiFi.setTxPower(low ? WIFI_POWER_2dBm : WIFI_POWER_19_5dBm);
+    Serial.printf("Potencia Wi-Fi: %s\n", low ? "mínima (2 dBm)" : "máxima (19,5 dBm)");
     return true;
   }
   if (!strcmp(line, "wifi on")) {
