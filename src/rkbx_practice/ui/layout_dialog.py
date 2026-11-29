@@ -16,9 +16,9 @@ from dataclasses import replace
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-                               QScrollArea, QSpinBox, QToolButton, QVBoxLayout, QWidget)
+                               QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import tr
 from ..lights.layout import (CM_PER_LED, MAX_BOARDS, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_TOTAL_STRIPS,
@@ -52,16 +52,16 @@ class Stepper(QWidget):
             b.setFixedSize(30, 30)
             b.setAutoRepeat(True)
             b.setStyleSheet("font-size:16px; font-weight:bold;")
-        self.label = QSpinBox()                 # se puede escribir el número directamente
-        self.label.setRange(lo, hi)
-        self.label.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        # El número es una etiqueta, no una casilla: con el tema Material, la casilla de edición
+        # interna heredaba el relleno de los campos de texto y el número no se veía (visto en real).
+        # Clic en el número = escribirlo.
+        self._title = title
+        self.label = QLabel()
         self.label.setAlignment(Qt.AlignCenter)
-        # Sin relleno vertical: con el tema Material (relleno de 5 px + letra de 16 px) el número
-        # quedaba recortado y no se veía (visto en real).
-        self.label.setMinimumWidth(56)
-        self.label.setFixedHeight(32)
-        self.label.setStyleSheet("QSpinBox { font-size:16px; font-weight:bold; padding: 0px 4px; }")
-        self.label.valueChanged.connect(self.set_value)
+        self.label.setMinimumWidth(48)
+        self.label.setCursor(Qt.PointingHandCursor)
+        self.label.setStyleSheet("font-size:16px; font-weight:bold;")
+        self.label.mousePressEvent = lambda _ev: self._type_value()
         self.minus.clicked.connect(lambda: self.set_value(self._value - 1))
         self.plus.clicked.connect(lambda: self.set_value(self._value + 1))
         lay.addWidget(t)
@@ -89,11 +89,15 @@ class Stepper(QWidget):
             self.set_value(self.hi)
         self._sync()
 
+    def _type_value(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        v, ok = QInputDialog.getInt(self, self._title, f"{self._title} ({self.lo}-{self.hi})",
+                                    self._value, self.lo, self.hi)
+        if ok:
+            self.set_value(v)
+
     def _sync(self) -> None:
-        self.label.blockSignals(True)
-        self.label.setMaximum(self.hi)
-        self.label.setValue(self._value)
-        self.label.blockSignals(False)
+        self.label.setText(str(self._value))
         self.minus.setEnabled(self._value > self.lo)
         self.plus.setEnabled(self._value < self.hi)
 
