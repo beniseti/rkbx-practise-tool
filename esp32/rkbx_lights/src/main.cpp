@@ -360,17 +360,20 @@ static void startNetwork() {
 // ---------------------------------------------------------------------------
 // Serie: los mismos JSON, una línea por comando (para probar sin Wi-Fi).
 // ---------------------------------------------------------------------------
+static bool serialCommand(char* line);   // órdenes de diagnóstico (más abajo)
+
 static void readSerial() {
   static char line[512];
   static size_t used = 0;
   while (Serial.available()) {
     char ch = (char)Serial.read();
     if (ch == '\n' || ch == '\r') {
+      line[used] = 0;
       if (used == 1 && (line[0] == 'v' || line[0] == 'V')) {
         logLevel = (logLevel + 1) % 3;
         Serial.printf("Registro de comandos: %s\n",
                       logLevel == 0 ? "desactivado" : logLevel == 1 ? "comandos (sin sync)" : "todo (con sync)");
-      } else if (used) {
+      } else if (used && !serialCommand(line)) {
         enqueue(line, used);
       }
       used = 0;
@@ -386,10 +389,17 @@ static void readSerial() {
 // ---------------------------------------------------------------------------
 // FastLED necesita el pin al compilar: un caso por cada pin que se puede elegir en la app
 // (misma lista que CHANNEL_PINS / PINES en src/rkbx_practice/lights/layout.py).
+// Velocidad de la tira: WS2811 a 800 kHz (normal) o 400 kHz (algunas tiras de 12 V). Se elige
+// sin reprogramar (orden «khz 400» en el monitor serie) y se guarda en NVS («khz»).
+static bool slowStrips = false;
+static uint16_t framesPerSecond = FRAMES_PER_SECOND;
+static bool wifiDisabled = false;
+
 static CLEDController* addStrip(uint8_t pin, CRGB* data) {
-#define RKBX_PIN(P) \
-  case P:           \
-    return &FastLED.addLeds<LED_TYPE, P, COLOR_ORDER>(data, 1);
+#define RKBX_PIN(P)                                                          \
+  case P:                                                                    \
+    return slowStrips ? &FastLED.addLeds<WS2811_400, P, COLOR_ORDER>(data, 1) \
+                      : &FastLED.addLeds<LED_TYPE, P, COLOR_ORDER>(data, 1);
   switch (pin) {
     RKBX_PIN(4) RKBX_PIN(13) RKBX_PIN(14) RKBX_PIN(16) RKBX_PIN(17) RKBX_PIN(18) RKBX_PIN(19)
     RKBX_PIN(21) RKBX_PIN(22) RKBX_PIN(23) RKBX_PIN(25) RKBX_PIN(26) RKBX_PIN(27) RKBX_PIN(32)
@@ -606,6 +616,90 @@ static void bootAnimation() {
   FastLED.clear(true);
 }
 
+// ---------------------------------------------------------------------------
+// Órdenes de diagnóstico por el monitor serie (pedido: luces que se encienden al azar).
+//   ?            ayuda
+//   khz 400|800  velocidad de la tira (se guarda y reinicia)
+//   fps N        fotogramas por segundo (10-400, solo hasta reiniciar)
+//   pixels N     puntos de luz de todas las tiras (se guarda; luego ponlo igual en «Mis tiras»)
+//   rojo / verde / azul / blanco / negro   toda la tira de un color fijo
+//   wifi off     apaga el Wi-Fi (para ver si interfiere); «wifi on» reinicia
+//   info         estado
+// ---------------------------------------------------------------------------
+static void solidColor(const char* name) {
+  rl::Command c;
+  c.fx = rl::Fx::Color;
+  c.hasColor = rl::parseColor(name, c.color);
+  c.zoneMask = rl::ALL_ZONES;
+  engine.apply(c, millis());
+  Serial.printf("Toda la tira: %s\n", name);
+}
+
+static bool serialCommand(char* line) {
+  while (*line == ' ') ++line;
+  if (*line == '{') return false;                       // JSON: comando normal
+  int n = 0;
+  if (!strcmp(line, "?") || !strcmp(line, "help") || !strcmp(line, "ayuda")) {
+    Serial.println("Ordenes: khz 400|800 · fps N · pixels N · rojo|verde|azul|blanco|negro · "
+                   "wifi off|on · info · v (registro). O un JSON como los de la app.");
+    return true;
+  }
+  if (!strcmp(line, "info")) {
+    Serial.printf("Placa %s · %s · %d tiras · %d fps · tira a %s kHz · brillo %d\n", boardId,
+                  wifiDisabled ? "Wi-Fi apagado" : (stationMode ? WiFi.localIP().toString().c_str()
+                                                               : WiFi.softAPIP().toString().c_str()),
+                  engine.stripCount(), framesPerSecond, slowStrips ? "400" : "800", FastLED.getBrightness());
+    printLayout("ahora");
+    return true;
+  }
+  if (sscanf(line, "khz %d", &n) == 1) {
+    if (n != 400 && n != 800) {
+      Serial.println("Usa khz 400 o khz 800");
+      return true;
+    }
+    prefs.putUChar("khz", n == 400 ? 1 : 0);
+    Serial.printf("Tira a %d kHz: guardado, reiniciando…\n", n);
+    restartAt = millis() + 300;
+    return true;
+  }
+  if (sscanf(line, "fps %d", &n) == 1) {
+    framesPerSecond = (uint16_t)(n < 10 ? 10 : (n > 400 ? 400 : n));
+    Serial.printf("%d fotogramas por segundo (hasta reiniciar)\n", framesPerSecond);
+    return true;
+  }
+  if (sscanf(line, "pixels %d", &n) == 1) {
+    rl::Command c;
+    c.fx = rl::Fx::Layout;
+    c.layoutCount = (uint8_t)engine.stripCount();
+    for (int s = 0; s < c.layoutCount; ++s) {
+      c.layout[s] = engine.layout()[s];
+      c.layout[s].pixels = (uint16_t)(n < 1 ? 1 : (n > rl::MAX_PIXELS ? rl::MAX_PIXELS : n));
+    }
+    applyCommand(c, millis());
+    Serial.println("Pon el mismo número en «Mis tiras…» de la app (si no, la app lo cambia al activar Luces)");
+    return true;
+  }
+  if (!strcmp(line, "wifi off")) {
+    wifiDisabled = true;
+    udp.close();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    Serial.println("Wi-Fi apagado (solo se puede mandar por aquí). «wifi on» lo vuelve a encender");
+    return true;
+  }
+  if (!strcmp(line, "wifi on")) {
+    restartAt = millis() + 100;
+    return true;
+  }
+  static const char* colors[] = {"rojo", "verde", "azul", "blanco", "negro", "red", "green", "blue", "white"};
+  for (const char* c : colors)
+    if (!strcmp(line, c)) {
+      solidColor(c);
+      return true;
+    }
+  return false;
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(STATUS_LED_PIN, OUTPUT);
@@ -614,6 +708,7 @@ void setup() {
   loadLayout();                               // el último montaje enviado desde la app
   loadGeometry();                             // y dónde está cada tira en la sala
   loadGlobal();                               // y, con varias placas, qué zonas le tocan
+  slowStrips = prefs.getUChar("khz", 0) == 1;  // velocidad de la tira (orden «khz» del monitor)
   createControllers();                        // un controlador por tira, con su pin
   // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
   uint8_t savedPct = prefs.getUChar("bright", 255);
@@ -653,8 +748,10 @@ void loop() {
   printLog();
 
   if (restartAt && (int32_t)(now - restartAt) >= 0) ESP.restart();   // pines nuevos o red
-  checkOtherMaster(now);
-  checkClient(now);
+  if (!wifiDisabled) {
+    checkOtherMaster(now);
+    checkClient(now);
+  }
 
   if (statusLedOffAt && (int32_t)(now - statusLedOffAt) >= 0) {
     digitalWrite(STATUS_LED_PIN, LOW);
@@ -662,7 +759,7 @@ void loop() {
   }
 
   uint32_t us = micros();
-  if (us - lastFrameUs >= 1000000u / FRAMES_PER_SECOND) {
+  if (us - lastFrameUs >= 1000000u / framesPerSecond) {
     lastFrameUs = us;
     engine.render(now, ledPtrs);
     FastLED.show();
