@@ -36,7 +36,9 @@
 // ---- Red ----
 // 1) Al arrancar intenta unirse a la Wi-Fi de casa (WIFI_STA_SSID / WIFI_STA_PASSWORD, en
 //    include/secrets.h, que NO se sube a GitHub; copia secrets.example.h como secrets.h).
-// 2) Si no hay Wi-Fi configurada o no conecta en WIFI_STA_TIMEOUT_MS, crea su propia Wi-Fi.
+// 2) Si no hay Wi-Fi configurada o no conecta en WIFI_STA_TIMEOUT_MS, busca la Wi-Fi de otra placa
+//    (RKBX-LUCES, la «maestra») y se une a ella: así todas quedan en la misma red.
+// 3) Si no hay ninguna, crea esa Wi-Fi y pasa a ser la maestra (el PC se conecta a ella).
 // En los dos casos se anuncia por mDNS como «rkbx-luces-<id>.local» y responde a «Buscar placas».
 #if __has_include("secrets.h")
 #include "secrets.h"

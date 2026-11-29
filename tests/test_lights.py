@@ -980,6 +980,9 @@ def test_discover_boards_and_send_by_id():
     board.close()
     assert found == [BoardInfo("a1b2c3", "127.0.0.1", "rkbx-luces-a1b2c3.local", 3, 9, False)]
     assert parse_reply(b"basura", "1.2.3.4") is None
+    m = parse_reply(b'{"rkbx":"luces","id":"0a0b0c","ip":"192.168.4.1","ap":true,"net":"master"}', "x")
+    c = parse_reply(b'{"rkbx":"luces","id":"0d0e0f","ip":"192.168.4.2","ap":false,"net":"client"}', "x")
+    assert (m.net, m.access_point, c.net) == ("master", True, "client")
     assert parse_reply(b'{"rkbx":"luces","id":"ff0011","ip":"0.0.0.0"}', "10.0.0.7").ip == "10.0.0.7"
     # envío por identificador (aunque cambie la IP) y «auto» con una sola placa
     assert controller_targets([Controller("A", ["rkbx-luces.local"])]) == [["auto", "rkbx-luces.local"]]

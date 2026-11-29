@@ -25,6 +25,7 @@ class BoardInfo:
     strips: int = 0
     zones: int = 0
     access_point: bool = False      # la placa ha creado su propia Wi-Fi
+    net: str = ""                   # «home» (Wi-Fi de casa), «master» (crea RKBX-LUCES) o «client» (unida a la maestra)
 
     def describe(self) -> str:
         return f"{self.id} · {self.ip} · {self.strips} tiras"
@@ -41,7 +42,7 @@ def parse_reply(data: bytes, sender_ip: str) -> BoardInfo | None:
     if ip in ("0.0.0.0", ""):
         ip = sender_ip
     return BoardInfo(str(msg["id"]).lower(), ip, str(msg.get("host") or ""), int(msg.get("strips") or 0),
-                     int(msg.get("zones") or 0), bool(msg.get("ap")))
+                     int(msg.get("zones") or 0), bool(msg.get("ap")), str(msg.get("net") or ""))
 
 
 def broadcast_addresses() -> list[str]:

@@ -344,7 +344,8 @@ EN: dict[str, str] = {
     "Todas las placas llevan el mismo programa: cada una se presenta con el identificador de su chip y la app la encuentra sola. Con varias placas, todas tienen que estar en la Wi-Fi de casa.":
         "All boards run the same program: each one introduces itself with its chip ID and the app finds it "
         "by itself. With several boards, all of them must be on the home Wi-Fi.",
-    "Wi-Fi propia": "Own Wi-Fi",
+    "maestra (crea la Wi-Fi)": "master (creates the Wi-Fi)",
+    "unida a la maestra": "joined to the master",
     "sin enlazar": "not linked",
     "{n} tiras": "{n} strips",
     "💡 Parpadear": "💡 Blink",

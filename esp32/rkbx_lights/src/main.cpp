@@ -162,7 +162,16 @@ static void printLog() {
 // ---------------------------------------------------------------------------
 // Red
 // ---------------------------------------------------------------------------
-static bool stationMode = false;
+static bool stationMode = false;             // con IP de un router (casa o la maestra)
+// Red: «home» = Wi-Fi de casa · «master» = esta placa ha creado la Wi-Fi RKBX-LUCES ·
+// «client» = unida a la Wi-Fi de otra placa (la maestra). Pedido del usuario: que todas queden en
+// la misma red aunque no encuentren la Wi-Fi de casa.
+enum class NetMode : uint8_t { Home, Master, Client };
+static NetMode netMode = NetMode::Master;
+static uint32_t masterSince = 0;             // cuándo empezó a ser maestra (comprobar si hay otra)
+static uint32_t lastMasterCheck = 0;
+static uint32_t clientLostSince = 0;         // cliente sin conexión desde…
+static uint8_t ownApMac[6] = {0};
 static char boardId[8] = "000000";          // últimos 3 bytes de la MAC, en hexadecimal
 static char hostName[40] = HOSTNAME_PREFIX;
 
@@ -188,9 +197,10 @@ static void replyHello(AsyncUDPPacket& packet) {
   IPAddress ip = stationMode ? WiFi.localIP() : WiFi.softAPIP();
   int n = snprintf(buf, sizeof(buf),
                    "{\"rkbx\":\"luces\",\"id\":\"%s\",\"host\":\"%s.local\",\"ip\":\"%u.%u.%u.%u\","
-                   "\"strips\":%d,\"zones\":%d,\"zone0\":%d,\"ap\":%s}",
+                   "\"strips\":%d,\"zones\":%d,\"zone0\":%d,\"ap\":%s,\"net\":\"%s\"}",
                    boardId, hostName, ip[0], ip[1], ip[2], ip[3], engine.stripCount(),
-                   engine.localZoneCount(), engine.zone0(), stationMode ? "false" : "true");
+                   engine.localZoneCount(), engine.zone0(), stationMode ? "false" : "true",
+                   netMode == NetMode::Home ? "home" : netMode == NetMode::Master ? "master" : "client");
   if (n > 0) packet.write(reinterpret_cast<const uint8_t*>(buf), (size_t)n);
 }
 
@@ -213,7 +223,7 @@ static bool connectStation() {
     Serial.print('.');
   }
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("\nNo conecta: se crea la Wi-Fi propia");
+    Serial.println("\nNo conecta: se busca otra placa (maestra)");
     WiFi.disconnect(true);
     delay(100);
     return false;
@@ -223,20 +233,108 @@ static bool connectStation() {
   return true;
 }
 
+// ¿Hay ya una placa maestra (Wi-Fi RKBX-LUCES)? Devuelve el índice del escaneo con más señal o -1.
+static int findMaster(int found) {
+  int best = -1;
+  for (int i = 0; i < found; ++i)
+    if (WiFi.SSID(i) == WIFI_AP_SSID && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  return best;
+}
+
+// Sin Wi-Fi de casa: unirse a la Wi-Fi de otra placa. Antes de rendirse espera un tiempo distinto
+// en cada placa (sale de su identificador): si arrancan todas a la vez, solo una se hace maestra.
+static bool joinMaster() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(hostName);
+  uint32_t backoff = 500 + (uint32_t)(strtoul(boardId, nullptr, 16) % 4000);
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    Serial.println("Buscando la Wi-Fi de otra placa (" WIFI_AP_SSID ")…");
+    int i = findMaster(WiFi.scanNetworks());
+    if (i >= 0) {
+      WiFi.begin(WIFI_AP_SSID, WIFI_AP_PASSWORD, WiFi.channel(i), WiFi.BSSID(i));
+      WiFi.scanDelete();
+      uint32_t start = millis();
+      while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(250);
+      if (WiFi.status() == WL_CONNECTED) {
+        WiFi.setAutoReconnect(true);
+        Serial.printf("Unida a la placa maestra · IP %s\n", WiFi.localIP().toString().c_str());
+        return true;
+      }
+      WiFi.disconnect(true);
+      delay(100);
+    }
+    WiFi.scanDelete();
+    if (attempt == 0) delay(backoff);
+  }
+  return false;
+}
+
 static void startAccessPoint() {
-  WiFi.mode(WIFI_AP);
+  // AP + STA: la maestra puede comprobar si otra placa también se ha hecho maestra a la vez.
+  WiFi.mode(WIFI_AP_STA);
   IPAddress ip(WIFI_AP_IP);
   WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
-  WiFi.softAP(WIFI_AP_SSID, WIFI_AP_PASSWORD, WIFI_AP_CHANNEL, 0, 4);
-  Serial.printf("Wi-Fi propia: %s (clave %s) · IP %s\n", WIFI_AP_SSID, WIFI_AP_PASSWORD,
+  WiFi.softAP(WIFI_AP_SSID, WIFI_AP_PASSWORD, WIFI_AP_CHANNEL, 0, 8);   // PC + hasta 7 placas
+  WiFi.softAPmacAddress(ownApMac);
+  Serial.printf("Placa maestra: Wi-Fi %s (clave %s) · IP %s\n", WIFI_AP_SSID, WIFI_AP_PASSWORD,
                 WiFi.softAPIP().toString().c_str());
+}
+
+// Dos maestras a la vez (arrancaron juntas): la de MAC más alta se reinicia y se une a la otra.
+// Solo durante el primer minuto, para no interrumpir las luces después (escanear cambia de canal).
+static void checkOtherMaster(uint32_t now) {
+  if (netMode != NetMode::Master || now - masterSince > 60000) return;
+  int16_t n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  if (n >= 0) {
+    for (int i = 0; i < n; ++i) {
+      if (WiFi.SSID(i) != WIFI_AP_SSID) continue;
+      const uint8_t* other = WiFi.BSSID(i);
+      if (other && memcmp(other, ownApMac, 6) != 0 && memcmp(other, ownApMac, 6) < 0) {
+        Serial.println("Hay otra placa maestra: me reinicio para unirme a ella");
+        WiFi.scanDelete();
+        restartAt = now + 200;
+        return;
+      }
+    }
+    WiFi.scanDelete();
+  }
+  if (now - lastMasterCheck >= 15000) {
+    lastMasterCheck = now;
+    WiFi.scanNetworks(true);                  // en segundo plano
+  }
+}
+
+// Unida a una maestra que desaparece: tras 20 s sin conexión, reiniciar (buscará otra vez la Wi-Fi
+// de casa, otra maestra o se hará maestra ella).
+static void checkClient(uint32_t now) {
+  if (netMode != NetMode::Client) return;
+  if (WiFi.status() == WL_CONNECTED) {
+    clientLostSince = 0;
+  } else if (!clientLostSince) {
+    clientLostSince = now ? now : 1;
+  } else if (now - clientLostSince > 20000) {
+    Serial.println("Sin la placa maestra desde hace 20 s: reiniciando");
+    restartAt = now + 100;
+  }
 }
 
 static void startNetwork() {
   makeBoardId();
   Serial.printf("Placa %s\n", boardId);
   stationMode = connectStation();
-  if (!stationMode) startAccessPoint();
+  netMode = NetMode::Home;
+  if (!stationMode) {
+    if (joinMaster()) {                       // la Wi-Fi de otra placa
+      stationMode = true;
+      netMode = NetMode::Client;
+    } else {                                  // ninguna: esta es la maestra
+      startAccessPoint();
+      netMode = NetMode::Master;
+      masterSince = millis();
+      lastMasterCheck = masterSince;
+    }
+  }
   if (MDNS.begin(hostName)) {
     MDNS.addService("rkbx-luces", "udp", UDP_PORT);
     MDNS.addServiceTxt("rkbx-luces", "udp", "id", boardId);
@@ -554,7 +652,9 @@ void loop() {
   readSerial();
   printLog();
 
-  if (restartAt && (int32_t)(now - restartAt) >= 0) ESP.restart();   // pines nuevos
+  if (restartAt && (int32_t)(now - restartAt) >= 0) ESP.restart();   // pines nuevos o red
+  checkOtherMaster(now);
+  checkClient(now);
 
   if (statusLedOffAt && (int32_t)(now - statusLedOffAt) >= 0) {
     digitalWrite(STATUS_LED_PIN, LOW);

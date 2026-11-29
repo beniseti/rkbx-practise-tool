@@ -266,8 +266,10 @@ class FindBoardsDialog(QDialog):
         for info, target in zip(self.found, sug):
             row = QHBoxLayout()
             text = f"🔌 {info.id}  ·  {info.ip}  ·  " + tr("{n} tiras", n=info.strips)
-            if info.access_point:
-                text += "  ·  " + tr("Wi-Fi propia")
+            if info.net == "master" or (info.access_point and not info.net):
+                text += "  ·  " + tr("maestra (crea la Wi-Fi)")
+            elif info.net == "client":
+                text += "  ·  " + tr("unida a la maestra")
             row.addWidget(QLabel(text), 1)
             combo = QComboBox()
             combo.addItem(tr("No usar"), None)
