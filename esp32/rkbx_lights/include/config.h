@@ -37,7 +37,7 @@
 // 1) Al arrancar intenta unirse a la Wi-Fi de casa (WIFI_STA_SSID / WIFI_STA_PASSWORD, en
 //    include/secrets.h, que NO se sube a GitHub; copia secrets.example.h como secrets.h).
 // 2) Si no hay Wi-Fi configurada o no conecta en WIFI_STA_TIMEOUT_MS, crea su propia Wi-Fi.
-// En los dos casos se anuncia por mDNS como «rkbx-luces.local» (la app lo busca solo).
+// En los dos casos se anuncia por mDNS como «rkbx-luces-<id>.local» y responde a «Buscar placas».
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
@@ -52,22 +52,12 @@
 // #define WIFI_STA_GATEWAY 192, 168, 1, 1
 // #define WIFI_STA_SUBNET 255, 255, 255, 0
 
-// Número de placa (varias placas ESP32, cada una con sus tiras): 1 = «rkbx-luces.local»,
-// 2 = «rkbx-luces-2.local», etc. Se elige al subir el firmware: `pio run -e placa2 -t upload`
-// (platformio.ini) o cambiando aquí el número. Con varias placas, todas deben estar en la Wi-Fi de
-// casa (cada una crearía su propia Wi-Fi y el PC solo puede estar en una).
-#ifndef BOARD_NUMBER
-#define BOARD_NUMBER 1
-#endif
-#define RKBX_STR2(x) #x
-#define RKBX_STR(x) RKBX_STR2(x)
-#if BOARD_NUMBER == 1
-#define HOSTNAME "rkbx-luces"              // mDNS: rkbx-luces.local
-#define WIFI_AP_SSID "RKBX-LUCES"
-#else
-#define HOSTNAME "rkbx-luces-" RKBX_STR(BOARD_NUMBER)     // mDNS: rkbx-luces-2.local…
-#define WIFI_AP_SSID "RKBX-LUCES-" RKBX_STR(BOARD_NUMBER)
-#endif
+// Nombre en la red. Todas las placas llevan el MISMO firmware (pedido del usuario: con varias
+// placas, un nombre fijo solo valdría para una): cada una añade su identificador, sacado del chip
+// (últimos 3 bytes de la MAC) → «rkbx-luces-a1b2c3.local». La app las encuentra sola preguntando
+// en la red («Buscar placas» en «Mis tiras…»); cada placa responde con su identificador e IP.
+#define HOSTNAME_PREFIX "rkbx-luces"
+#define WIFI_AP_SSID "RKBX-LUCES"           // Wi-Fi propia si no hay Wi-Fi de casa
 
 // Wi-Fi propia (si no hay Wi-Fi de casa): el PC se conecta a ella.
 #define WIFI_AP_PASSWORD "rekordbox"       // mínimo 8 caracteres

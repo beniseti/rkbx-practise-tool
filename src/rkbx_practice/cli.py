@@ -478,7 +478,8 @@ def cmd_lights_send(cfg, args) -> int:
     if args.simulator:
         tx = UdpSender("127.0.0.1", cfg.lights.simulator_port, background=False)
     else:                                          # a todas las placas; resuelve nombres antes
-        groups = [c.address for c in controllers_from(cfg.lights.layout, cfg.lights.esp32_ip)]
+        from .lights.layout import controller_targets
+        groups = controller_targets(controllers_from(cfg.lights.layout, cfg.lights.esp32_ip))
         tx = UdpSender(cfg.lights.esp32_ip, cfg.lights.esp32_port, background=False, groups=groups)
     ok = tx.send(cmd)
     _out(f"{'Enviado' if ok else 'NO enviado'} a {tx.describe()}: {cmd.to_json().decode()}")

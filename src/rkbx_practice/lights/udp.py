@@ -5,6 +5,9 @@ El ESP32 puede estar en la Wi-Fi de casa o en su propia Wi-Fi (192.168.4.1), as�
 nombres se resuelven en segundo plano (nunca en el bucle en vivo) y se vuelven a resolver cada
 `RESOLVE_EVERY_S` por si cambia la red. Se envía a todas las direcciones distintas resueltas.
 
+Placas encontradas solas («Buscar placas», `discovery.py`): `id:a1b2c3` = la placa con ese
+identificador, esté en la IP que esté; `auto` = la única placa que responda (si hay una sola).
+
 Varias placas: `groups` = una lista de direcciones por placa. Los efectos van a todas; el montaje
 (`layout`) se envía a cada placa por separado con `send(cmd, group=i)`, y `group="extra"` envía solo
 a los destinos añadidos (el simulador).
@@ -41,15 +44,27 @@ def _resolve(host: str, port: int) -> str | None:
         return None
 
 
+def _special(h: str) -> bool:
+    return h == "auto" or h.startswith("id:")
+
+
+def _is_name(h: str) -> bool:
+    return not _is_ip(h)
+
+
 def _as_list(host) -> list[str]:
     return [host] if isinstance(host, str) else [str(h) for h in (host or [])]
 
 
 class UdpSender:
     def __init__(self, host: str | list[str], port: int, *, resolver=_resolve, background: bool = True,
-                 groups: list | None = None):
+                 groups: list | None = None, discoverer=None):
         self.port = int(port)
         self._resolver = resolver
+        if discoverer is None:
+            from .discovery import discover as discoverer
+        self._discoverer = discoverer
+        self.found: list = []          # placas que respondieron en la última búsqueda
         self._resolved: dict[str, str | None] = {}
         self._extra: list[tuple[str, int]] = []
         self._lock = threading.Lock()
@@ -86,9 +101,20 @@ class UdpSender:
 
     # -- resolución --------------------------------------------------------
     def resolve_now(self) -> None:
-        for h in list(self.hosts):
+        hosts = list(self.hosts)
+        if any(_special(h) for h in hosts):            # placas por identificador: preguntar en la red
+            try:
+                self.found = list(self._discoverer(self.port))
+            except Exception:  # noqa: BLE001 - la búsqueda nunca para el envío
+                log.exception("No se pudo buscar placas")
+        for h in hosts:
             if not _is_ip(h):
-                ip = self._resolver(h, self.port)
+                if h == "auto":
+                    ip = self.found[0].ip if len(self.found) == 1 else None
+                elif h.startswith("id:"):
+                    ip = next((b.ip for b in self.found if b.id == h[3:].lower()), None)
+                else:
+                    ip = self._resolver(h, self.port)
                 with self._lock:
                     if ip != self._resolved.get(h):
                         log.info("Luces: %s → %s", h, ip or "no encontrado")

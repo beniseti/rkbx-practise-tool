@@ -953,3 +953,58 @@ def test_room_grows_to_fit():
     dx, dy, w, d = room_to_fit([(-1.0, 0.5, 3.0, 3.5)], (4.0, 3.0))               # izquierda y abajo
     assert (round(dx, 3), dy, w, d) == (1.2, 0.0, 5.2, 3.7)
     assert room_to_fit([], (4.0, 3.0)) is None
+
+
+def test_discover_boards_and_send_by_id():
+    import socket
+    import threading
+    from rkbx_practice.lights.commands import LightCommand
+    from rkbx_practice.lights.discovery import BoardInfo, discover, parse_reply
+    from rkbx_practice.lights.layout import Controller, controller_targets
+    from rkbx_practice.lights.udp import UdpSender
+    # una «placa» de mentira que responde a hello como el firmware
+    board = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    board.bind(("127.0.0.1", 0))
+    board.settimeout(2.0)
+    port = board.getsockname()[1]
+
+    def answer():
+        data, addr = board.recvfrom(256)
+        if b'"hello"' in data:
+            board.sendto(b'{"rkbx":"luces","id":"A1B2C3","host":"rkbx-luces-a1b2c3.local",'
+                         b'"ip":"127.0.0.1","strips":3,"zones":9,"zone0":0,"ap":false}', addr)
+    t = threading.Thread(target=answer)
+    t.start()
+    found = discover(port, timeout=1.0, targets=["127.0.0.1"])
+    t.join()
+    board.close()
+    assert found == [BoardInfo("a1b2c3", "127.0.0.1", "rkbx-luces-a1b2c3.local", 3, 9, False)]
+    assert parse_reply(b"basura", "1.2.3.4") is None
+    assert parse_reply(b'{"rkbx":"luces","id":"ff0011","ip":"0.0.0.0"}', "10.0.0.7").ip == "10.0.0.7"
+    # envío por identificador (aunque cambie la IP) y «auto» con una sola placa
+    assert controller_targets([Controller("A", ["rkbx-luces.local"])]) == [["auto", "rkbx-luces.local"]]
+    two = [Controller("A", [], board_id="a1b2c3"), Controller("B", ["192.168.1.9"])]
+    assert controller_targets(two) == [["id:a1b2c3"], ["192.168.1.9"]]
+    boards = [BoardInfo("a1b2c3", "127.0.0.1"), BoardInfo("ffeedd", "127.0.0.2")]
+    tx = UdpSender("x", 4210, background=False, groups=controller_targets(two),
+                   discoverer=lambda p: boards, resolver=lambda h, p: None)
+    assert tx.targets_for(0) == [("127.0.0.1", 4210)] and tx.targets_for(1) == [("192.168.1.9", 4210)]
+    tx.set_groups([["auto"]])                        # dos placas respondiendo: «auto» no adivina
+    assert tx.targets == []
+    assert tx.send(LightCommand("flash")) is False
+    tx.close()
+
+
+def test_found_boards_are_assigned_to_app_boards():
+    from rkbx_practice.lights.layout import NEW_BOARD, Controller, apply_assignment, suggest_assignment
+    ctls = [Controller("Cabina", ["rkbx-luces.local"]), Controller("Pared", [], board_id="bbbbbb")]
+    ids = ["aaaaaa", "bbbbbb", "cccccc"]
+    sug = suggest_assignment(ctls, ids)
+    assert sug == [0, 1, NEW_BOARD]                 # la ya enlazada se queda; la libre, a la placa 1
+    out = apply_assignment(ctls, list(zip(ids, sug)))
+    assert [(c.name, c.board_id) for c in out] == [("Cabina", "aaaaaa"), ("Pared", "bbbbbb"), ("Placa 3", "cccccc")]
+    # mover un identificador a otra placa lo quita de la anterior
+    out2 = apply_assignment(out, [("aaaaaa", 1)])
+    assert [c.board_id for c in out2] == [None, "aaaaaa", "cccccc"]
+    full = [Controller(f"P{i}", [], board_id=f"{i:06d}") for i in range(4)]
+    assert suggest_assignment(full, ["zzzzzz"]) == [None]                 # ya hay 4 placas

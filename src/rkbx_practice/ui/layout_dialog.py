@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDialog, QDialogButt
 
 from .i18n import tr
 from ..lights.layout import (CM_PER_LED, MAX_BOARDS, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_TOTAL_STRIPS,
-                             MAX_ZONES, SAFE_PINS, Controller, StripLayout, default_address,
-                             layout_to_config, needs_restart, normalize_layout)
+                             MAX_ZONES, NEW_BOARD, SAFE_PINS, Controller, StripLayout, apply_assignment,
+                             default_address, layout_to_config, needs_restart, normalize_layout,
+                             suggest_assignment)
 
 PART_COLORS = ["#ff5c5c", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#748ffc", "#da77f2"]
 
@@ -173,14 +174,20 @@ class BoardDialog(QDialog):
         lay = QVBoxLayout(self)
         form = QFormLayout()
         self.name = QLineEdit(ctl.name)
+        self.board_id = QLineEdit(ctl.board_id or "")
+        self.board_id.setPlaceholderText(tr("(sin enlazar: usa «Buscar placas»)"))
+        self.board_id.setToolTip(tr("Identificador del chip de la placa (sale en el monitor serie al arrancar "
+                                    "y en «Buscar placas»). Con él se encuentra en la red aunque cambie de IP."))
         self.address = QLineEdit(", ".join(ctl.address))
-        self.address.setToolTip(tr("Nombre en la red (rkbx-luces-2.local) o IP. Varias, separadas por comas."))
+        self.address.setToolTip(tr("Opcional: nombre en la red o IP, por si no responde a la búsqueda. "
+                                   "Varias, separadas por comas."))
         form.addRow(tr("Nombre"), self.name)
-        form.addRow(tr("Dónde está en la red"), self.address)
+        form.addRow(tr("Identificador"), self.board_id)
+        form.addRow(tr("Dirección (opcional)"), self.address)
         lay.addLayout(form)
-        hint = QLabel(tr("Cada placa se programa con su número (placa {n}: «pio run -e placa{n} -t upload»; "
-                         "la 1, sin -e) y se llama rkbx-luces-{n}.local. Con varias placas, todas "
-                         "tienen que estar en la Wi-Fi de casa.", n=number))
+        hint = QLabel(tr("Todas las placas llevan el mismo programa: cada una se presenta con el "
+                         "identificador de su chip y la app la encuentra sola. Con varias placas, todas "
+                         "tienen que estar en la Wi-Fi de casa."))
         hint.setWordWrap(True)
         hint.setProperty("role", "dim")
         lay.addWidget(hint)
@@ -198,8 +205,95 @@ class BoardDialog(QDialog):
 
     def controller(self, number: int) -> Controller:
         addr = [a.strip() for a in self.address.text().replace(";", ",").split(",") if a.strip()]
+        bid = self.board_id.text().strip().lower() or None
         return replace(self._ctl, name=self.name.text().strip() or tr("Placa {n}", n=number),
-                       address=addr or default_address(number - 1))      # conserva su sitio en el escenario
+                       address=addr or default_address(number - 1),       # conserva su sitio en el escenario
+                       board_id=bid)
+
+
+class FindBoardsDialog(QDialog):
+    """«Buscar placas»: las placas que responden en la red y a qué placa de la app va cada una."""
+
+    def __init__(self, controllers: list[Controller], port: int, parent=None):
+        super().__init__(parent)
+        self.controllers = list(controllers)
+        self.port = port
+        self.found = []
+        self.setWindowTitle(tr("Buscar placas"))
+        self.resize(560, 320)
+        lay = QVBoxLayout(self)
+        intro = QLabel(tr("Placas de luces encendidas en tu red. Elige a qué placa de la app va cada una; "
+                          "«💡 Parpadear» la hace destellar para saber cuál es."))
+        intro.setWordWrap(True)
+        intro.setProperty("role", "dim")
+        lay.addWidget(intro)
+        self.holder_box = QVBoxLayout()           # aquí va una lista nueva en cada búsqueda
+        lay.addLayout(self.holder_box)
+        self.holder: QWidget | None = None
+        lay.addStretch(1)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        again = btns.addButton(tr("🔍 Buscar otra vez"), QDialogButtonBox.ActionRole)
+        again.clicked.connect(self.search)
+        btns.accepted.connect(self.accept)
+        btns.rejected.connect(self.reject)
+        lay.addWidget(btns)
+        self.combos: list[QComboBox] = []
+        self.search()
+
+    def search(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ..lights.discovery import discover
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.found = discover(self.port, timeout=1.2)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if self.holder is not None:
+            self.holder.setParent(None)
+            self.holder.deleteLater()
+        self.holder = QWidget()
+        self.rows = QVBoxLayout(self.holder)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.holder_box.addWidget(self.holder)
+        self.combos = []
+        if not self.found:
+            msg = QLabel(tr("No ha respondido ninguna placa. ¿Están encendidas y en la misma Wi-Fi que el PC? "
+                            "Las placas con un programa anterior no responden: vuelve a subirlo."))
+            msg.setWordWrap(True)
+            self.rows.addWidget(msg)
+            return
+        sug = suggest_assignment(self.controllers, [b.id for b in self.found])
+        for info, target in zip(self.found, sug):
+            row = QHBoxLayout()
+            text = f"🔌 {info.id}  ·  {info.ip}  ·  " + tr("{n} tiras", n=info.strips)
+            if info.access_point:
+                text += "  ·  " + tr("Wi-Fi propia")
+            row.addWidget(QLabel(text), 1)
+            combo = QComboBox()
+            combo.addItem(tr("No usar"), None)
+            for i, c in enumerate(self.controllers):
+                combo.addItem(c.name, i)
+            if len(self.controllers) < MAX_BOARDS:
+                combo.addItem(tr("Placa nueva"), NEW_BOARD)
+            k = combo.findData(target)
+            combo.setCurrentIndex(k if k >= 0 else 0)
+            self.combos.append(combo)
+            row.addWidget(combo)
+            blink = QPushButton(tr("💡 Parpadear"))
+            blink.setToolTip(tr("Esta placa destella en blanco unos segundos"))
+            blink.clicked.connect(lambda _c=False, ip=info.ip: self._blink(ip))
+            row.addWidget(blink)
+            self.rows.addLayout(row)
+
+    def _blink(self, ip: str) -> None:
+        from ..lights.commands import LightCommand
+        from ..lights.discovery import send_to
+        cmd = LightCommand("strobe", {"color": "blanco", "hz": 4, "dur_ms": 3000, "zones": "all"})
+        send_to(ip, self.port, cmd.to_json())
+
+    def result(self) -> list[Controller]:
+        pairs = [(info.id, combo.currentData()) for info, combo in zip(self.found, self.combos)]
+        return apply_assignment(self.controllers, pairs, lambda n: tr("Placa {n}", n=n))
 
 
 class StripCard(QFrame):
@@ -379,9 +473,10 @@ class LayoutDialog(QDialog):
         title.setProperty("role", "dim")
         self.boards_row.addWidget(title)
         for i, c in enumerate(self.controllers):
-            b = QPushButton(f"🔌 {c.name}  ✎")
+            b = QPushButton(f"🔌 {c.name}" + (f" · {c.board_id}" if c.board_id else "") + "  ✎")
+            where = c.board_id or ", ".join(c.address) or tr("sin enlazar")
             b.setToolTip(tr("{name}: {address}. Clic para cambiar el nombre o la dirección.",
-                            name=c.name, address=", ".join(c.address)))
+                            name=c.name, address=where))
             b.clicked.connect(lambda _c=False, k=i: self._edit_board(k))
             self.boards_row.addWidget(b)
         add = QPushButton(tr("＋ Añadir placa"))
@@ -389,10 +484,22 @@ class LayoutDialog(QDialog):
         add.setEnabled(len(self.controllers) < MAX_BOARDS)
         add.clicked.connect(self._add_board)
         self.boards_row.addWidget(add)
+        find = QPushButton(tr("🔍 Buscar placas"))
+        find.setToolTip(tr("Encuentra las placas encendidas en la red y las enlaza con las de la app"))
+        find.clicked.connect(self._find_boards)
+        self.boards_row.addWidget(find)
         self.boards_row.addStretch(1)
         names = [c.name for c in self.controllers]
         for card in self.cards:
             card.set_boards(names, card.strip().controller)
+
+    def _find_boards(self) -> None:
+        dlg = FindBoardsDialog(self.controllers, self.ctl.cfg.lights.esp32_port, self)
+        if dlg.exec() != QDialog.Accepted or not dlg.found:
+            return
+        self.controllers = dlg.result()
+        self._show_boards()
+        self._refresh()
 
     def _add_board(self) -> None:
         if len(self.controllers) >= MAX_BOARDS:

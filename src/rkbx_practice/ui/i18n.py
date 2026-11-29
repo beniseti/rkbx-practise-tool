@@ -256,15 +256,9 @@ EN: dict[str, str] = {
     "También con la rueda del ratón (Mayús = de 5 en 5)": "Also with the mouse wheel (Shift = 5° steps)",
     # Formas y varias placas
     "Placa {n}": "Board {n}",
-    "Nombre en la red (rkbx-luces-2.local) o IP. Varias, separadas por comas.":
-        "Network name (rkbx-luces-2.local) or IP. Several, separated by commas.",
-    "Nombre": "Name",
+     "Nombre": "Name",
     "Dónde está en la red": "Where it is on the network",
-    "Cada placa se programa con su número (placa {n}: «pio run -e placa{n} -t upload»; la 1, sin -e) y se llama rkbx-luces-{n}.local. Con varias placas, todas tienen que estar en la Wi-Fi de casa.":
-        "Each board is flashed with its number (board {n}: “pio run -e placa{n} -t upload”; board 1 "
-        "without -e) and is called rkbx-luces-{n}.local. With several boards, all of them must be on "
-        "the home Wi-Fi.",
-    "Va en la placa": "On board",
+     "Va en la placa": "On board",
     "A qué placa ESP32 va conectado el cable de datos de esta tira":
         "Which ESP32 board this strip's data cable is connected to",
     "Añade tus tiras (hasta 8 por placa) y dile cuántas luces tiene cada una y en cuántas partes la quieres dividir. Cada parte de color puede tener su propio efecto. Toca una parte para verla encenderse.":
@@ -327,6 +321,37 @@ EN: dict[str, str] = {
     "Tamaño (ancho × fondo)": "Size (width × depth)",
     "También con Ctrl + rueda del ratón (Mayús = de 5 en 5)": "Also with Ctrl + mouse wheel (Shift = 5° steps)",
     "🗑  Quitar": "🗑  Remove",
+    "(sin enlazar: usa «Buscar placas»)": "(not linked: use “Find boards”)",
+    "Buscar placas": "Find boards",
+    "Dirección (opcional)": "Address (optional)",
+    "Encuentra las placas encendidas en la red y las enlaza con las de la app":
+        "Finds the boards that are switched on in the network and links them to the app's boards",
+    "Esta placa destella en blanco unos segundos": "This board flashes white for a few seconds",
+    "Identificador": "ID",
+    "Identificador del chip de la placa (sale en el monitor serie al arrancar y en «Buscar placas»). Con él se encuentra en la red aunque cambie de IP.":
+        "Chip ID of the board (shown in the serial monitor at start-up and in “Find boards”). With it the "
+        "board is found in the network even if its IP changes.",
+    "No ha respondido ninguna placa. ¿Están encendidas y en la misma Wi-Fi que el PC? Las placas con un programa anterior no responden: vuelve a subirlo.":
+        "No board answered. Are they switched on and on the same Wi-Fi as the PC? Boards with an older "
+        "program don't answer: upload it again.",
+    "No usar": "Don't use",
+    "Opcional: nombre en la red o IP, por si no responde a la búsqueda. Varias, separadas por comas.":
+        "Optional: network name or IP, in case it doesn't answer the search. Several, separated by commas.",
+    "Placa nueva": "New board",
+    "Placas de luces encendidas en tu red. Elige a qué placa de la app va cada una; «💡 Parpadear» la hace destellar para saber cuál es.":
+        "Light boards switched on in your network. Choose which app board each one is; “💡 Blink” makes it "
+        "flash so you know which one it is.",
+    "Todas las placas llevan el mismo programa: cada una se presenta con el identificador de su chip y la app la encuentra sola. Con varias placas, todas tienen que estar en la Wi-Fi de casa.":
+        "All boards run the same program: each one introduces itself with its chip ID and the app finds it "
+        "by itself. With several boards, all of them must be on the home Wi-Fi.",
+    "Wi-Fi propia": "Own Wi-Fi",
+    "sin enlazar": "not linked",
+    "{n} tiras": "{n} strips",
+    "💡 Parpadear": "💡 Blink",
+    "🔍 Buscar otra vez": "🔍 Search again",
+    "🔍 Buscar placas": "🔍 Find boards",
+    "Nombre": "Name",
+    "Va en la placa": "On board",
 }
 
 

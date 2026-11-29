@@ -82,6 +82,7 @@ class Controller:
     # Dónde está la placa en el escenario (0..1 del ancho/fondo; None = en fila junto a la pared de abajo)
     x: float | None = None
     y: float | None = None
+    board_id: str | None = None   # identificador del chip («a1b2c3»): se busca en la red sola
 
     def position(self, index: int, count: int) -> tuple[float, float]:
         if self.x is not None and self.y is not None:
@@ -93,7 +94,7 @@ def default_address(index: int, esp32_ip=None) -> list[str]:
     if index == 0:
         ips = esp32_ip if esp32_ip else ["rkbx-luces.local", "192.168.4.1"]
         return [ips] if isinstance(ips, str) else [str(h) for h in ips]
-    return [f"rkbx-luces-{index + 1}.local"]
+    return []                       # las demás: por su identificador («Buscar placas»)
 
 
 def controllers_from(raw, esp32_ip=None) -> list[Controller]:
@@ -110,8 +111,9 @@ def controllers_from(raw, esp32_ip=None) -> list[Controller]:
             y = min(1.0, max(0.0, float(c["y"]))) if c.get("y") is not None else None
         except (TypeError, ValueError):
             x = y = None
+        bid = str(c.get("id") or "").strip().lower() or None
         out.append(Controller(str(c.get("name") or f"Placa {i + 1}"), addr or default_address(i, esp32_ip),
-                              x, y))
+                              x, y, bid))
     return out or [Controller("Placa 1", default_address(0, esp32_ip))]
 
 
@@ -174,11 +176,65 @@ def objects_to_config(objects: list[StageObject]) -> list[dict]:
     return out
 
 
+def controller_targets(controllers: list[Controller]) -> list[list[str]]:
+    """Direcciones de cada placa para el envío: primero su identificador (la encuentra en la red
+    aunque cambie de IP); con una sola placa sin identificador, «la que responda» (`auto`)."""
+    out = []
+    for c in controllers:
+        first = [f"id:{c.board_id}"] if c.board_id else (["auto"] if len(controllers) == 1 else [])
+        out.append(first + [a for a in c.address if a not in first])
+    return out
+
+
+NEW_BOARD = -1
+
+
+def suggest_assignment(controllers: list[Controller], ids: list[str]) -> list[int | None]:
+    """Para cada placa encontrada: a qué placa de la app va (índice), NEW_BOARD (nueva) o None.
+    Las ya enlazadas por identificador se quedan donde están; las demás van a las placas de la app
+    que aún no tienen identificador, en orden, y luego a placas nuevas (hasta MAX_BOARDS)."""
+    out: list[int | None] = []
+    free = [i for i, c in enumerate(controllers) if not c.board_id]   # sin enlazar todavía
+    room = MAX_BOARDS - len(controllers)
+    for bid in ids:
+        known = next((i for i, c in enumerate(controllers) if c.board_id == bid), None)
+        if known is not None:
+            out.append(known)
+        elif free:
+            out.append(free.pop(0))
+        elif room > 0:
+            room -= 1
+            out.append(NEW_BOARD)
+        else:
+            out.append(None)
+    return out
+
+
+def apply_assignment(controllers: list[Controller], pairs: list[tuple[str, int | None]],
+                     new_name=lambda n: f"Placa {n}") -> list[Controller]:
+    """Enlaza cada identificador con su placa (y crea las nuevas). Un identificador solo puede
+    estar en una placa: se quita de las demás."""
+    out = list(controllers)
+    for bid, target in pairs:
+        if target is None:
+            continue
+        out = [replace(c, board_id=None) if c.board_id == bid else c for c in out]
+        if target == NEW_BOARD:
+            if len(out) >= MAX_BOARDS:
+                continue
+            out.append(Controller(new_name(len(out) + 1), [], board_id=bid))
+        elif 0 <= target < len(out):
+            out[target] = replace(out[target], board_id=bid)
+    return out
+
+
 def controllers_to_config(controllers: list[Controller]) -> list[dict]:
     """Sin la dirección si es la de fábrica (así la placa 1 sigue usando `lights.esp32_ip`)."""
     out = []
     for i, c in enumerate(controllers):
         d = {"name": c.name}
+        if c.board_id:
+            d["id"] = c.board_id
         if list(c.address) != default_address(i):
             d["address"] = list(c.address)
         if c.x is not None and c.y is not None:

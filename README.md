@@ -140,8 +140,9 @@ Ctrl+rueda gira; arrastrar el fondo mueve la vista; ⤢ = ver la sala entera). L
 arrastras algo fuera de ella.
 
 **Varias placas ESP32**: en **Mis tiras…**, «＋ Añadir placa» (hasta 4) y en cada tira «Va en la
-placa». Cada placa se programa con su número y se llama `rkbx-luces-N.local`:
-`pio run -t upload` (placa 1) · `pio run -e placa2 -t upload --upload-port COM4` (placa 2)… Las zonas se
+placa». Todas las placas llevan el mismo programa (`pio run -t upload --upload-port COMx`); cada una
+se presenta con el identificador de su chip y **🔍 Buscar placas** las encuentra y las enlaza (con
+«💡 Parpadear» para saber cuál es cuál). Las zonas se
 numeran placa a placa y los efectos se ven como un único montaje. Con varias placas, todas tienen que
 estar en la Wi-Fi de casa.
 

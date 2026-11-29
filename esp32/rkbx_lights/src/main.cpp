@@ -163,6 +163,36 @@ static void printLog() {
 // Red
 // ---------------------------------------------------------------------------
 static bool stationMode = false;
+static char boardId[8] = "000000";          // últimos 3 bytes de la MAC, en hexadecimal
+static char hostName[40] = HOSTNAME_PREFIX;
+
+static void makeBoardId() {
+  uint64_t mac = ESP.getEfuseMac();         // MAC de fábrica (byte 0 en los bits bajos)
+  snprintf(boardId, sizeof(boardId), "%02x%02x%02x", (unsigned)((mac >> 24) & 0xFF),
+           (unsigned)((mac >> 32) & 0xFF), (unsigned)((mac >> 40) & 0xFF));
+  snprintf(hostName, sizeof(hostName), "%s-%s", HOSTNAME_PREFIX, boardId);
+}
+
+// «Buscar placas»: la app envía {"fx":"hello"} a toda la red y cada placa responde a quien
+// preguntó con su identificador, nombre, IP y montaje (para saber cuál es cuál).
+static bool isHello(const uint8_t* data, size_t len) {
+  static const char key[] = "\"hello\"";
+  if (len > 64) return false;
+  for (size_t i = 0; i + sizeof(key) - 1 <= len; ++i)
+    if (memcmp(data + i, key, sizeof(key) - 1) == 0) return true;
+  return false;
+}
+
+static void replyHello(AsyncUDPPacket& packet) {
+  char buf[200];
+  IPAddress ip = stationMode ? WiFi.localIP() : WiFi.softAPIP();
+  int n = snprintf(buf, sizeof(buf),
+                   "{\"rkbx\":\"luces\",\"id\":\"%s\",\"host\":\"%s.local\",\"ip\":\"%u.%u.%u.%u\","
+                   "\"strips\":%d,\"zones\":%d,\"zone0\":%d,\"ap\":%s}",
+                   boardId, hostName, ip[0], ip[1], ip[2], ip[3], engine.stripCount(),
+                   engine.localZoneCount(), engine.zone0(), stationMode ? "false" : "true");
+  if (n > 0) packet.write(reinterpret_cast<const uint8_t*>(buf), (size_t)n);
+}
 
 static bool connectStation() {
   if (sizeof(WIFI_STA_SSID) <= 1) {
@@ -170,7 +200,7 @@ static bool connectStation() {
     return false;
   }
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
+  WiFi.setHostname(hostName);
 #ifdef WIFI_STA_STATIC_IP
   WiFi.config(IPAddress(WIFI_STA_STATIC_IP), IPAddress(WIFI_STA_GATEWAY), IPAddress(WIFI_STA_SUBNET),
               IPAddress(WIFI_STA_GATEWAY));
@@ -203,11 +233,14 @@ static void startAccessPoint() {
 }
 
 static void startNetwork() {
+  makeBoardId();
+  Serial.printf("Placa %s\n", boardId);
   stationMode = connectStation();
   if (!stationMode) startAccessPoint();
-  if (MDNS.begin(HOSTNAME)) {
+  if (MDNS.begin(hostName)) {
     MDNS.addService("rkbx-luces", "udp", UDP_PORT);
-    Serial.printf("mDNS: %s.local\n", HOSTNAME);
+    MDNS.addServiceTxt("rkbx-luces", "udp", "id", boardId);
+    Serial.printf("mDNS: %s.local\n", hostName);
   }
   WiFi.setSleep(false);
   esp_wifi_set_ps(WIFI_PS_NONE);              // sin ahorro de energía: menos latencia
@@ -215,6 +248,10 @@ static void startNetwork() {
   if (udp.listen(UDP_PORT)) {
     Serial.printf("Escuchando UDP en el puerto %d\n", UDP_PORT);
     udp.onPacket([](AsyncUDPPacket packet) {
+      if (isHello(packet.data(), packet.length())) {
+        replyHello(packet);
+        return;
+      }
       enqueue(reinterpret_cast<const char*>(packet.data()), packet.length());
     });
   } else {
@@ -324,7 +361,7 @@ static void useLayout() {
 
 static void printLayout(const char* why) {
   int n = engine.stripCount();
-  Serial.printf("Placa %d · montaje (%s): %d tiras, zonas %d-%d de %d:", BOARD_NUMBER, why, n,
+  Serial.printf("Placa %s · montaje (%s): %d tiras, zonas %d-%d de %d:", boardId, why, n,
                 engine.zone0() + 1, engine.zone0() + engine.localZoneCount(), engine.zoneCount());
   for (int s = 0; s < n; ++s)
     Serial.printf(" [tira %d: pin %d, %d píxeles, %d partes]", s + 1, engine.layout()[s].pin,

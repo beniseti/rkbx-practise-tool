@@ -36,9 +36,10 @@ class LightsManager:
         self._lock = threading.Lock()
         if sender is None:
             from .layout import controllers_from
+            from .layout import controller_targets
             sender = UdpSender(cfg.lights.esp32_ip, cfg.lights.esp32_port,
-                               groups=[c.address for c in controllers_from(cfg.lights.layout,
-                                                                           cfg.lights.esp32_ip)])
+                               groups=controller_targets(controllers_from(cfg.lights.layout,
+                                                                          cfg.lights.esp32_ip)))
         self.sender = sender
         if cfg.lights.send_to_simulator and hasattr(self.sender, "add_target"):
             self.sender.add_target("127.0.0.1", cfg.lights.simulator_port)
@@ -176,7 +177,8 @@ class LightsManager:
         objects = list(objects) if objects is not None else self.objects
         self.cfg.lights.layout = layout_to_config(strips, stage or self.stage, controllers, objects)
         if hasattr(self.sender, "set_groups"):
-            self.sender.set_groups([c.address for c in controllers])
+            from .layout import controller_targets
+            self.sender.set_groups(controller_targets(controllers))
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "layout"], self.cfg.lights.layout)
         if self.simulator is not None:
