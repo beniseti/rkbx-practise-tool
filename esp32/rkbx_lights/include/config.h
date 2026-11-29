@@ -20,8 +20,9 @@
 // Tipo de LED (FastLED). WS2811 a 800 kHz (si parpadea o no responde, prueba WS2811_400).
 // El orden de color de las WS2811 varía según el fabricante: en el barrido de arranque la tira 1
 // debe verse ROJA, la 2 VERDE y la 3 AZUL. Si no, cambia COLOR_ORDER (RGB, RBG, GRB, GBR, BRG, BGR).
+// Tiras del usuario (visto en real con RGB: el azul salía verde y el rojo azul) → orden BRG.
 #define LED_TYPE WS2811
-#define COLOR_ORDER RGB
+#define COLOR_ORDER BRG
 
 // Brillo global (0-255) y límite de consumo (FastLED baja el brillo si se pasaría).
 // Un píxel WS2811 de 12 V a blanco total gasta ~60 mA a 12 V: 3 × 14 píxeles ≈ 2,5 A (30 W),
