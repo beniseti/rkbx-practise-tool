@@ -26,13 +26,13 @@
 #define WIRE_ORDER "BRG"                   // el mismo orden, para el envío propio (abajo)
 
 // Envío de la señal a las tiras.
-//   1 = envío propio (por defecto): genera la señal en el pin contando ciclos, sin interrupciones
-//       mientras envía cada tira (~30 µs por píxel; 14 píxeles ≈ 0,4 ms). Visto en real: con el
-//       envío RMT de FastLED y el Wi-Fi encendido solo cambiaban las 5-6 primeras luces (lo que
-//       cabe en la memoria RMT) y salían puntos de colores al azar; con «wifi off» iba bien.
-//   0 = FastLED (RMT), el de antes.
+//   0 = FastLED (RMT), por defecto: es el que ha funcionado en real.
+//   1 = envío propio (experimental, sin probar con éxito): genera la señal en el pin contando
+//       ciclos, sin interrupciones mientras envía cada tira. Se hizo porque solo cambiaban las 5-6
+//       primeras luces, pero la causa era un corto en la tira (visto en real), no FastLED.
+//       Entorno «propio»: pio run -e propio -t upload
 #ifndef LED_OUTPUT_BITBANG
-#define LED_OUTPUT_BITBANG 1
+#define LED_OUTPUT_BITBANG 0
 #endif
 
 // Brillo global (0-255) y límite de consumo (FastLED baja el brillo si se pasaría).
