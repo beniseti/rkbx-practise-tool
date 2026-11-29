@@ -715,6 +715,8 @@ static void bootAnimation() {
 //   rojo / verde / azul / blanco / negro   toda la tira de un color fijo
 //   wifi off     apaga el Wi-Fi (para ver si interfiere); «wifi on» reinicia
 //   tx bajo|alto potencia de emisión del Wi-Fi (menos picos de consumo; solo hasta reiniciar)
+//   pin N 1|0    pone el pin N fijo a 3,3 V o 0 V para medirlo con el polímetro (deja de
+//                enviar a esa tira hasta reiniciar)
 //   info         estado
 // ---------------------------------------------------------------------------
 static void solidColor(const char* name) {
@@ -732,7 +734,7 @@ static bool serialCommand(char* line) {
   int n = 0;
   if (!strcmp(line, "?") || !strcmp(line, "help") || !strcmp(line, "ayuda")) {
     Serial.println("Ordenes: khz 400|800 · fps N · pixels N · rojo|verde|azul|blanco|negro · "
-                   "wifi off|on · tx bajo|alto · info · v (registro). O un JSON como los de la app.");
+                   "wifi off|on · tx bajo|alto · pin N 1|0 · info · v (registro). O un JSON como los de la app.");
     return true;
   }
   if (!strcmp(line, "info")) {
@@ -784,6 +786,19 @@ static bool serialCommand(char* line) {
     bool low = !strcmp(line, "tx bajo");
     WiFi.setTxPower(low ? WIFI_POWER_2dBm : WIFI_POWER_19_5dBm);
     Serial.printf("Potencia Wi-Fi: %s\n", low ? "mínima (2 dBm)" : "máxima (19,5 dBm)");
+    return true;
+  }
+  int pinNum = 0, level = 0;
+  if (sscanf(line, "pin %d %d", &pinNum, &level) == 2) {
+    // Comprobar si el pin del ESP32 sigue vivo (p. ej. tras un corto con los 12 V).
+    if (!validPin((uint8_t)pinNum)) {
+      Serial.println("Pin no válido (usa uno de los de las tiras: 4, 13, 14, 16-19, 21-23, 25-27, 32, 33)");
+      return true;
+    }
+    pinMode(pinNum, OUTPUT);
+    digitalWrite(pinNum, level ? HIGH : LOW);
+    Serial.printf("Pin %d fijo a %s: mídelo entre ese pin y GND (debe dar ~%s V). Reinicia para volver a las luces\n",
+                  pinNum, level ? "ALTO" : "BAJO", level ? "3,3" : "0");
     return true;
   }
   if (!strcmp(line, "wifi on")) {
