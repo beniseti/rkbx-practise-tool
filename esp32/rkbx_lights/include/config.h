@@ -23,6 +23,17 @@
 // Tiras del usuario (visto en real con RGB: el azul salía verde y el rojo azul) → orden BRG.
 #define LED_TYPE WS2811
 #define COLOR_ORDER BRG
+#define WIRE_ORDER "BRG"                   // el mismo orden, para el envío propio (abajo)
+
+// Envío de la señal a las tiras.
+//   1 = envío propio (por defecto): genera la señal en el pin contando ciclos, sin interrupciones
+//       mientras envía cada tira (~30 µs por píxel; 14 píxeles ≈ 0,4 ms). Visto en real: con el
+//       envío RMT de FastLED y el Wi-Fi encendido solo cambiaban las 5-6 primeras luces (lo que
+//       cabe en la memoria RMT) y salían puntos de colores al azar; con «wifi off» iba bien.
+//   0 = FastLED (RMT), el de antes.
+#ifndef LED_OUTPUT_BITBANG
+#define LED_OUTPUT_BITBANG 1
+#endif
 
 // Brillo global (0-255) y límite de consumo (FastLED baja el brillo si se pasaría).
 // Un píxel WS2811 de 12 V a blanco total gasta ~60 mA a 12 V: 3 × 14 píxeles ≈ 2,5 A (30 W),

@@ -436,13 +436,102 @@ static void fixPins(rl::StripLayout* l, int n) {
 }
 
 // Crea un controlador por tira con su pin (solo al arrancar: FastLED no permite quitarlos).
+// ---------------------------------------------------------------------------
+// Envío a las tiras
+// ---------------------------------------------------------------------------
+static uint8_t outBrightness = BRIGHTNESS;   // brillo global (0-255), lo aplica el envío
+
+#if LED_OUTPUT_BITBANG
+#include "soc/gpio_struct.h"
+
+static portMUX_TYPE ledMux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t wireOrder[3] = {0, 1, 2};     // byte n del cable = canal wireOrder[n] (0=R 1=G 2=B)
+static uint8_t wireBuf[rl::MAX_PIXELS * 3];
+
+static inline uint32_t IRAM_ATTR cycles() {
+  uint32_t c;
+  __asm__ __volatile__("rsr %0, ccount" : "=a"(c));
+  return c;
+}
+
+// WS2811: cada bit es un pulso alto (corto = 0, largo = 1) dentro de un periodo fijo. Se
+// genera contando ciclos de la CPU con las interrupciones desactivadas en este núcleo (el
+// Wi-Fi va en el otro), en IRAM para no depender de la caché de la flash.
+static void IRAM_ATTR sendWire(uint8_t pin, const uint8_t* d, size_t n, uint32_t t0h, uint32_t t1h,
+                               uint32_t period) {
+  const bool hi = pin >= 32;
+  const uint32_t mask = 1u << (hi ? pin - 32 : pin);
+  volatile uint32_t* set = hi ? &GPIO.out1_w1ts.val : &GPIO.out_w1ts;
+  volatile uint32_t* clr = hi ? &GPIO.out1_w1tc.val : &GPIO.out_w1tc;
+  portENTER_CRITICAL(&ledMux);
+  uint32_t t = cycles();
+  for (size_t i = 0; i < n; ++i) {
+    uint8_t b = d[i];
+    for (int k = 0; k < 8; ++k) {
+      uint32_t th = (b & 0x80) ? t1h : t0h;
+      b <<= 1;
+      while (cycles() - t < period) {
+      }
+      t = cycles();
+      *set = mask;
+      while (cycles() - t < th) {
+      }
+      *clr = mask;
+    }
+  }
+  while (cycles() - t < period) {
+  }
+  portEXIT_CRITICAL(&ledMux);
+}
+
+static void setupWire() {
+  const char* o = WIRE_ORDER;
+  for (int k = 0; k < 3 && o[k]; ++k) wireOrder[k] = o[k] == 'R' ? 0 : (o[k] == 'G' ? 1 : 2);
+}
+
+static void showLeds() {
+  // Tiempos (ns) como FastLED: 800 kHz → 0: 320 alto + 960 bajo, 1: 640 + 640.
+  // 400 kHz (tiras lentas) → el doble.
+  const uint32_t mhz = getCpuFrequencyMhz();
+  const uint32_t f = slowStrips ? 2 : 1;
+  const uint32_t t0h = 320 * f * mhz / 1000, t1h = 640 * f * mhz / 1000, period = 1280 * f * mhz / 1000;
+  const rl::StripLayout* l = engine.layout();
+  for (int s = 0; s < hwStrips && s < engine.stripCount(); ++s) {
+    int n = l[s].pixels;
+    const uint8_t* px = reinterpret_cast<const uint8_t*>(leds[s]);
+    for (int i = 0; i < n; ++i)
+      for (int k = 0; k < 3; ++k)
+        wireBuf[i * 3 + k] = (uint8_t)((px[i * 3 + wireOrder[k]] * (outBrightness + 1)) >> 8);
+    sendWire(hwPins[s], wireBuf, (size_t)n * 3, t0h, t1h, period);
+  }
+  // Las tiras guardan el color cuando la línea queda en bajo > 50 µs (siguiente fotograma: ms).
+}
+
+static void setOutBrightness(uint8_t b) { outBrightness = b; }
+#else
+static void showLeds() { FastLED.show(); }
+static void setOutBrightness(uint8_t b) {
+  outBrightness = b;
+  FastLED.setBrightness(b);
+}
+#endif
+
 static void createControllers() {
   const rl::StripLayout* l = engine.layout();
   hwStrips = 0;
   for (int s = 0; s < engine.stripCount(); ++s) {
+#if LED_OUTPUT_BITBANG
+    if (!validPin(l[s].pin)) continue;
+    pinMode(l[s].pin, OUTPUT);
+    digitalWrite(l[s].pin, LOW);
+    controllers[s] = nullptr;
+    hwPins[s] = l[s].pin;
+    ++hwStrips;
+#else
     controllers[s] = addStrip(l[s].pin, leds[s]);
     hwPins[s] = l[s].pin;
     if (controllers[s]) ++hwStrips;
+#endif
   }
 }
 
@@ -464,7 +553,7 @@ static void useLayout() {
   int gn = engine.globalStripCount();
   for (int s = 0; s < rl::MAX_GLOBAL_STRIPS; ++s) zoneSegs[s] = s < gn ? engine.globalSegments()[s] : 0;
   zoneSegsN = gn;
-  FastLED.show();
+  showLeds();
 }
 
 static void printLayout(const char* why) {
@@ -567,7 +656,7 @@ static void loadGlobal() {
 static void applyCommand(const rl::Command& c, uint32_t now) {
   if (c.fx == rl::Fx::Brightness) {
     float pct = c.level > 100 ? 100 : c.level;
-    FastLED.setBrightness(rl::brightnessFromPercent(pct));
+    setOutBrightness(rl::brightnessFromPercent(pct));
     if ((int)(pct + 0.5f) != prefs.getUChar("bright", 255)) prefs.putUChar("bright", (uint8_t)(pct + 0.5f));
     Serial.printf("Intensidad máxima: %.0f %% (guardada)\n", pct);
     return;
@@ -608,12 +697,13 @@ static void bootAnimation() {
   for (int s = 0; s < engine.stripCount(); ++s) {
     for (int i = 0; i < engine.layout()[s].pixels; ++i) {
       leds[s][i] = colors[s];
-      FastLED.show();
+      showLeds();
       delay(engine.layout()[s].pixels > 100 ? 2 : 40);   // barrido visible sin tardar mucho
     }
   }
   delay(300);
-  FastLED.clear(true);
+  for (int s = 0; s < rl::MAX_STRIPS; ++s) fill_solid(leds[s], rl::MAX_PIXELS, CRGB::Black);
+  showLeds();
 }
 
 // ---------------------------------------------------------------------------
@@ -649,7 +739,7 @@ static bool serialCommand(char* line) {
     Serial.printf("Placa %s · %s · %d tiras · %d fps · tira a %s kHz · brillo %d\n", boardId,
                   wifiDisabled ? "Wi-Fi apagado" : (stationMode ? WiFi.localIP().toString().c_str()
                                                                : WiFi.softAPIP().toString().c_str()),
-                  engine.stripCount(), framesPerSecond, slowStrips ? "400" : "800", FastLED.getBrightness());
+                  engine.stripCount(), framesPerSecond, slowStrips ? "400" : "800", outBrightness);
     printLayout("ahora");
     return true;
   }
@@ -721,9 +811,15 @@ void setup() {
   createControllers();                        // un controlador por tira, con su pin
   // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
   uint8_t savedPct = prefs.getUChar("bright", 255);
-  FastLED.setBrightness(savedPct <= 100 ? rl::brightnessFromPercent(savedPct) : BRIGHTNESS);
+  setOutBrightness(savedPct <= 100 ? rl::brightnessFromPercent(savedPct) : BRIGHTNESS);
+#if LED_OUTPUT_BITBANG
+  setupWire();
+  Serial.println("Envío a las tiras: propio (sin interrupciones del Wi-Fi)");
+#else
   FastLED.setMaxPowerInVoltsAndMilliamps(POWER_VOLTS, POWER_MAX_MILLIAMPS);
   FastLED.setDither(DISABLE_DITHER);          // sin parpadeo de tramado a alta tasa de refresco
+  Serial.println("Envío a las tiras: FastLED (RMT)");
+#endif
   for (int s = 0; s < rl::MAX_STRIPS; ++s) ledPtrs[s] = reinterpret_cast<rl::RGB*>(leds[s]);
 
   useLayout();
@@ -771,7 +867,7 @@ void loop() {
   if (us - lastFrameUs >= 1000000u / framesPerSecond) {
     lastFrameUs = us;
     engine.render(now, ledPtrs);
-    FastLED.show();
+    showLeds();
     ++frames;
   }
 
