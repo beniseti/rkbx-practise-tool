@@ -337,7 +337,7 @@ static void startNetwork() {
   }
   if (MDNS.begin(hostName)) {
     MDNS.addService("rkbx-luces", "udp", UDP_PORT);
-    MDNS.addServiceTxt("rkbx-luces", "udp", "id", boardId);
+    MDNS.addServiceTxt("rkbx-luces", "udp", "id", (const char*)boardId);   // (const: evita la ambigüedad con la versión char*)
     Serial.printf("mDNS: %s.local\n", hostName);
   }
   WiFi.setSleep(false);
