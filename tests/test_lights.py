@@ -916,3 +916,31 @@ def test_align_offsets():
     assert dx == [0.45, -0.75]                             # centro común: 1,45
     assert align_offsets([(0.5, 1.0, 1.5, 1.2)], "bottom", (4, 3))[0][1] == (3 - 1.2)   # contra la pared
     assert align_offsets([], "top", (4, 3)) == []
+
+
+def test_stage_objects_saved_and_kept(library, tmp_path):
+    from rkbx_practice.config import load_config
+    from rkbx_practice.library.anlz import BeatGridCache
+    from rkbx_practice.lights.layout import StageObject, layout_to_config, normalize_layout, stage_objects
+    from rkbx_practice.lights.manager import LightsManager
+    from rkbx_practice.lights.simulator import _norm
+    booth = StageObject("booth", 0.5, 0.2, 90)
+    assert booth.size == (1.6, 0.7)
+    xs = [round(x, 3) for x, _ in booth.corners((4.0, 3.0))]
+    assert min(xs) == round(2.0 - 0.35, 3) and max(xs) == round(2.0 + 0.35, 3)   # girada 90°
+    raw = layout_to_config(normalize_layout({}), objects=[booth, StageObject("speaker", 0.1, 0.9, width_m=0.5)])
+    raw["objects"].append({"kind": "nave", "x": 0.5})                                  # desconocido: fuera
+    objs = stage_objects(raw)
+    assert [o.kind for o in objs] == ["booth", "speaker"] and objs[1].size == (0.5, 0.4)
+    assert [o["kind"] for o in _norm(raw)["objects"]] == ["booth", "speaker"]
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l"), "layout": raw}}), encoding="utf-8")
+    cfg = load_config(cfg_path)
+
+    class Sender:
+        def send(self, cmd):
+            return True
+
+    mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
+    mgr.set_layout(mgr.layout, save=False)                     # otras ventanas no los pierden
+    assert [o.kind for o in mgr.objects] == ["booth", "speaker"]

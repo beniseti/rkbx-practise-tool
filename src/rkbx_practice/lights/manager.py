@@ -118,6 +118,12 @@ class LightsManager:
         return stage_size(self.cfg.lights.layout)
 
     @property
+    def objects(self):
+        """Cabina del DJ y altavoces del escenario (solo para ver; no cambian los efectos)."""
+        from .layout import stage_objects
+        return stage_objects(self.cfg.lights.layout)
+
+    @property
     def controllers(self):
         """Placas ESP32 (al menos una: la de `lights.esp32_ip`)."""
         from .layout import controllers_from
@@ -159,7 +165,7 @@ class LightsManager:
         return self.send_brightness()
 
     def set_layout(self, strips, save: bool = True, stage: tuple[float, float] | None = None,
-                   controllers=None) -> bool:
+                   controllers=None, objects=None) -> bool:
         """Cambia el montaje (y, si se dan, el tamaño de la sala y las placas): config (si `save`),
         simulador y placas ESP32."""
         from ..config import save_value
@@ -167,7 +173,8 @@ class LightsManager:
         controllers = list(controllers) if controllers is not None else self.controllers
         strips = normalize_layout(layout_to_config(strips, controllers=controllers))
         restart = needs_restart(self.layout, strips)
-        self.cfg.lights.layout = layout_to_config(strips, stage or self.stage, controllers)
+        objects = list(objects) if objects is not None else self.objects
+        self.cfg.lights.layout = layout_to_config(strips, stage or self.stage, controllers, objects)
         if hasattr(self.sender, "set_groups"):
             self.sender.set_groups([c.address for c in controllers])
         if save and self.cfg.source_path is not None:

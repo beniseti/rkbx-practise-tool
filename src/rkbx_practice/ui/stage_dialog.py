@@ -13,6 +13,11 @@ sus ajustes (curvatura, dónde dobla, proporción) y «hacia el otro lado».
 Placas (pedido del usuario: «deben salir también los controladores que tiene cada tira»): cada ESP32
 se dibuja como una caja de su color, con un cable discontinuo hasta la entrada de datos de cada una
 de sus tiras y el pin. Se arrastra a su sitio (se guarda en `controllers[].x/y`).
+
+Pedidos del usuario («no veo cómo añadir las formas»; «zoom out»; «DJ Booth y Speakers»): barra de
+herramientas encima del plano con la forma de la tira elegida, «＋ Cabina DJ», «＋ Altavoz», quitar
+y zoom (− / + / ajustar; rueda = zoom, Ctrl+rueda = girar; arrastrar el fondo = desplazar la vista).
+La cabina y los altavoces son solo de referencia (`lights.layout.objects`), no cambian los efectos.
 """
 
 from __future__ import annotations
@@ -22,19 +27,23 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from . import theme
 from .i18n import tr
 from .layout_dialog import part_color
-from ..lights.layout import CM_PER_LED, StripLayout, align_offsets, strip_path, strip_point
+from ..lights.layout import (CM_PER_LED, StageObject, StripLayout, align_offsets, strip_path,
+                             strip_point)
 
 PAD = 28
 BOARD_COLORS = ["#4dabf7", "#ffa94d", "#69db7c", "#da77f2"]
 BOARD_W, BOARD_H = 58, 30
 SHAPE_NAMES = [("line", "Recta"), ("arc", "Arco"), ("circle", "Círculo"), ("corner", "Esquina en L"),
                ("rect", "Rectángulo")]
+SHAPE_ICONS = {"line": "━", "arc": "◠", "circle": "◯", "corner": "┗", "rect": "▭"}
+ZOOM_MIN, ZOOM_MAX = 0.2, 5.0
 
 
 def _samples(st: StripLayout, t0: float, t1: float) -> list[float]:
@@ -44,9 +53,12 @@ def _samples(st: StripLayout, t0: float, t1: float) -> list[float]:
 
 
 class StageCanvas(QWidget):
-    """La sala desde arriba. Clic = elegir tira; arrastrar = moverla; rueda = girarla."""
+    """La sala desde arriba. Clic = elegir; arrastrar = mover; rueda = zoom; Ctrl+rueda = girar;
+    arrastrar el fondo = desplazar la vista."""
 
     selected_changed = Signal(int)
+    focus_changed = Signal()  # cambia el elemento del panel (tira u objeto)
+    zoom_changed = Signal(float)
     moved = Signal()          # cambia mientras se arrastra (solo dibujo)
     committed = Signal()      # fin de un cambio (se manda a las luces)
 
@@ -60,6 +72,13 @@ class StageCanvas(QWidget):
         self._drag_from: dict = {}                      # centro de cada elemento al empezar a arrastrar
         self.sel_strips: set[int] = {0}                 # elegidas (Ctrl+clic = varias)
         self.sel_boards: set[int] = set()
+        self.objects: list[StageObject] = []             # cabina DJ y altavoces
+        self.sel_objects: set[int] = set()
+        self.focus: tuple[str, int] = ("strip", 0)       # lo que muestra el panel lateral
+        self.zoom = 1.0
+        self.pan = QPointF(0, 0)                         # desplazamiento de la vista (px)
+        self._panning: QPointF | None = None
+        self._pan_moved = False
         self.setMinimumSize(420, 320)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -67,10 +86,27 @@ class StageCanvas(QWidget):
     # --- geometría ----------------------------------------------------------------
     def _scale(self) -> tuple[float, float, float]:
         w, d = self.stage
-        s = min((self.width() - 2 * PAD) / w, (self.height() - 2 * PAD) / d)
-        ox = (self.width() - s * w) / 2
-        oy = (self.height() - s * d) / 2
+        s = min((self.width() - 2 * PAD) / w, (self.height() - 2 * PAD) / d) * self.zoom
+        ox = (self.width() - s * w) / 2 + self.pan.x()
+        oy = (self.height() - s * d) / 2 + self.pan.y()
         return s, ox, oy
+
+    def set_zoom(self, z: float, around: QPointF | None = None) -> None:
+        """Zoom (1 = la sala entera); `around` queda quieto en pantalla (el ratón)."""
+        z = min(ZOOM_MAX, max(ZOOM_MIN, z))
+        if around is not None:
+            m = self.to_m(around)
+            self.zoom = z
+            q = self.to_px(*m)
+            self.pan += around - q
+        else:
+            self.zoom = z
+        self.zoom_changed.emit(self.zoom)
+        self.update()
+
+    def fit(self) -> None:
+        self.pan = QPointF(0, 0)
+        self.set_zoom(1.0)
 
     def to_px(self, x: float, y: float) -> QPointF:
         s, ox, oy = self._scale()
@@ -96,6 +132,22 @@ class StageCanvas(QWidget):
     def _hit_board(self, p: QPointF) -> int | None:
         for i in reversed(range(len(self.boards))):
             if self._board_rect(i).adjusted(-4, -4, 4, 4).contains(p):
+                return i
+        return None
+
+    def _hit_object(self, p: QPointF) -> int | None:
+        """Cabina o altavoz bajo el punto (el último dibujado primero)."""
+        m = self.to_m(p)
+        for i in reversed(range(len(self.objects))):
+            o = self.objects[i]
+            w, d = o.size
+            a = math.radians(o.angle)
+            dx, dy = m[0] - o.x * self.stage[0], m[1] - o.y * self.stage[1]
+            u = math.cos(a) * dx + math.sin(a) * dy
+            v = -math.sin(a) * dx + math.cos(a) * dy
+            s, _, _ = self._scale()
+            tol = 4 / s
+            if abs(u) <= w / 2 + tol and abs(v) <= d / 2 + tol:
                 return i
         return None
 
@@ -137,6 +189,10 @@ class StageCanvas(QWidget):
         p.setPen(QColor(theme.TEXT_DIM))
         p.drawText(QRectF(ox, oy + d * s + 2, w * s, PAD - 4), Qt.AlignCenter,
                    tr("{w} m de ancho · izquierda → derecha = sentido de la ola", w=f"{w:g}"))
+
+        # cabina del DJ y altavoces (referencia; debajo de las tiras)
+        for i, o in enumerate(self.objects):
+            self._paint_object(p, o, i in self.sel_objects)
 
         # cable de datos de cada placa a la entrada de cada una de sus tiras (con el pin)
         for i, st in enumerate(self.strips):
@@ -211,21 +267,78 @@ class StageCanvas(QWidget):
             p.drawText(QRectF(r.center().x() - 70, r.bottom() + 1, 140, 16), Qt.AlignCenter, b.name)
         p.end()
 
+    def _paint_object(self, p: QPainter, o: StageObject, sel: bool) -> None:
+        pts = [self.to_px(*q) for q in o.corners(self.stage)]
+        poly = QPainterPath()
+        poly.moveTo(pts[0])
+        for q in pts[1:]:
+            poly.lineTo(q)
+        poly.closeSubpath()
+        if sel:
+            p.setPen(QPen(QColor(theme.ACCENT), 7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setOpacity(0.45)
+            p.drawPath(poly)
+            p.setOpacity(1.0)
+        s, _, _ = self._scale()
+        c = self.to_px(o.x * self.stage[0], o.y * self.stage[1])
+        w, d = o.size
+        a = math.radians(o.angle)
+
+        def local(u, v):                                 # punto del objeto (m, sin girar) → px
+            return QPointF(c.x() + (math.cos(a) * u - math.sin(a) * v) * s,
+                           c.y() + (math.sin(a) * u + math.cos(a) * v) * s)
+        if o.kind == "booth":
+            p.setPen(QPen(QColor("#8d8d99"), 2))
+            p.setBrush(QColor(60, 60, 72, 200))
+            p.drawPath(poly)
+            r = min(w * 0.18, d * 0.38) * s                # dos platos y la mesa en medio
+            p.setPen(QPen(QColor("#b0b0c0"), 1.5))
+            p.setBrush(QColor(30, 30, 36))
+            for u in (-w * 0.3, w * 0.3):
+                p.drawEllipse(local(u, 0), r, r)
+            p.setBrush(QColor(90, 90, 104))
+            mixer = [local(-w * 0.08, -d * 0.32), local(w * 0.08, -d * 0.32),
+                     local(w * 0.08, d * 0.32), local(-w * 0.08, d * 0.32)]
+            mp = QPainterPath()
+            mp.moveTo(mixer[0])
+            for q in mixer[1:]:
+                mp.lineTo(q)
+            mp.closeSubpath()
+            p.drawPath(mp)
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(QRectF(c.x() - 60, c.y() + d * s / 2 + 2, 120, 16), Qt.AlignCenter, tr("Cabina DJ"))
+        else:
+            p.setPen(QPen(QColor("#9a9aa6"), 2))
+            p.setBrush(QColor(40, 40, 46, 220))
+            p.drawPath(poly)
+            r = min(w, d) * 0.32 * s                       # cono (y tweeter hacia el frente)
+            p.setPen(QPen(QColor("#c8c8d4"), 1.5))
+            p.setBrush(QColor(70, 70, 80))
+            p.drawEllipse(local(0, d * 0.08), r, r)
+            p.drawEllipse(local(0, -d * 0.32), r * 0.3, r * 0.3)
+            p.setPen(QColor(theme.TEXT_DIM))
+            p.drawText(QRectF(c.x() - 50, c.y() + d * s / 2 + 2, 100, 16), Qt.AlignCenter, tr("Altavoz"))
+
     # --- ratón --------------------------------------------------------------------
     # --- selección (Ctrl+clic = varias) y arrastre ------------------------------------
     def selection(self) -> list[tuple[str, int]]:
-        return [("strip", i) for i in sorted(self.sel_strips)] + [("board", i) for i in sorted(self.sel_boards)]
+        return ([("strip", i) for i in sorted(self.sel_strips)] + [("board", i) for i in sorted(self.sel_boards)]
+                + [("object", i) for i in sorted(self.sel_objects)])
 
     def select_all(self) -> None:
         self.sel_strips = set(range(len(self.strips)))
         self.sel_boards = set(range(len(self.boards)))
+        self.sel_objects = set(range(len(self.objects)))
         self.update()
+
+    def _groups(self) -> dict:
+        return {"strip": self.sel_strips, "board": self.sel_boards, "object": self.sel_objects}
 
     def _center(self, kind: str, i: int) -> tuple[float, float]:
         if kind == "board":
             return self.board_pos(i)
-        st = self.strips[i]
-        return st.x * self.stage[0], st.y * self.stage[1]
+        it = self.strips[i] if kind == "strip" else self.objects[i]
+        return it.x * self.stage[0], it.y * self.stage[1]
 
     def _move_to(self, kind: str, i: int, cx: float, cy: float) -> None:
         """Pone el centro del elemento en (cx, cy) metros (dentro de la sala)."""
@@ -233,33 +346,68 @@ class StageCanvas(QWidget):
         x, y = round(min(1.0, max(0.0, cx / w)), 4), round(min(1.0, max(0.0, cy / d)), 4)
         if kind == "board":
             self.boards[i] = replace(self.boards[i], x=x, y=y)
+        elif kind == "object":
+            self.objects[i] = replace(self.objects[i], x=x, y=y)
         else:
             self.strips[i] = replace(self.strips[i], x=x, y=y)
 
+    def add_object(self, kind: str) -> None:
+        """Nueva cabina o altavoz en el centro de lo que se ve, ya elegido."""
+        cx, cy = self.to_m(QPointF(self.width() / 2, self.height() / 2))
+        w, d = self.stage
+        self.objects.append(StageObject(kind, min(1.0, max(0.0, cx / w)), min(1.0, max(0.0, cy / d))))
+        i = len(self.objects) - 1
+        self.sel_strips, self.sel_boards, self.sel_objects = set(), set(), {i}
+        self.focus = ("object", i)
+        self.focus_changed.emit()
+        self.update()
+
+    def remove_selected_objects(self) -> None:
+        if not self.sel_objects:
+            return
+        self.objects = [o for i, o in enumerate(self.objects) if i not in self.sel_objects]
+        self.sel_objects = set()
+        if self.focus[0] == "object":
+            self.focus = ("strip", self.selected)
+            self.sel_strips = {self.selected}
+        self.focus_changed.emit()
+        self.update()
+
     def mousePressEvent(self, ev):  # noqa: N802 (Qt)
         pos = ev.position()
-        add = bool(ev.modifiers() & Qt.ControlModifier)
-        hb = self._hit_board(pos)
-        hit = None if hb is not None else self._hit(pos)
-        if hb is None and hit is None:
-            if not add:                                  # clic en vacío: solo la tira del panel
-                self.sel_strips, self.sel_boards = {self.selected}, set()
-                self.update()
+        if ev.button() == Qt.MiddleButton:               # botón central: desplazar la vista
+            self._panning, self._pan_moved = pos, True
+            self.setCursor(Qt.SizeAllCursor)
             return
-        kind, idx = ("board", hb) if hb is not None else ("strip", hit)
-        group = self.sel_boards if kind == "board" else self.sel_strips
+        add = bool(ev.modifiers() & Qt.ControlModifier)
+        kind, idx = None, None
+        for k, fn in (("board", self._hit_board), ("strip", self._hit), ("object", self._hit_object)):
+            idx = fn(pos)
+            if idx is not None:
+                kind = k
+                break
+        if kind is None:                                 # fondo: desplazar la vista (o deseleccionar)
+            self._panning, self._pan_moved = pos, False
+            self._pan_add = add
+            self.setCursor(Qt.SizeAllCursor)
+            return
+        groups = self._groups()
+        group = groups[kind]
         if add:                                          # Ctrl+clic: añadir o quitar de la selección
-            if idx in group and len(self.sel_strips) + len(self.sel_boards) > 1:
+            if idx in group and sum(len(g) for g in groups.values()) > 1:
                 group.discard(idx)
                 self.update()
                 return
             group.add(idx)
         elif idx not in group:                           # clic normal: solo ese
-            self.sel_strips, self.sel_boards = set(), set()
-            (self.sel_boards if kind == "board" else self.sel_strips).add(idx)
+            self.sel_strips, self.sel_boards, self.sel_objects = set(), set(), set()
+            self._groups()[kind].add(idx)
         if kind == "strip" and idx != self.selected:
             self.selected = idx
             self.selected_changed.emit(idx)
+        if kind in ("strip", "object") and self.focus != (kind, idx):
+            self.focus = (kind, idx)
+            self.focus_changed.emit()
         # arrastrar: se mueve todo lo elegido junto
         mx, my = self.to_m(pos)
         self._drag = (mx, my)
@@ -268,8 +416,18 @@ class StageCanvas(QWidget):
         self.update()
 
     def mouseMoveEvent(self, ev):  # noqa: N802 (Qt)
+        if self._panning is not None:
+            delta = ev.position() - self._panning
+            if self._pan_moved or abs(delta.x()) + abs(delta.y()) > 3:
+                self._pan_moved = True
+                self.pan += delta
+                self._panning = ev.position()
+                self.update()
+            return
         if self._drag is None:
-            over = self._hit_board(ev.position()) is not None or self._hit(ev.position()) is not None
+            pos = ev.position()
+            over = (self._hit_board(pos) is not None or self._hit(pos) is not None
+                    or self._hit_object(pos) is not None)
             self.setCursor(Qt.OpenHandCursor if over else Qt.ArrowCursor)
             return
         mx, my = self.to_m(ev.position())
@@ -285,6 +443,16 @@ class StageCanvas(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, _ev):  # noqa: N802 (Qt)
+        if self._panning is not None:
+            if not self._pan_moved and not getattr(self, "_pan_add", False):   # clic en el fondo
+                self.sel_strips, self.sel_boards, self.sel_objects = {self.selected}, set(), set()
+                if self.focus[0] != "strip":
+                    self.focus = ("strip", self.selected)
+                    self.focus_changed.emit()
+            self._panning = None
+            self.setCursor(Qt.ArrowCursor)
+            self.update()
+            return
         if self._drag is not None:
             moved_strips = any(k == "strip" for k, _ in self._drag_from)
             self._drag, self._drag_from = None, {}
@@ -300,6 +468,10 @@ class StageCanvas(QWidget):
             cx, cy = self.board_pos(i)
             hw, hh = BOARD_W / 2 / s, BOARD_H / 2 / s
             return cx - hw, cy - hh, cx + hw, cy + hh
+        if kind == "object":
+            pts = self.objects[i].corners(self.stage)
+            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+            return min(xs), min(ys), max(xs), max(ys)
         pts = strip_path(self.strips[i], self.stage, 65)
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         return min(xs), min(ys), max(xs), max(ys)
@@ -322,16 +494,25 @@ class StageCanvas(QWidget):
         return moved
 
     def wheelEvent(self, ev):  # noqa: N802 (Qt)
-        if not self.strips:
+        up = ev.angleDelta().y() > 0
+        if ev.modifiers() & Qt.ControlModifier:          # Ctrl+rueda: girar (Mayús = de 5 en 5)
+            step = 5 if ev.modifiers() & Qt.ShiftModifier else 15
+            self.rotate(-step if up else step)
             return
-        step = 5 if ev.modifiers() & Qt.ShiftModifier else 15
-        self.rotate(step if ev.angleDelta().y() < 0 else -step)
+        self.set_zoom(self.zoom * (1.15 if up else 1 / 1.15), ev.position())   # rueda: zoom
 
     def rotate(self, deg: float) -> None:
-        st = self.strips[self.selected]
-        self.strips[self.selected] = replace(st, angle=round((st.angle + deg) % 360, 1))
+        """Gira lo elegido (tiras, cabina, altavoces); si no hay nada, la tira del panel."""
+        strips = self.sel_strips or ({self.selected} if not self.sel_objects else set())
+        for i in strips:
+            st = self.strips[i]
+            self.strips[i] = replace(st, angle=round((st.angle + deg) % 360, 1))
+        for i in self.sel_objects:
+            o = self.objects[i]
+            self.objects[i] = replace(o, angle=round((o.angle + deg) % 360, 1))
         self.moved.emit()
-        self.committed.emit()
+        if strips:
+            self.committed.emit()
         self.update()
 
 
@@ -340,7 +521,7 @@ class StageDialog(QDialog):
         super().__init__(parent)
         self.ctl = ctl
         self.setWindowTitle(tr("Escenario"))
-        self.resize(920, 660)
+        self.resize(980, 700)
         self._original = (list(ctl.lights.layout), ctl.lights.stage)
         root = QVBoxLayout(self)
         head = QLabel(tr("Dónde está cada tira"))
@@ -353,11 +534,63 @@ class StageDialog(QDialog):
         sub.setProperty("role", "dim")
         root.addWidget(sub)
 
-        body = QHBoxLayout()
         self.canvas = StageCanvas()
         self.canvas.strips = list(ctl.lights.layout)
         self.canvas.stage = ctl.lights.stage
         self.canvas.boards = list(ctl.lights.controllers)
+        self.canvas.objects = list(ctl.lights.objects)
+
+        # --- barra de herramientas: forma de la tira, cabina/altavoces y zoom --------------
+        bar = QHBoxLayout()
+        bar.setSpacing(4)
+        shape_title = QLabel(tr("Forma de la tira:"))
+        shape_title.setProperty("role", "dim")
+        bar.addWidget(shape_title)
+        self.shape_group = QButtonGroup(self)
+        self.shape_group.setExclusive(True)
+        self.shape_buttons: dict[str, QToolButton] = {}
+        for key, name in SHAPE_NAMES:
+            b = QToolButton()
+            b.setText(f"{SHAPE_ICONS[key]}  {tr(name)}")
+            b.setCheckable(True)
+            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            b.setToolTip(tr("Cambiar la forma de la tira elegida"))
+            b.clicked.connect(lambda _c=False, k=key: self._set_shape(k))
+            self.shape_group.addButton(b)
+            self.shape_buttons[key] = b
+            bar.addWidget(b)
+        bar.addSpacing(14)
+        for text, kind, tip in (("＋ " + tr("Cabina DJ"), "booth", tr("Añadir la cabina del DJ (solo de referencia)")),
+                                ("＋ " + tr("Altavoz"), "speaker", tr("Añadir un altavoz (solo de referencia)"))):
+            b = QToolButton()
+            b.setText(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, k=kind: self.canvas.add_object(k))
+            bar.addWidget(b)
+        self.remove_btn = QToolButton()
+        self.remove_btn.setText("🗑")
+        self.remove_btn.setToolTip(tr("Quitar la cabina o los altavoces elegidos (Supr)"))
+        self.remove_btn.clicked.connect(self.canvas.remove_selected_objects)
+        bar.addWidget(self.remove_btn)
+        bar.addStretch(1)
+        zoom_out, zoom_in, fit = QToolButton(), QToolButton(), QToolButton()
+        zoom_out.setText("−")
+        zoom_in.setText("+")
+        fit.setText("⤢")
+        zoom_out.setToolTip(tr("Alejar (rueda del ratón)"))
+        zoom_in.setToolTip(tr("Acercar (rueda del ratón)"))
+        fit.setToolTip(tr("Ver la sala entera (Ctrl+0)"))
+        self.zoom_label = QLabel("100 %")
+        self.zoom_label.setMinimumWidth(44)
+        self.zoom_label.setAlignment(Qt.AlignCenter)
+        zoom_out.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.zoom / 1.25))
+        zoom_in.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.zoom * 1.25))
+        fit.clicked.connect(self.canvas.fit)
+        for w in (zoom_out, self.zoom_label, zoom_in, fit):
+            bar.addWidget(w)
+        root.addLayout(bar)
+
+        body = QHBoxLayout()
         body.addWidget(self.canvas, 1)
 
         side = QFrame()
@@ -367,35 +600,33 @@ class StageDialog(QDialog):
         self.sel_label = QLabel()
         self.sel_label.setStyleSheet("font-size:15px; font-weight:bold;")
         sl.addWidget(self.sel_label)
-        self.board_info = QLabel()
-        self.board_info.setProperty("role", "dim")
-        self.board_info.setWordWrap(True)
-        self.board_info.setToolTip(tr("Se cambia en «Mis tiras…»"))
-        sl.addWidget(self.board_info)
         rot = QGridLayout()
         for k, (text, deg, tip) in enumerate([("⟲ 15°", -15, tr("Girar a la izquierda")),
                                               ("⟳ 15°", 15, tr("Girar a la derecha")),
                                               ("⟲ 90°", -90, tr("Girar a la izquierda")),
                                               ("⟳ 90°", 90, tr("Girar a la derecha"))]):
             b = QPushButton(text)
-            b.setToolTip(tip + "\n" + tr("También con la rueda del ratón (Mayús = de 5 en 5)"))
+            b.setToolTip(tip + "\n" + tr("También con Ctrl + rueda del ratón (Mayús = de 5 en 5)"))
             b.clicked.connect(lambda _c=False, g=deg: self.canvas.rotate(g))
             rot.addWidget(b, k // 2, k % 2)
         sl.addLayout(rot)
         self.angle_label = QLabel()
         self.angle_label.setProperty("role", "dim")
         sl.addWidget(self.angle_label)
+
+        # ajustes de la tira elegida
+        self.strip_box = QWidget()
+        sb = QVBoxLayout(self.strip_box)
+        sb.setContentsMargins(0, 0, 0, 0)
+        self.board_info = QLabel()
+        self.board_info.setProperty("role", "dim")
+        self.board_info.setWordWrap(True)
+        self.board_info.setToolTip(tr("Se cambia en «Mis tiras…»"))
+        sb.addWidget(self.board_info)
         self.flip = QPushButton(tr("⇄  Cambiar el sentido"))
         self.flip.setToolTip(tr("El cable de datos entra por el otro extremo (la flecha cambia de lado)"))
         self.flip.clicked.connect(self._flip)
-        sl.addWidget(self.flip)
-        sl.addSpacing(8)
-        sl.addWidget(QLabel(tr("Forma")))
-        self.shape = QComboBox()
-        for key, name in SHAPE_NAMES:
-            self.shape.addItem(tr(name), key)
-        self.shape.currentIndexChanged.connect(self._shape_changed)
-        sl.addWidget(self.shape)
+        sb.addWidget(self.flip)
         self.bend_label = QLabel()
         self.bend = QSpinBox()
         self.bend.setSuffix("°")
@@ -417,14 +648,35 @@ class StageDialog(QDialog):
         self.side_flip.clicked.connect(self._flip_side)
         for w in (self.bend_label, self.bend, self.split_label, self.split, self.ratio_label, self.ratio,
                   self.side_flip):
-            sl.addWidget(w)
-        sl.addSpacing(8)
-        sl.addWidget(QLabel(tr("Largo de la tira")))
+            sb.addWidget(w)
+        sb.addWidget(QLabel(tr("Largo de la tira")))
         self.length = QSpinBox()
         self.length.setRange(5, 2000)
         self.length.setSuffix(" cm")
         self.length.valueChanged.connect(self._length_changed)
-        sl.addWidget(self.length)
+        sb.addWidget(self.length)
+        sl.addWidget(self.strip_box)
+
+        # ajustes de la cabina o el altavoz elegido
+        self.object_box = QWidget()
+        ob = QVBoxLayout(self.object_box)
+        ob.setContentsMargins(0, 0, 0, 0)
+        ob.addWidget(QLabel(tr("Tamaño (ancho × fondo)")))
+        osize = QHBoxLayout()
+        self.obj_w, self.obj_d = QDoubleSpinBox(), QDoubleSpinBox()
+        for spin in (self.obj_w, self.obj_d):
+            spin.setRange(0.1, 10.0)
+            spin.setDecimals(2)
+            spin.setSingleStep(0.1)
+            spin.setSuffix(" m")
+            spin.valueChanged.connect(self._object_size_changed)
+            osize.addWidget(spin)
+        ob.addLayout(osize)
+        obj_rm = QPushButton(tr("🗑  Quitar"))
+        obj_rm.clicked.connect(self.canvas.remove_selected_objects)
+        ob.addWidget(obj_rm)
+        sl.addWidget(self.object_box)
+
         sl.addSpacing(12)
         sl.addWidget(QLabel(tr("Tamaño de la sala")))
         size = QHBoxLayout()
@@ -460,8 +712,8 @@ class StageDialog(QDialog):
         sel_all.clicked.connect(self.canvas.select_all)
         sl.addWidget(sel_all)
         sl.addStretch(1)
-        hint = QLabel(tr("Mayús al arrastrar = encajar cada 10 cm. Ctrl+clic = elegir varias (tiras y placas) "
-                         "para moverlas o alinearlas juntas."))
+        hint = QLabel(tr("Rueda = zoom · arrastrar el fondo = mover la vista · Ctrl+rueda = girar · "
+                         "Mayús al arrastrar = encajar cada 10 cm · Ctrl+clic = elegir varias."))
         hint.setWordWrap(True)
         hint.setProperty("role", "dim")
         sl.addWidget(hint)
@@ -494,12 +746,18 @@ class StageDialog(QDialog):
         root.addLayout(btns)
 
         self.canvas.selected_changed.connect(lambda _i: self._show_selected())
+        self.canvas.focus_changed.connect(self._show_selected)
         self.canvas.moved.connect(self._show_selected)
         self.canvas.committed.connect(self._send)
+        self.canvas.zoom_changed.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)} %"))
         self._show_selected()
         QShortcut(QKeySequence.SelectAll, self, self.canvas.select_all)
+        QShortcut(QKeySequence.Delete, self, self.canvas.remove_selected_objects)
+        QShortcut(QKeySequence("Ctrl+0"), self, self.canvas.fit)
+        QShortcut(QKeySequence.ZoomIn, self, lambda: self.canvas.set_zoom(self.canvas.zoom * 1.25))
+        QShortcut(QKeySequence.ZoomOut, self, lambda: self.canvas.set_zoom(self.canvas.zoom / 1.25))
 
-    # --- tira elegida -------------------------------------------------------------------
+    # --- elemento elegido ----------------------------------------------------------------
     def _current(self) -> StripLayout:
         return self.canvas.strips[self.canvas.selected]
 
@@ -508,17 +766,34 @@ class StageDialog(QDialog):
         self.canvas.update()
 
     def _show_selected(self) -> None:
+        kind, idx = self.canvas.focus
+        is_obj = kind == "object" and 0 <= idx < len(self.canvas.objects)
+        self.strip_box.setVisible(not is_obj)
+        self.object_box.setVisible(is_obj)
+        if is_obj:
+            o = self.canvas.objects[idx]
+            self.sel_label.setText(tr("Cabina DJ") if o.kind == "booth" else tr("Altavoz"))
+            self.angle_label.setText(tr("Girada {deg}°", deg=f"{o.angle:g}"))
+            for spin, v in ((self.obj_w, o.size[0]), (self.obj_d, o.size[1])):
+                spin.blockSignals(True)
+                spin.setValue(v)
+                spin.blockSignals(False)
+            for b in self.shape_buttons.values():
+                b.setEnabled(False)
+            return
         st = self._current()
+        for b in self.shape_buttons.values():
+            b.setEnabled(True)
+        self.shape_buttons[st.shape].setChecked(True)
         self.sel_label.setText(tr("Tira {n}", n=self.canvas.selected + 1))
         boards = self.canvas.boards
         name = boards[st.controller].name if 0 <= st.controller < len(boards) else "?"
         self.board_info.setText(tr("Conectada a {board} · pin {pin}", board=name, pin=st.pin))
         self.angle_label.setText(tr("Girada {deg}°", deg=f"{st.angle:g}"))
-        widgets = (self.length, self.shape, self.bend, self.split, self.ratio)
+        widgets = (self.length, self.bend, self.split, self.ratio)
         for w in widgets:
             w.blockSignals(True)
         self.length.setValue(int(round(st.length_cm or st.leds * CM_PER_LED)))
-        self.shape.setCurrentIndex([k for k, _ in SHAPE_NAMES].index(st.shape))
         if st.shape == "arc":
             self.bend_label.setText(tr("Curvatura"))
             self.bend.setRange(10, 350)
@@ -539,10 +814,21 @@ class StageDialog(QDialog):
         for w in (self.ratio_label, self.ratio):
             w.setVisible(st.shape == "rect")
 
-    def _shape_changed(self, _i=None) -> None:
-        self._set_current(replace(self._current(), shape=self.shape.currentData(), bend=None))
+    def _set_shape(self, shape: str) -> None:
+        """Forma para la tira elegida (o todas las tiras elegidas con Ctrl+clic)."""
+        targets = self.canvas.sel_strips or {self.canvas.selected}
+        for i in targets:
+            self.canvas.strips[i] = replace(self.canvas.strips[i], shape=shape, bend=None)
+        self.canvas.update()
         self._show_selected()
         self._send()
+
+    def _object_size_changed(self, _v=None) -> None:
+        kind, idx = self.canvas.focus
+        if kind == "object" and 0 <= idx < len(self.canvas.objects):
+            self.canvas.objects[idx] = replace(self.canvas.objects[idx], width_m=self.obj_w.value(),
+                                               depth_m=self.obj_d.value())
+            self.canvas.update()
 
     def _bend_changed(self, v: int) -> None:
         st = self._current()
@@ -600,6 +886,7 @@ class StageDialog(QDialog):
         super().reject()
 
     def _save(self) -> None:
+        # con la posición de cada placa, la cabina y los altavoces
         self.ctl.lights.set_layout(self.canvas.strips, save=True, stage=self.canvas.stage,
-                                   controllers=self.canvas.boards)   # con la posición de cada placa
+                                   controllers=self.canvas.boards, objects=self.canvas.objects)
         self.accept()

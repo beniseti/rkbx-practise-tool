@@ -311,6 +311,22 @@ EN: dict[str, str] = {
     "Mayús al arrastrar = encajar cada 10 cm. Ctrl+clic = elegir varias (tiras y placas) para moverlas o alinearlas juntas.":
         "Shift while dragging = snap every 10 cm. Ctrl+click = select several (strips and boards) "
         "to move or align them together.",
+    "Acercar (rueda del ratón)": "Zoom in (mouse wheel)",
+    "Alejar (rueda del ratón)": "Zoom out (mouse wheel)",
+    "Ver la sala entera (Ctrl+0)": "Show the whole room (Ctrl+0)",
+    "Altavoz": "Speaker",
+    "Cabina DJ": "DJ booth",
+    "Añadir la cabina del DJ (solo de referencia)": "Add the DJ booth (for reference only)",
+    "Añadir un altavoz (solo de referencia)": "Add a speaker (for reference only)",
+    "Cambiar la forma de la tira elegida": "Change the shape of the selected strip",
+    "Forma de la tira:": "Strip shape:",
+    "Quitar la cabina o los altavoces elegidos (Supr)": "Remove the selected booth or speakers (Del)",
+    "Rueda = zoom · arrastrar el fondo = mover la vista · Ctrl+rueda = girar · Mayús al arrastrar = encajar cada 10 cm · Ctrl+clic = elegir varias.":
+        "Wheel = zoom · drag the background = move the view · Ctrl+wheel = rotate · Shift while dragging = "
+        "snap every 10 cm · Ctrl+click = select several.",
+    "Tamaño (ancho × fondo)": "Size (width × depth)",
+    "También con Ctrl + rueda del ratón (Mayús = de 5 en 5)": "Also with Ctrl + mouse wheel (Shift = 5° steps)",
+    "🗑  Quitar": "🗑  Remove",
 }
 
 

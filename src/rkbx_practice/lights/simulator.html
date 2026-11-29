@@ -117,12 +117,14 @@ function hsv(h, s, v) {
 // --- Montaje: cada tira con sus píxeles y segmentos; zonas numeradas tira a tira ------------
 // (igual que el ESP32: config.json lights.layout, cambia en marcha con el comando "layout")
 const L = { strips: [{ leds: 14, segments: 3 }, { leds: 14, segments: 3 }, { leds: 14, segments: 3 }],
-            owner: [], total: 0, aspect: 0.75 };
+            owner: [], total: 0, aspect: 0.75, objects: [] };
 const nZones = () => L.owner.length;
 // Escenario (vista desde arriba): x, y = centro de la tira (0..1 del ancho/fondo de la sala),
 // angle en grados, len = largo en fracción del ancho, rev = el cable entra por el otro extremo.
 // Igual que el ESP32: la x de cada luz en la sala ordena la ola y la persecución.
-function setLayout(strips, aspect) {
+function setLayout(strips, aspect, objects) {
+  // cabina y altavoces (solo de referencia; llegan con la configuración, no por UDP)
+  if (Array.isArray(objects)) L.objects = objects.filter(o => o && (o.kind === "booth" || o.kind === "speaker"));
   const raw = (Array.isArray(strips) ? strips : []).slice(0, 32);     // todas las placas
   const ok = raw.map((s, i) => {
     const leds = Math.max(1, Math.min(1000, Number(s.leds ?? s.pixels) || 14));
@@ -407,6 +409,26 @@ function draw(now) {
   const size = Math.max(1.5, Math.min(7, totalLen * scale * 0.38));
   let avg = [0,0,0], total = 0;
   ctx.font = "11px Segoe UI, Arial"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  L.objects.forEach(o => {                                   // cabina DJ y altavoces
+    const cx = ox + o.x * scale, cy = oy + o.y * L.aspect * scale, w = o.w * scale, d = o.d * scale;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate((o.angle || 0) * Math.PI / 180);
+    ctx.shadowBlur = 0; ctx.lineWidth = 1.5;
+    ctx.fillStyle = o.kind === "booth" ? "#2c2c34" : "#24242a"; ctx.strokeStyle = "#555";
+    ctx.fillRect(-w / 2, -d / 2, w, d); ctx.strokeRect(-w / 2, -d / 2, w, d);
+    ctx.strokeStyle = "#666";
+    if (o.kind === "booth") {
+      const r = Math.min(w * 0.18, d * 0.38);
+      [-w * 0.3, w * 0.3].forEach(u => { ctx.beginPath(); ctx.arc(u, 0, r, 0, Math.PI * 2); ctx.stroke(); });
+      ctx.strokeRect(-w * 0.08, -d * 0.32, w * 0.16, d * 0.64);
+    } else {
+      const r = Math.min(w, d) * 0.32;
+      ctx.beginPath(); ctx.arc(0, d * 0.08, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -d * 0.32, r * 0.3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = "#555";
+    ctx.fillText(o.kind === "booth" ? "DJ" : "", cx, cy);
+  });
   L.strips.forEach((t, si) => {
     const [x0, y0] = stagePoint(si, 0), [x1, y1] = stagePoint(si, 0.04);   // entrada del cable → hacia dentro
     const dl = Math.hypot(x1 - x0, y1 - y0) || 1, off = 14 + size * 2;
@@ -492,7 +514,7 @@ function parseParams(text) {
   return out;
 }
 fetch("/config").then(r => r.json()).then(cfg => {
-  setLayout((cfg.layout || {}).strips, (cfg.layout || {}).aspect);
+  setLayout((cfg.layout || {}).strips, (cfg.layout || {}).aspect, (cfg.layout || {}).objects);
   resetZones();
   document.getElementById("udp").textContent = `UDP ${cfg.udp}`;
   const effects = Object.keys(cfg.effects || {}).length ? cfg.effects

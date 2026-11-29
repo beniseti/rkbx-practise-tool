@@ -115,6 +115,65 @@ def controllers_from(raw, esp32_ip=None) -> list[Controller]:
     return out or [Controller("Placa 1", default_address(0, esp32_ip))]
 
 
+OBJECT_KINDS = ("booth", "speaker")
+OBJECT_SIZE = {"booth": (1.6, 0.7), "speaker": (0.4, 0.4)}      # ancho × fondo en metros
+
+
+@dataclass(frozen=True)
+class StageObject:
+    """Elemento de referencia del escenario (solo se dibuja; no afecta a los efectos):
+    cabina del DJ («booth») o altavoz («speaker»). x, y = centro (0..1 de la sala)."""
+    kind: str
+    x: float = 0.5
+    y: float = 0.5
+    angle: float = 0.0
+    width_m: float | None = None
+    depth_m: float | None = None
+
+    @property
+    def size(self) -> tuple[float, float]:
+        dw, dd = OBJECT_SIZE.get(self.kind, (0.5, 0.5))
+        return (self.width_m or dw, self.depth_m or dd)
+
+    def corners(self, stage: tuple[float, float]) -> list[tuple[float, float]]:
+        """Esquinas en metros (girado)."""
+        w, d = self.size
+        a = math.radians(self.angle)
+        ca, sa = math.cos(a), math.sin(a)
+        cx, cy = self.x * stage[0], self.y * stage[1]
+        return [(cx + ca * u - sa * v, cy + sa * u + ca * v)
+                for u, v in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+
+
+def stage_objects(raw) -> list[StageObject]:
+    """Cabina y altavoces de `lights.layout.objects`."""
+    out = []
+    items = raw.get("objects") if isinstance(raw, dict) else None
+    for o in items if isinstance(items, list) else []:
+        if not isinstance(o, dict) or o.get("kind") not in OBJECT_KINDS:
+            continue
+        try:
+            out.append(StageObject(o["kind"], min(1.0, max(0.0, float(o.get("x", 0.5)))),
+                                   min(1.0, max(0.0, float(o.get("y", 0.5)))), float(o.get("angle", 0)) % 360,
+                                   float(o["width_m"]) if o.get("width_m") else None,
+                                   float(o["depth_m"]) if o.get("depth_m") else None))
+        except (TypeError, ValueError):
+            continue
+    return out[:64]
+
+
+def objects_to_config(objects: list[StageObject]) -> list[dict]:
+    out = []
+    for o in objects:
+        d = {"kind": o.kind, "x": round(o.x, 4), "y": round(o.y, 4), "angle": round(o.angle, 1)}
+        if o.width_m:
+            d["width_m"] = round(o.width_m, 2)
+        if o.depth_m:
+            d["depth_m"] = round(o.depth_m, 2)
+        out.append(d)
+    return out
+
+
 def controllers_to_config(controllers: list[Controller]) -> list[dict]:
     """Sin la dirección si es la de fábrica (así la placa 1 sigue usando `lights.esp32_ip`)."""
     out = []
@@ -231,7 +290,8 @@ def needs_restart(old: list[StripLayout], new: list[StripLayout]) -> bool:
 
 
 def layout_to_config(strips: list[StripLayout], stage: tuple[float, float] | None = None,
-                     controllers: list[Controller] | None = None) -> dict:
+                     controllers: list[Controller] | None = None,
+                     objects: list[StageObject] | None = None) -> dict:
     out: dict = {"strips": []}
     for s in strips:
         d = {"leds": s.leds, "segments": s.segments, "pin": s.pin, "x": s.x, "y": s.y,
@@ -245,6 +305,8 @@ def layout_to_config(strips: list[StripLayout], stage: tuple[float, float] | Non
         out["stage"] = {"width_m": round(stage[0], 2), "depth_m": round(stage[1], 2)}
     if controllers is not None:
         out["controllers"] = controllers_to_config(controllers)
+    if objects:
+        out["objects"] = objects_to_config(objects)
     return out
 
 

@@ -22,8 +22,13 @@ from pathlib import Path
 
 def _norm(layout):
     """Montaje en el formato del comando `layout` (con la posición de cada tira en la sala)."""
-    from .layout import layout_command, normalize_layout, stage_size
-    return layout_command(normalize_layout(layout), stage_size(layout)).params
+    from .layout import layout_command, normalize_layout, objects_to_config, stage_objects, stage_size
+    params = dict(layout_command(normalize_layout(layout), stage_size(layout)).params)
+    w, d = stage_size(layout)
+    # cabina y altavoces, solo para dibujarlos (en anchos de la sala, como las tiras)
+    params["objects"] = [{**o, "w": round((ob.size[0]) / w, 4), "d": round(ob.size[1] / w, 4)}
+                         for o, ob in zip(objects_to_config(stage_objects(layout)), stage_objects(layout))]
+    return params
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +56,9 @@ class LightSimulator:
         self.http_addr = (http_host, http_port)
         self.leds = leds
         self.effects = effects or {}
-        from .layout import layout_to_config, normalize_layout, stage_size
-        self.layout = layout_to_config(normalize_layout(layout or {}), stage_size(layout or {}))
+        from .layout import layout_to_config, normalize_layout, stage_objects, stage_size
+        self.layout = layout_to_config(normalize_layout(layout or {}), stage_size(layout or {}),
+                                       objects=stage_objects(layout or {}))
         self._clients: list[queue.Queue] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
