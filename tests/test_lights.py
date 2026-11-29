@@ -1011,3 +1011,32 @@ def test_found_boards_are_assigned_to_app_boards():
     assert [c.board_id for c in out2] == [None, "aaaaaa", "cccccc"]
     full = [Controller(f"P{i}", [], board_id=f"{i:06d}") for i in range(4)]
     assert suggest_assignment(full, ["zzzzzz"]) == [None]                 # ya hay 4 placas
+
+
+def test_simulator_test_buttons_also_go_to_the_lights():
+    import urllib.request
+    from rkbx_practice.lights.simulator import LightSimulator
+    sim = LightSimulator(udp_port=0, http_port=0)
+    sent = []
+    sim.forward = lambda cmd: sent.append(cmd) or True
+    sim.start()
+    try:
+        req = urllib.request.Request(sim.url + "send", data=b'{"fx":"flash","color":"rojo"}',
+                                     headers={"Content-Type": "application/json"})
+        body = json.loads(urllib.request.urlopen(req, timeout=5).read())
+        assert body == {"forwarded": True}
+        assert sent == [{"fx": "flash", "color": "rojo"}]
+        assert sim.received[-1]["forwarded"] is True and sim.received[-1]["origin"] == "prueba"
+    finally:
+        sim.stop()
+
+
+def test_forward_to_boards_skips_the_simulator():
+    from rkbx_practice.lights.commands import LightCommand
+    from rkbx_practice.lights.udp import UdpSender
+    tx = UdpSender("127.0.0.1", 4210, background=False, groups=[["127.0.0.1"], ["127.0.0.2"]])
+    tx.add_target("127.0.0.1", 4211)
+    assert tx.targets_for("boards") == [("127.0.0.1", 4210), ("127.0.0.2", 4210)]
+    assert ("127.0.0.1", 4211) in tx.targets
+    assert tx.send(LightCommand("off"), group="boards")
+    tx.close()

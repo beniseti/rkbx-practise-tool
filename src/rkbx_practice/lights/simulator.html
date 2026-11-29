@@ -479,7 +479,8 @@ function logCmd(msg) {
   li.innerHTML = `<span class="t"></span><span class="fx"></span><span class="p"></span>`;
   li.querySelector(".t").textContent = t;
   li.querySelector(".fx").textContent = fx ?? "?";
-  li.querySelector(".p").textContent = Object.entries(rest).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" ");
+  li.querySelector(".p").textContent = Object.entries(rest).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" ")
+    + (msg.forwarded === true ? "  → luces" : msg.forwarded === false ? "  (no llegó a las luces)" : "");
   const log = document.getElementById("log");
   log.prepend(li);
   while (log.children.length > 200) log.lastChild.remove();

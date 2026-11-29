@@ -4,6 +4,8 @@
   `simulator.html` mediante Server-Sent Events (`/events`).
 - Sirve la página en `http://127.0.0.1:<http_port>/`.
 - `POST /send` (JSON) inyecta un comando como si llegara por UDP (botones de prueba de la página).
+  Si hay `forward` (la app lo pone al abrir el simulador), el comando se manda también a las luces
+  de verdad (pedido del usuario: «los botones de efecto del simulador no mandan comandos a las luces»).
 
 Solo usa la biblioteca estándar (sin dependencias nuevas).
 """
@@ -65,10 +67,13 @@ class LightSimulator:
         self.received: list[dict] = []
         self._udp: socket.socket | None = None
         self._http: ThreadingHTTPServer | None = None
+        self.forward = None            # función(cmd: dict) -> bool: enviar también a las placas
 
     # --- difusión a las páginas abiertas -------------------------------------
-    def publish(self, cmd: dict, origin: str = "udp") -> None:
+    def publish(self, cmd: dict, origin: str = "udp", forwarded: bool | None = None) -> None:
         msg = {"t": time.time(), "origin": origin, "cmd": cmd}
+        if forwarded is not None:
+            msg["forwarded"] = forwarded
         self.received.append(msg)
         del self.received[:-200]
         with self._lock:
@@ -163,8 +168,14 @@ class LightSimulator:
                 except ValueError:
                     self._send(400, b"JSON no valido", "text/plain")
                     return
-                sim.publish(cmd, origin="prueba")
-                self._send(200, b"ok", "text/plain")
+                forwarded = None
+                if sim.forward is not None and isinstance(cmd, dict) and cmd.get("fx"):
+                    try:
+                        forwarded = bool(sim.forward(dict(cmd)))
+                    except Exception:  # noqa: BLE001 - un fallo de red no para el simulador
+                        forwarded = False
+                sim.publish(cmd, origin="prueba", forwarded=forwarded)
+                self._send(200, json.dumps({"forwarded": forwarded}).encode(), "application/json")
 
         return Handler
 

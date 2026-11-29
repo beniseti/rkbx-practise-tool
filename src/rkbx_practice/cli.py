@@ -540,6 +540,17 @@ def cmd_lights_simulate(cfg, args) -> int:
     sim = LightSimulator(udp_host=args.host, udp_port=args.udp_port or lc.simulator_port,
                          http_port=args.http_port or lc.simulator_http_port,
                          leds=args.leds or lc.simulator_leds, effects=lc.effects, layout=lc.layout)
+    if not args.solo:                                 # los botones de prueba van también a las luces
+        from .lights.commands import LightCommand
+        from .lights.layout import controller_targets, controllers_from
+        from .lights.udp import UdpSender
+        tx = UdpSender(lc.esp32_ip, lc.esp32_port,
+                       groups=controller_targets(controllers_from(lc.layout, lc.esp32_ip)))
+
+        def forward(cmd: dict) -> bool:
+            params = dict(cmd)
+            return tx.send(LightCommand(str(params.pop("fx")), params), group="boards")
+        sim.forward = forward
     try:
         sim.start()
     except OSError as exc:
@@ -652,6 +663,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--http-port", type=int, help="Puerto de la página (por defecto lights.simulator_http_port)")
     sp.add_argument("--leds", type=int, help="Número de LEDs a dibujar")
     sp.add_argument("--no-browser", action="store_true", help="No abrir el navegador")
+    sp.add_argument("--solo", action="store_true",
+                    help="Los botones de prueba solo encienden el simulador (no las luces de verdad)")
     sp.set_defaults(func=cmd_lights_simulate)
     return p
 

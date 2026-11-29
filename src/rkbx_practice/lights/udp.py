@@ -133,11 +133,13 @@ class UdpSender:
         return self.targets_for(None)
 
     def targets_for(self, group=None) -> list[tuple[str, int]]:
-        """Destinos de una placa (`group` = índice), solo los añadidos ("extra") o todos (None)."""
+        """Destinos de una placa (`group` = índice), solo los añadidos ("extra"), solo las placas
+        ("boards", sin el simulador) o todos (None)."""
         out: list[tuple[str, int]] = []
         with self._lock:
             if group != "extra":
-                hosts = self.hosts if group is None else (self.groups[group] if 0 <= group < len(self.groups) else [])
+                hosts = (self.hosts if group in (None, "boards")
+                         else (self.groups[group] if 0 <= group < len(self.groups) else []))
                 for h in hosts:
                     ip = self._resolved.get(h)
                     if ip and (ip, self.port) not in out:

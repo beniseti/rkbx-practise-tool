@@ -213,9 +213,25 @@ class LightsManager:
                 self.external_simulator = True
                 return f"http://127.0.0.1:{lc.simulator_http_port}/"
             self.simulator = sim
+            sim.forward = self.forward_to_boards           # botones de prueba → también a las luces
             if hasattr(self.sender, "add_target"):
                 self.sender.add_target("127.0.0.1", sim.udp_addr[1])
         return self.simulator.url
+
+    def forward_to_boards(self, cmd: dict) -> bool:
+        """Envía un comando (dict con «fx») solo a las placas, no al simulador (ya lo tiene)."""
+        from .commands import LightCommand
+        params = dict(cmd)
+        fx = str(params.pop("fx", ""))
+        if not fx:
+            return False
+        try:
+            if hasattr(self.sender, "groups"):
+                return bool(self.sender.send(LightCommand(fx, params), group="boards"))
+            return bool(self.sender.send(LightCommand(fx, params)))
+        except Exception:  # noqa: BLE001
+            log.exception("No se pudo enviar a las luces")
+            return False
 
     def stop_simulator(self) -> None:
         if self.simulator is not None:
