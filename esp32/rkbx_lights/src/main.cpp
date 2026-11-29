@@ -717,6 +717,8 @@ static void bootAnimation() {
 //   tx bajo|alto potencia de emisión del Wi-Fi (menos picos de consumo; solo hasta reiniciar)
 //   pin N 1|0    pone el pin N fijo a 3,3 V o 0 V para medirlo con el polímetro (deja de
 //                enviar a esa tira hasta reiniciar)
+//   probar N M   sin polímetro: con un cable del pin N al pin M (34 o 35, solo entrada), pone N
+//                alto y bajo y lee M: dice si el pin N sigue funcionando
 //   info         estado
 // ---------------------------------------------------------------------------
 static void solidColor(const char* name) {
@@ -734,7 +736,7 @@ static bool serialCommand(char* line) {
   int n = 0;
   if (!strcmp(line, "?") || !strcmp(line, "help") || !strcmp(line, "ayuda")) {
     Serial.println("Ordenes: khz 400|800 · fps N · pixels N · rojo|verde|azul|blanco|negro · "
-                   "wifi off|on · tx bajo|alto · pin N 1|0 · info · v (registro). O un JSON como los de la app.");
+                   "wifi off|on · tx bajo|alto · pin N 1|0 · probar N M · info · v (registro). O un JSON como los de la app.");
     return true;
   }
   if (!strcmp(line, "info")) {
@@ -799,6 +801,31 @@ static bool serialCommand(char* line) {
     digitalWrite(pinNum, level ? HIGH : LOW);
     Serial.printf("Pin %d fijo a %s: mídelo entre ese pin y GND (debe dar ~%s V). Reinicia para volver a las luces\n",
                   pinNum, level ? "ALTO" : "BAJO", level ? "3,3" : "0");
+    return true;
+  }
+  int readPin = 0;
+  if (sscanf(line, "probar %d %d", &pinNum, &readPin) == 2) {
+    if (!validPin((uint8_t)pinNum) || readPin < 0 || readPin > 39 || (readPin >= 6 && readPin <= 11) ||
+        readPin == pinNum) {
+      Serial.println("Uso: probar 26 34  (cable del pin 26 al 34; el 34 y el 35 solo leen, son seguros)");
+      return true;
+    }
+    pinMode(readPin, INPUT);
+    pinMode(pinNum, OUTPUT);
+    int highs = 0, lows = 0;
+    for (int k = 0; k < 10; ++k) {
+      digitalWrite(pinNum, HIGH);
+      delay(5);
+      highs += digitalRead(readPin) == HIGH;
+      digitalWrite(pinNum, LOW);
+      delay(5);
+      lows += digitalRead(readPin) == LOW;
+    }
+    bool ok = highs == 10 && lows == 10;
+    Serial.printf("Pin %d → pin %d: alto %d/10, bajo %d/10 → %s\n", pinNum, readPin, highs, lows,
+                  ok ? "EL PIN FUNCIONA" : (highs == 0 ? "EL PIN NO SUBE (dañado o cable mal puesto)"
+                                                       : "RESPUESTA RARA (revisa el cable)"));
+    Serial.println("Reinicia (botón EN) para volver a las luces");
     return true;
   }
   if (!strcmp(line, "wifi on")) {
