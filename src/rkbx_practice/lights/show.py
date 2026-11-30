@@ -30,7 +30,7 @@ from pathlib import Path
 from .analysis import TrackAnalysis
 from .commands import LightCommand
 
-FORMAT_VERSION = 8   # 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
+FORMAT_VERSION = 9   # 9: prebuild solo con Up → Up → drop · 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
 
 
 @dataclass
@@ -188,7 +188,9 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
 
     - Al inicio de cada sección, el efecto de su papel.
     - En un drop: «drop_hit» en el primer beat y el efecto de «drop» en el segundo.
-    - Varias subidas seguidas: un «prebuild» (carga los LEDs) hasta la última, que hace el «build».
+    - Varias subidas seguidas (frases «Up» de Rekordbox una tras otra y luego el drop/«Chorus»):
+      un «prebuild» (carga los LEDs) hasta la última, que hace el «build». Si entre medias hay otra
+      frase (Up → Down → Up) no se encadenan: cada subida hace su propio build.
     - Subida que acaba en drop: «build» → «pre_drop» (un compás) → apagón (3 beats) → drop.
     """
     from .structure import ROLE_NAMES_ES
@@ -216,12 +218,25 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
                                   _resolve(rule.get("params", {}), ms, palette))
 
     sections = analysis.sections
-    # Subidas seguidas: la cadena empieza en la primera; las anteriores a la última son un prebuild.
+    # Subidas encadenadas (pedido del usuario): solo frases «Up» seguidas que acaban en un drop
+    # (Up → Up → Chorus). Up → Down → Up no es una cadena. Las anteriores a la última son un prebuild.
+    def up_build(k: int) -> bool:
+        return sections[k].role == "buildup" and (sections[k].label or "").strip().lower() == "up"
+
     chain_first: dict[int, int] = {}            # índice de sección → índice de la primera de su cadena
-    for k, sec in enumerate(sections):
-        if sec.role == "buildup":
-            prev = k - 1
-            chain_first[k] = chain_first[prev] if prev >= 0 and sections[prev].role == "buildup" else k
+    k = 0
+    while k < len(sections):
+        if not up_build(k):
+            k += 1
+            continue
+        end = k
+        while end + 1 < len(sections) and up_build(end + 1):
+            end += 1
+        ends_in_drop = end + 1 < len(sections) and sections[end + 1].role == "drop"
+        if end > k and ends_in_drop:
+            for j in range(k, end + 1):
+                chain_first[j] = k
+        k = end + 1
     for k, sec in enumerate(sections):
         nxt = sections[k + 1] if k + 1 < len(sections) else None
         until = sec.end
@@ -233,12 +248,12 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
             else:
                 add(sec.start, sec.name_es, key, until, occurrence=sec.occurrence)
         elif sec.role == "buildup":
-            last = nxt is None or nxt.role != "buildup"
-            first = chain_first[k]
+            first = chain_first.get(k, k)
+            last = k not in chain_first or chain_first.get(k + 1) != first
             if not last:
                 if first == k:                   # un solo prebuild para todas menos la última
                     end_k = k
-                    while end_k + 1 < len(sections) and sections[end_k + 1].role == "buildup":
+                    while chain_first.get(end_k + 1) == first:
                         end_k += 1
                     add(sec.start, f"{sec.name_es} · carga", "prebuild", sections[end_k].start)
                 continue

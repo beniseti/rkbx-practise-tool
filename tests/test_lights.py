@@ -124,7 +124,7 @@ def test_generate_show_from_structure(tmp_path):
     store.save(show)
     again = store.load("1001")
     assert [(e.beat, e.fx, e.params) for e in again.events] == [(e.beat, e.fx, e.params) for e in show.events]
-    assert json.loads(store.path("1001").read_text())["format_version"] == 8
+    assert json.loads(store.path("1001").read_text())["format_version"] == 9
 
 
 def test_drop_intensity_tiers_and_variants():
@@ -414,7 +414,7 @@ def test_old_show_files_are_regenerated_unless_manual(library, tmp_path):
     (tmp_path / "1001.json").write_text(json.dumps(old))
     mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: techno_analysis())
     show = mgr.load_or_generate(library.track("1001"))
-    assert show.format_version == 8 and any(e.fx == "build" for e in show.events)
+    assert show.format_version == 9 and any(e.fx == "build" for e in show.events)
     old["events"].append({"beat": 9, "label": "manual", "source": "manual", "fx": "flash", "params": {}})
     (tmp_path / "1001.json").write_text(json.dumps(old))
     show = mgr.load_or_generate(library.track("1001"))
@@ -446,7 +446,7 @@ def test_cli_regenerate_keeps_manual(library, tmp_path, monkeypatch):
     assert cli.main(["--config", str(cfg_path), "--library-json", lib_json,
                      "lights", "regenerate", "--playlist", "Favoritos"]) == 0
     assert store.load("1001").events[0].source == "manual"          # conservado
-    assert store.load("1002").format_version == 8                    # regenerado
+    assert store.load("1002").format_version == 9                    # regenerado
     assert cli.main(["--config", str(cfg_path), "--library-json", lib_json,
                      "lights", "regenerate", "--playlist", "Favoritos", "--force"]) == 0
     assert store.load("1001").events[0].source == "structure"
@@ -660,6 +660,21 @@ def test_chained_buildups_use_one_prebuild_then_final_build():
     assert ev[81].fx == "build" and ev[81].params["dur_ms"] == 12500        # build final hasta el pre-drop
     assert ev[106].fx == "strobe" and ev[110].fx == "off"                   # pre-drop y apagón (3 beats)
     assert ev[113].fx is not None and ev[113].fx != "off"                   # drop en movimiento
+
+
+def test_up_down_up_is_not_a_prebuild_chain():
+    """Pedido del usuario: Up → Down → Up no es una cadena; el prebuild solo con Up → Up → Chorus."""
+    from rkbx_practice.lights.analysis import build_analysis
+    grid = BeatGrid.uniform(120.0, n_beats=160)
+    phrases = [Phrase(1, "Intro"), Phrase(17, "Up"), Phrase(49, "Down"), Phrase(81, "Up"), Phrase(113, "Chorus")]
+    a = build_analysis(grid, phrases, {}, "")
+    ev = {e.beat: e for e in generate_show("1", "", a, {}).events}
+    assert all(e.fx != "prebuild" for e in ev.values())
+    assert ev[81].fx == "build" and ev[106].fx == "strobe" and ev[110].fx == "off"   # la última, completa
+    # Up → Up sin drop detrás: tampoco es cadena
+    phrases = [Phrase(1, "Intro"), Phrase(17, "Up"), Phrase(49, "Up"), Phrase(81, "Down"), Phrase(113, "Outro")]
+    ev = {e.beat: e for e in generate_show("1", "", build_analysis(grid, phrases, {}, ""), {}).events}
+    assert all(e.fx != "prebuild" for e in ev.values())
 
 
 def test_layout_normalize_limits_and_old_format():
