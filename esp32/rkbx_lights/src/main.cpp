@@ -80,6 +80,7 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
   c.hz = doc["hz"] | 0.0f;
   c.speed = doc["speed"] | 0.0f;
   c.density = doc["density"] | 0.0f;
+  if (!doc["floor"].isNull()) c.floor = doc["floor"] | -1.0f;
   c.durMs = doc["dur_ms"] | (doc["duration_ms"] | 0u);
   c.periodMs = doc["period_ms"] | 0u;
   if (doc["phase"].is<float>()) c.phase = doc["phase"].as<float>();

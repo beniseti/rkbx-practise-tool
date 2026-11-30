@@ -69,6 +69,7 @@ struct Command {
   float hz = 0;         // strobe
   float speed = 0;      // rainbow
   float density = 0;    // twinkle
+  float floor = -1;     // <0 = no indicado; 0..1 brillo de la parte «apagada» (0 = oscuridad total)
   uint32_t durMs = 0;
   uint32_t periodMs = 0;
   uint64_t zoneMask = ALL_ZONES;
@@ -145,6 +146,7 @@ class Engine {
     Mode mode = Mode::Solid;
     RGB color{0, 0, 0}, color2{0, 0, 0};
     float bpm = 128, beats = 1, density = 0.15f;
+    float floor = -1;        // brillo de la parte apagada (pulse/alternate/chase/wave); <0 = el de siempre
     uint32_t periodMs = 4000;
     uint32_t since = 0;      // inicio del reloj de beats (ms)
     uint8_t pos = 0, count = 1;   // chase: posición de la zona en la lista y nº de zonas

@@ -346,6 +346,27 @@ int main() {
   b2.render(1500, p2out);                                        // paso 1 → otra placa
   CHECK(p2[0].r < 40);
 
+  // --- «floor»: la parte apagada de los efectos (0 = oscuridad total; pedido para los drops)
+  Engine fe;
+  fe.begin(1, 1, 10);
+  Command pf;
+  pf.fx = Fx::Pulse;
+  pf.hasColor = parseColor("rojo", pf.color);
+  pf.bpm = 60;
+  pf.floor = 0;
+  fe.apply(pf, 0);
+  RGB fo[10];
+  RGB* flo[1] = {fo};
+  fe.render(1010, flo);                       // (tras el fundido de 150 ms entre fondos)
+  CHECK(fo[0].r > 240);                       // golpe: luz
+  fe.render(1990, flo);
+  CHECK(fo[0].r == 0);                        // al final del beat: oscuridad total
+  Command pd = pf;
+  pd.floor = -1;                              // sin indicar: el brillo mínimo de siempre (25 %)
+  fe.apply(pd, 0);
+  fe.render(1990, flo);
+  CHECK(fo[0].r >= 60);
+
   if (failures) {
     printf("%d fallos\n", failures);
     return 1;

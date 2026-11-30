@@ -475,6 +475,7 @@ void Engine::apply(const Command& c, uint32_t now) {
     };
     Base b;
     b.bpm = bpm;
+    b.floor = c.floor > 1 ? 1.0f : c.floor;
     b.color = c.hasColor ? c.color : RGB{0, 80, 255};
     b.color2 = c.hasColor2 ? c.color2 : RGB{0, 0, 0};
     switch (c.fx) {
@@ -533,7 +534,8 @@ RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float sx, int strip
     case Mode::Pulse: {                                   // golpe en cada beat que decae
       float ph = fmodf(el, bm) / bm;
       float d = 1 - ph;
-      return scale(b.color, 0.25f + 0.75f * d * d * d);
+      float lo = b.floor >= 0 ? b.floor : 0.25f;
+      return scale(b.color, lo + (1 - lo) * d * d * d);
     }
     case Mode::Breathe: {
       float ph = fmodf(el, (float)b.periodMs) / b.periodMs;
@@ -543,20 +545,22 @@ RGB Engine::baseColor(const Base& b, uint32_t now, int zone, float sx, int strip
       uint32_t beat = (uint32_t)(el / bm);
       float ph = fmodf(el, bm) / bm;
       bool mine = ((uint32_t)(zone + 1) + beat) % 2 == 0;
-      return mine ? scale(b.color, 0.35f + 0.65f * (1 - ph) * (1 - ph)) : scale(b.color2, 0.35f);
+      float lo = b.floor >= 0 ? b.floor : 0.35f;
+      return mine ? scale(b.color, lo + (1 - lo) * (1 - ph) * (1 - ph)) : scale(b.color2, lo);
     }
     case Mode::Chase: {                                   // la luz recorre las zonas
       float stepMs = bm * b.beats;
       uint32_t step = (uint32_t)(el / stepMs);
       float ph = fmodf(el, stepMs) / stepMs;
-      return (step % b.count) == b.pos ? scale(b.color, 0.4f + 0.6f * (1 - ph)) : scale(b.color, 0.06f);
+      float lo = b.floor >= 0 ? b.floor : 0.4f, off = b.floor >= 0 ? b.floor : 0.06f;
+      return (step % b.count) == b.pos ? scale(b.color, lo + (1 - lo) * (1 - ph)) : scale(b.color, off);
     }
     case Mode::Wave: {                                    // ola que cruza la sala de izquierda a derecha
       float cycle = bm * b.beats;
       float ph = fmodf(el, cycle) / cycle;
       (void)strip;
       float v = 0.5f + 0.5f * sinf(2 * PI_F * (sx * 1.5f - ph));
-      return mix(scale(b.color2, 0.25f), b.color, v * v);
+      return mix(scale(b.color2, b.floor >= 0 ? b.floor : 0.25f), b.color, v * v);
     }
     case Mode::Twinkle: {                                 // destellos aleatorios sobre fondo tenue
       float half = bm / 2;

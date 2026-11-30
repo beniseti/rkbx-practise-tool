@@ -239,7 +239,8 @@
           "fx": "pulse",
           "params": {
             "color": "$primary",
-            "bpm": "live"
+            "bpm": "live",
+            "floor": 0
           }
         },
         {
@@ -248,7 +249,8 @@
             "color": "$primary",
             "color2": "$accent",
             "bpm": "live",
-            "beats": 2
+            "beats": 2,
+            "floor": 0
           }
         }
       ],
@@ -258,7 +260,8 @@
           "params": {
             "color": "$primary",
             "color2": "$accent",
-            "bpm": "live"
+            "bpm": "live",
+            "floor": 0
           }
         },
         {
@@ -266,7 +269,8 @@
           "params": {
             "color": "$primary",
             "bpm": "live",
-            "beats": 1
+            "beats": 1,
+            "floor": 0
           }
         }
       ],
@@ -276,7 +280,8 @@
           "params": {
             "color": "$accent",
             "bpm": "live",
-            "beats": 0.5
+            "beats": 0.5,
+            "floor": 0
           }
         },
         {
@@ -284,7 +289,8 @@
           "params": {
             "color": "$accent",
             "color2": "$primary",
-            "bpm": "live"
+            "bpm": "live",
+            "floor": 0
           }
         },
         {
@@ -293,7 +299,8 @@
             "color": "$accent",
             "color2": "$primary",
             "bpm": "live",
-            "beats": 1
+            "beats": 1,
+            "floor": 0
           }
         }
       ],

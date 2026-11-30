@@ -245,7 +245,11 @@ function apply(cmd) {
   targets.forEach((z) => {
     const pos = rank.get(z);
     const st = S.zones[z - 1];
-    const setBase = (b) => { st.prevBase = st.base; st.base = { ...b, since: now }; st.baseAt = now; st.overlay = null; };
+    // `floor` (0..1): brillo de la parte «apagada» de los efectos rítmicos. 0 = oscuridad total
+    // (los drops: oscuridad → luz → oscuridad, pedido del usuario). Sin indicar: el de siempre.
+    const floor = cmd.floor === undefined || cmd.floor === null || isNaN(Number(cmd.floor)) ? -1
+                  : Math.max(0, Math.min(1, Number(cmd.floor)));
+    const setBase = (b) => { st.prevBase = st.base; st.base = { ...b, floor, since: now }; st.baseAt = now; st.overlay = null; };
     const over = (o) => { st.overlay = { ...o, start: now, pos, count: targets.length }; };
     switch (fx) {
       case "color": setBase({ mode: "solid", color: color([0,80,255]) }); break;
@@ -310,7 +314,8 @@ function baseColor(b, now, x = 0, s = 0, k = 0) {
   const beatMs = 60000 / (b.bpm || 128);
   if (b.mode === "pulse") {                       // golpe en cada beat que decae
     const ph = ((now - b.since) % beatMs) / beatMs;
-    return scale(b.color, 0.25 + 0.75 * Math.pow(1 - ph, 3));
+    const lo = b.floor >= 0 ? b.floor : 0.25;
+    return scale(b.color, lo + (1 - lo) * Math.pow(1 - ph, 3));
   }
   if (b.mode === "breathe") {
     const ph = ((now - b.since) % b.period) / b.period;
@@ -320,13 +325,14 @@ function baseColor(b, now, x = 0, s = 0, k = 0) {
     const beat = Math.floor((now - b.since) / beatMs);
     const ph = ((now - b.since) % beatMs) / beatMs;
     const mine = (b.zone + beat) % 2 === 0;
-    return mine ? scale(b.color, 0.35 + 0.65 * Math.pow(1 - ph, 2)) : scale(b.color2, 0.35);
+    const lo = b.floor >= 0 ? b.floor : 0.35;
+    return mine ? scale(b.color, lo + (1 - lo) * Math.pow(1 - ph, 2)) : scale(b.color2, lo);
   }
   if (b.mode === "wave") {                        // ola que recorre las tiras: una vuelta cada `beats` beats
     const cycle = beatMs * b.beats;
     const ph = ((now - b.since) % cycle) / cycle;
     const v = 0.5 + 0.5 * Math.sin(2 * Math.PI * (x * 1.5 - ph));   // x = posición en la sala
-    return mix(scale(b.color2, 0.25), b.color, Math.pow(v, 2));
+    return mix(scale(b.color2, b.floor >= 0 ? b.floor : 0.25), b.color, Math.pow(v, 2));
   }
   if (b.mode === "twinkle") {                     // destellos aleatorios sobre un fondo tenue
     const slot = Math.floor((now - b.since) / (beatMs / 2));        // nuevo reparto cada medio beat
@@ -338,7 +344,8 @@ function baseColor(b, now, x = 0, s = 0, k = 0) {
   if (b.mode === "chase") {                       // la luz recorre las zonas, una por paso
     const step = Math.floor((now - b.since) / (beatMs * b.beats));
     const ph = ((now - b.since) % (beatMs * b.beats)) / (beatMs * b.beats);
-    return step % b.count === b.pos ? scale(b.color, 0.4 + 0.6 * (1 - ph)) : scale(b.color, 0.06);
+    const lo = b.floor >= 0 ? b.floor : 0.4, off = b.floor >= 0 ? b.floor : 0.06;
+    return step % b.count === b.pos ? scale(b.color, lo + (1 - lo) * (1 - ph)) : scale(b.color, off);
   }
   return b.color;
 }

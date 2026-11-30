@@ -30,7 +30,7 @@ from pathlib import Path
 from .analysis import TrackAnalysis
 from .commands import LightCommand
 
-FORMAT_VERSION = 9   # 9: prebuild solo con Up → Up → drop · 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
+FORMAT_VERSION = 10  # 10: drops con «floor: 0» (oscuridad → luz) · 9: prebuild solo con Up → Up → drop · 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
 
 
 @dataclass
@@ -104,28 +104,30 @@ DEFAULT_RULES: dict[str, object] = {
     "pre_drop": {"fx": "strobe", "params": {"dur_ms": "until_next", "hz": 16}},
     # Subida → drop (Up → Chorus), pedido por el usuario: apagón (`beats` beats antes del drop;
     # el usuario va a probar 2 o 3) y en el drop se encienden con un efecto en movimiento.
+    # `floor: 0` (pedido del usuario: «el Chorus tiene poca pegada; apagar las luces que lucen poco»):
+    # la parte apagada de los efectos queda a oscuras → oscuridad → luz → oscuridad en cada golpe.
     "blackout": {"fx": "off", "params": {}, "beats": 3},
     "drop_hit": {"fx": None, "params": {}},
     "drop_soft": [
-        {"fx": "pulse", "params": {"color": "$primary", "bpm": "live"}},
-        {"fx": "wave", "params": {"color": "$primary", "color2": "$accent", "bpm": "live", "beats": 2}},
+        {"fx": "pulse", "params": {"color": "$primary", "bpm": "live", "floor": 0}},
+        {"fx": "wave", "params": {"color": "$primary", "color2": "$accent", "bpm": "live", "beats": 2, "floor": 0}},
     ],
     "drop_medium": [
-        {"fx": "alternate", "params": {"color": "$primary", "color2": "$accent", "bpm": "live"}},
-        {"fx": "chase", "params": {"color": "$primary", "bpm": "live", "beats": 1}},
+        {"fx": "alternate", "params": {"color": "$primary", "color2": "$accent", "bpm": "live", "floor": 0}},
+        {"fx": "chase", "params": {"color": "$primary", "bpm": "live", "beats": 1, "floor": 0}},
     ],
     "drop_hard": [
-        {"fx": "chase", "params": {"color": "$accent", "bpm": "live", "beats": 0.5}},
-        {"fx": "alternate", "params": {"color": "$accent", "color2": "$primary", "bpm": "live"}},
-        {"fx": "wave", "params": {"color": "$accent", "color2": "$primary", "bpm": "live", "beats": 1}},
+        {"fx": "chase", "params": {"color": "$accent", "bpm": "live", "beats": 0.5, "floor": 0}},
+        {"fx": "alternate", "params": {"color": "$accent", "color2": "$primary", "bpm": "live", "floor": 0}},
+        {"fx": "wave", "params": {"color": "$accent", "color2": "$primary", "bpm": "live", "beats": 1, "floor": 0}},
     ],
     # Minidrops (pedido del usuario): apagón durante el hueco sin bombo (como mucho `beats` beats)
     # y, al volver el bombo, un efecto distinto cada vez (se van alternando las variantes).
     "mini_blackout": {"fx": "off", "params": {}, "beats": 4},
     "mini_drop": [
-        {"fx": "chase", "params": {"color": "$accent", "bpm": "live", "beats": 0.5}},
-        {"fx": "alternate", "params": {"color": "$accent", "color2": "$primary", "bpm": "live"}},
-        {"fx": "wave", "params": {"color": "$accent", "color2": "$secondary", "bpm": "live", "beats": 1}},
+        {"fx": "chase", "params": {"color": "$accent", "bpm": "live", "beats": 0.5, "floor": 0}},
+        {"fx": "alternate", "params": {"color": "$accent", "color2": "$primary", "bpm": "live", "floor": 0}},
+        {"fx": "wave", "params": {"color": "$accent", "color2": "$secondary", "bpm": "live", "beats": 1, "floor": 0}},
     ],
     "outro": {"fx": "wave", "params": {"color": "$primary", "color2": "$secondary", "bpm": "live", "beats": 8}},
 }
