@@ -176,6 +176,14 @@ static uint8_t ownApMac[6] = {0};
 static char boardId[8] = "000000";          // últimos 3 bytes de la MAC, en hexadecimal
 static char hostName[40] = HOSTNAME_PREFIX;
 
+// Potencia de emisión del Wi-Fi (visto en real: «Brownout detector was triggered» al arrancar, al
+// encender el Wi-Fi: el pico de consumo hace caer la tensión del ESP32). Se guarda en NVS («txp»):
+// 0 = alta (19,5 dBm, la de fábrica), 1 = media (13 dBm), 2 = baja (8,5 dBm).
+static uint8_t txLevel = 0;
+static void applyTxPower() {
+  WiFi.setTxPower(txLevel == 2 ? WIFI_POWER_8_5dBm : txLevel == 1 ? WIFI_POWER_13dBm : WIFI_POWER_19_5dBm);
+}
+
 static void makeBoardId() {
   uint64_t mac = ESP.getEfuseMac();         // MAC de fábrica (byte 0 en los bits bajos)
   snprintf(boardId, sizeof(boardId), "%02x%02x%02x", (unsigned)((mac >> 24) & 0xFF),
@@ -211,6 +219,7 @@ static bool connectStation() {
     return false;
   }
   WiFi.mode(WIFI_STA);
+  applyTxPower();
   WiFi.setHostname(hostName);
 #ifdef WIFI_STA_STATIC_IP
   WiFi.config(IPAddress(WIFI_STA_STATIC_IP), IPAddress(WIFI_STA_GATEWAY), IPAddress(WIFI_STA_SUBNET),
@@ -246,6 +255,7 @@ static int findMaster(int found) {
 // en cada placa (sale de su identificador): si arrancan todas a la vez, solo una se hace maestra.
 static bool joinMaster() {
   WiFi.mode(WIFI_STA);
+  applyTxPower();
   WiFi.setHostname(hostName);
   uint32_t backoff = 500 + (uint32_t)(strtoul(boardId, nullptr, 16) % 4000);
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -273,6 +283,7 @@ static bool joinMaster() {
 static void startAccessPoint() {
   // AP + STA: la maestra puede comprobar si otra placa también se ha hecho maestra a la vez.
   WiFi.mode(WIFI_AP_STA);
+  applyTxPower();
   IPAddress ip(WIFI_AP_IP);
   WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
   WiFi.softAP(WIFI_AP_SSID, WIFI_AP_PASSWORD, WIFI_AP_CHANNEL, 0, 8);   // PC + hasta 7 placas
@@ -715,7 +726,7 @@ static void bootAnimation() {
 //   pixels N     puntos de luz de todas las tiras (se guarda; luego ponlo igual en «Mis tiras»)
 //   rojo / verde / azul / blanco / negro   toda la tira de un color fijo
 //   wifi off     apaga el Wi-Fi (para ver si interfiere); «wifi on» reinicia
-//   tx bajo|alto potencia de emisión del Wi-Fi (menos picos de consumo; solo hasta reiniciar)
+//   tx bajo|medio|alto potencia de emisión del Wi-Fi (menos picos de consumo); se guarda
 //   pin N 1|0    pone el pin N fijo a 3,3 V o 0 V para medirlo con el polímetro (deja de
 //                enviar a esa tira hasta reiniciar)
 //   probar N M   sin polímetro: con un cable del pin N al pin M (34 o 35, solo entrada), pone N
@@ -737,10 +748,11 @@ static bool serialCommand(char* line) {
   int n = 0;
   if (!strcmp(line, "?") || !strcmp(line, "help") || !strcmp(line, "ayuda")) {
     Serial.println("Ordenes: khz 400|800 · fps N · pixels N · rojo|verde|azul|blanco|negro · "
-                   "wifi off|on · tx bajo|alto · pin N 1|0 · probar N M · info · v (registro). O un JSON como los de la app.");
+                   "wifi off|on · tx bajo|medio|alto · pin N 1|0 · probar N M · info · v (registro). O un JSON como los de la app.");
     return true;
   }
   if (!strcmp(line, "info")) {
+    Serial.printf("Potencia Wi-Fi: %s\n", txLevel == 2 ? "baja" : txLevel == 1 ? "media" : "alta");
     Serial.printf("Placa %s · %s · %d tiras · %d fps · tira a %s kHz · brillo %d\n", boardId,
                   wifiDisabled ? "Wi-Fi apagado" : (stationMode ? WiFi.localIP().toString().c_str()
                                                                : WiFi.softAPIP().toString().c_str()),
@@ -783,12 +795,13 @@ static bool serialCommand(char* line) {
     Serial.println("Wi-Fi apagado (solo se puede mandar por aquí). «wifi on» lo vuelve a encender");
     return true;
   }
-  if (!strcmp(line, "tx bajo") || !strcmp(line, "tx alto")) {
-    // Si con menos potencia hay menos puntos raros, el Wi-Fi molesta por los picos de consumo
-    // (problema eléctrico: masa, condensadores, conversor de nivel), no por el programa.
-    bool low = !strcmp(line, "tx bajo");
-    WiFi.setTxPower(low ? WIFI_POWER_2dBm : WIFI_POWER_19_5dBm);
-    Serial.printf("Potencia Wi-Fi: %s\n", low ? "mínima (2 dBm)" : "máxima (19,5 dBm)");
+  if (!strcmp(line, "tx bajo") || !strcmp(line, "tx medio") || !strcmp(line, "tx alto")) {
+    // Menos potencia = picos de consumo más pequeños (contra el «brownout» al encender el Wi-Fi).
+    txLevel = !strcmp(line, "tx bajo") ? 2 : (!strcmp(line, "tx medio") ? 1 : 0);
+    prefs.putUChar("txp", txLevel);
+    applyTxPower();
+    Serial.printf("Potencia Wi-Fi: %s (guardada)\n",
+                  txLevel == 2 ? "baja (8,5 dBm)" : txLevel == 1 ? "media (13 dBm)" : "alta (19,5 dBm)");
     return true;
   }
   int pinNum = 0, level = 0;
@@ -847,6 +860,7 @@ void setup() {
   pinMode(STATUS_LED_PIN, OUTPUT);
 
   prefs.begin("rkbx", false);
+  txLevel = prefs.getUChar("txp", 0);           // potencia del Wi-Fi (orden «tx» del monitor)
   loadLayout();                               // el último montaje enviado desde la app
   loadGeometry();                             // y dónde está cada tira en la sala
   loadGlobal();                               // y, con varias placas, qué zonas le tocan
