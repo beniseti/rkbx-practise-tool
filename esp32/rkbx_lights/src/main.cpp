@@ -15,6 +15,7 @@
 #include <FastLED.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_system.h>
 
 #include "config.h"
 #include "lights_core.h"
@@ -884,7 +885,24 @@ void setup() {
   logQueue = xQueueCreate(32, sizeof(LogLine));
 
   bootAnimation();
-  startNetwork();
+
+  // Visto en real: «Brownout detector was triggered» al encender el Wi-Fi → la placa se reinicia
+  // sin parar y no da tiempo a escribir en el monitor. Si el último reinicio fue por brownout:
+  // potencia del Wi-Fi baja (guardada) y unos segundos antes de encenderlo para poder escribir
+  // («wifi off», «tx …», «info»).
+  if (esp_reset_reason() == ESP_RST_BROWNOUT) {
+    txLevel = 2;
+    prefs.putUChar("txp", txLevel);
+    Serial.println("ATENCIÓN: la placa se reinició por falta de tensión (brownout).");
+    Serial.println("Potencia del Wi-Fi puesta en baja. El Wi-Fi se enciende en 10 s:");
+    Serial.println("escribe «wifi off» + Intro para arrancar sin Wi-Fi (y ver si así no se reinicia).");
+    unsigned long until = millis() + 10000;
+    while (millis() < until && !wifiDisabled) {
+      readSerial();
+      delay(20);
+    }
+  }
+  if (!wifiDisabled) startNetwork();
 
   // Reposo hasta que llegue el primer comando: destellos suaves (como lights.idle en la app).
   rl::Command idle;
