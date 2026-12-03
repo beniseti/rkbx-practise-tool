@@ -21,7 +21,7 @@ condensadores, resistencias y fusible.
 | Cables sueltos | **Bornas de tornillo**: una de 2 pines para los 12 V y una de 3 pines por tira | Se puede desmontar una tira sin soldar |
 | ESP32 soldado o en protoboard | **Zócalos hembra** | El ESP32 se cambia sin soldador (vas a cambiar el actual) |
 | Sin protección | **Fusible de 5 A** en el cable de 12 V | Una fuente de 150 W da más de 12 A en un cortocircuito (como el que estropeó una tira) |
-| Condensador del ESP32 «si acaso» | **C3 de 470–1000 µF + C4 de 100 nF** pegados al pin VIN | Contra el «Brownout detector was triggered» |
+| Condensador del ESP32 «si acaso» | **C3a + C3b (2 × 100 µF) + C4 de 100 nF** pegados al pin VIN | Contra el «Brownout detector was triggered» |
 
 > ⚠️ El chip tiene que ser **74HCT245** o **74AHCT245**, con la **T**. Un **74HC245** sin T,
 > alimentado a 5 V, no reconoce los 3,3 V del ESP32 como un «1» fiable.
@@ -40,8 +40,8 @@ El firmware no cambia: las tiras siguen en los GPIO 25, 26, 27 y 14 (4.ª tira o
 | U2 | **74HCT245** (o 74AHCT245), DIP-20 | 1 | |
 | — | Zócalo DIP-20 | 1 | Para no soldar el chip |
 | — | Tira de pines hembra 1×15 (o 1×40 cortada) | 2 | Zócalo del ESP32 |
-| C1 | Electrolítico **1000 µF / 25 V** (10 mm de diámetro, patas a 5 mm) | 1 | Entrada de 12 V de las tiras |
-| C3 | Electrolítico **470–1000 µF / 10 V o más** | 1 | Junto al VIN del ESP32 |
+| C1a, C1b | Electrolítico **100 µF, 16 V o más** (mejor 25 V) | 2 | Entrada de 12 V de las tiras, en paralelo. **Uno de 10 V aquí no vale** |
+| C3a, C3b | Electrolítico **100 µF, 10 V o más** | 2 | Junto al VIN del ESP32, en paralelo |
 | C4 | Cerámico **100 nF** | 1 | Junto al VIN del ESP32 |
 | R1–R4 | Resistencia **330 Ω** de ¼ W (naranja-naranja-marrón) | 3 (o 4) | |
 | — | Cable rígido desnudo de 0,8–1 mm, o hilo de 0,75 mm² pelado | ~50 cm | Pistas de +12 V y GND por debajo |
@@ -107,11 +107,13 @@ Reglas de la placa:
 | J3 tira 2 | +12 **B12**, DATA **B14**, GND **B16** |
 | J4 tira 3 | +12 **B18**, DATA **B20**, GND **B22** |
 | J5 tira 4 (opcional) | +12 **B24**, DATA **B26**, GND **B28** |
-| C1 1000 µF / 25 V | **+ en F14**, − en H14 |
+| C1a 100 µF | **+ en F14**, − en H14 |
+| C1b 100 µF | **+ en F11**, − en H11 |
 | U1 regulador (4 cables cortos o pines) | IN+ **G7**, IN− **I5**, OUT+ **L5**, OUT− **N4** |
 | Zócalo DIP-20 de U2, **muesca hacia abajo** (fila T) | columna izquierda **13** (K–T), columna derecha **16** (K–T); **pin 1 = T16** |
 | R1–R4 330 Ω (tumbadas) | R1 O8–O12 · R2 P8–P12 · R3 Q8–Q12 · R4 R8–R12 |
-| C3 470–1000 µF | **+ en U11**, − en W11 |
+| C3a 100 µF | **+ en U11**, − en W11 |
+| C3b 100 µF | **+ en U8**, − en W8 |
 | C4 100 nF | U16 – W16 |
 | Zócalo izquierdo del ESP32 | columna **18**, filas **I–W** (EN en I18 … VIN en W18) |
 | Zócalo derecho del ESP32 | columna **28**, filas **I–W** (D23 en I28 … 3V3 en W28) |
@@ -140,17 +142,17 @@ Si solo montas 3 tiras, A1 queda conectada al GPIO 14 igualmente (no molesta).
 
 - Fila **E**, de la columna 3 a la 24.
 - Bajadas desde las bornas: B6–E6, B12–E12, B18–E18, B24–E24.
-- J1: E3–G3 · regulador: E7–G7 · C1: E14–F14.
+- J1: E3–G3 · regulador: E7–G7 · C1a: E14–F14 · C1b: E11–F11.
 
 **GND** (cable desnudo grueso):
 
 - Fila **A**, de la columna 10 a la 30 (subidas B10–A10, B16–A16, B22–A22, B28–A28).
 - Columna **30** entera (A30–X30), fila **X** de la columna 3 a la 30, columna **3** de I3 a X3.
 - I3–I5 (regulador IN−), N3–N4 (regulador OUT−).
-- Fila **H** de la columna 14 a la 30 (C1− y barrera), y columna 16 de H16 a O16 (GND y A8–A5 del chip).
+- Fila **H** de la columna 11 a la 30 (C1a−, C1b− y barrera), y columna 16 de H16 a O16 (GND y A8–A5 del chip).
 - Bajo el zócalo: S13–S14, S14–K14, K14–K16 (OE a GND).
 - Fila **V** de la columna 18 a la 30 (los dos GND del ESP32; pasa por debajo del ESP32).
-- C3: W11–X11 · C4: W16–X16.
+- C3a y C3b: W8–W11 y W11–X11 · C4: W16–X16.
 
 **+5 V**:
 
@@ -191,7 +193,7 @@ Borna Jn: +12 → +12 V de la tira · DATA → DIN de la tira (extremo de la fle
 3. Bornas J1–J5.
 4. Pistas gruesas de GND y +12 V con cable desnudo.
 5. Pistas de +5 V y de señal.
-6. Resistencias, C4, C1 y C3 (**fíjate en la polaridad**: la pata corta y la franja son el −).
+6. Resistencias, C4, C1a/C1b y C3a/C3b (**fíjate en la polaridad**: la pata corta y la franja son el −).
 7. Puentes W1–W4.
 8. Regulador U1, **ajustado antes** (apartado 6, paso 3).
 
@@ -204,7 +206,7 @@ D8/E8 (datos junto a los 12 V), V18/U17–W17 (GND junto a 5 V) y N4/N5 (GND jun
 
 **Sin la fuente enchufada** (polímetro en continuidad / Ω):
 
-1. **+12 V ↔ GND** (J1): no debe pitar. Con C1 la lectura sube poco a poco: es normal.
+1. **+12 V ↔ GND** (J1): no debe pitar. Con los condensadores la lectura sube poco a poco: es normal.
 2. **+5 V ↔ GND** (W18 ↔ V18) y **+12 V ↔ +5 V**: no deben pitar.
 3. **DATA de cada borna ↔ +12 V y ↔ GND**: no deben pitar.
 4. **GND**: pita entre J1 GND, los GND de las 4 bornas, V18, V28, K16 y S13.
@@ -237,6 +239,13 @@ un GND y usa solo la roja. Así una punta que resbala no cortocircuita nada (pro
 el regulador del ESP32 actual).
 
 ## 7. Notas
+
+- **Condensadores de 100 µF en lugar de 1000 µF:** con tiras cortas (70 cm, ~14 píxeles cada una)
+  2 × 100 µF en los 12 V es suficiente; lo importante es que estén cerca de las bornas. En el VIN del
+  ESP32, 2 × 100 µF + 100 nF también vale: el «brownout» venía sobre todo del regulador dañado del
+  ESP32 actual. Mira la tensión impresa en cada condensador: en los 12 V tiene que poner **16 V o más**
+  (si solo tienes de 10 V, úsalos todos en el lado de 5 V y deja los 12 V sin condensador hasta tener
+  uno adecuado). Si más adelante consigues uno de 1000 µF, ponlo en C1a y quita C1b.
 
 - **USB y 5 V a la vez:** en la mayoría de los DevKit el USB entra por un diodo, así que puedes programar
   con la placa alimentada. Si tu placa no tiene ese diodo junto al USB, desenchufa la fuente (o quita el

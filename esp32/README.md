@@ -38,7 +38,7 @@ ESP32 GPIO 27 ── 330 Ω ── DIN tira 3
   del ESP32), HV = 5 V (regulador), GND común; GPIO 25/26/27 → LV1-3, HV1-3 → 330 Ω → DIN.
   Es un conversor lento (MOSFET + resistencias de 10 kΩ): suele valer para WS2811 con cables
   cortos; si alguna tira parpadea, prueba el GPIO directo a DIN o un 74AHCT125.
-- Condensador de 1000 µF (16 V o más) entre +12 V y GND en la entrada de las tiras.
+- Condensador de 1000 µF (16 V o más) entre +12 V y GND en la entrada de las tiras (o 2 de 100 µF en paralelo, ver `docs/placa_luces.md`).
 - **Montaje sin reprogramar:** cuántas tiras (1-8), en qué pin va cada una (se elige una vez:
   4, 13, 14, 16-19, 21-23, 25-27, 32 o 33), cuántos píxeles (1-1000; en WS2811 de 12 V, 1 píxel =
   1 chip = 3 LEDs; 70 cm a 60 LEDs/m ≈ 14) y cuántas partes (1-8) tiene cada una se cambia en la

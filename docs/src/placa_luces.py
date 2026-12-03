@@ -46,7 +46,8 @@ for x0, *_ in BORNAS:
     tr(C12, [(x0, 1), (x0, 4)], 7)
 tr(C12, [(2, 4), (2, 6)], 7)          # J1 +
 tr(C12, [(6, 4), (6, 6)], 5)          # U1 IN+
-tr(C12, [(13, 4), (13, 5)], 5)        # C1 +
+tr(C12, [(13, 4), (13, 5)], 5)        # C1a +
+tr(C12, [(10, 4), (10, 5)], 5)        # C1b +
 # GND
 tr(CG, [(9, 0), (29, 0)], 7)
 for x0, *_ in BORNAS:
@@ -60,7 +61,9 @@ tr(CG, [(13, 7), (29, 7)], 5)         # barrera de masa + C1-
 tr(CG, [(15, 7), (15, 14)], 4)        # GND (10) y A8..A5 (9..6) del 74HCT245
 tr(CG, [(12, 18), (13, 18), (13, 10), (14, 10), (15, 10)], 3)   # OE (19) a GND, bajo el zócalo
 tr(CG, [(17, 21), (29, 21)], 4)       # GND del ESP32 (los dos pines GND)
-tr(CG, [(10, 22), (10, 23)], 4)       # C3-
+tr(CG, [(10, 22), (10, 23)], 4)       # C3a-
+tr(CG, [(7, 22), (10, 22)], 4)        # C3b-
+tr(CG, [(10, 7), (13, 7)], 4)         # C1b-
 tr(CG, [(15, 22), (15, 23)], 4)       # C4-
 # +5 V
 tr(C5, [(4, 11), (4, 20), (16, 20)], 5)
@@ -176,10 +179,11 @@ def components_top(X, Y) -> str:
     s.append(text(X(-0.9), Y(7) + 4, "J1", 12, anchor="end", bold=True))
     s.append(text(X(-0.9), Y(7) + 18, "12 V IN", 9, anchor="end"))
     # C1
-    s.append(f'<circle cx="{X(13)}" cy="{Y(6)}" r="{P*2.0}" fill="#4c6ef5" opacity="0.35" stroke="#364fc7" stroke-width="2"/>')
-    s.append(text(X(13) + P*0.55, Y(5) + 4, "+", 13, bold=True, color="#c92a2a"))
-    s.append(text(X(10.6), Y(6) + 4, "C1", 12, anchor="end", bold=True))
-    s.append(text(X(10.6), Y(6) + 17, "1000µF 25V", 9, anchor="end"))
+    for cx, lab in ((13, "C1a"), (10, "C1b")):
+        s.append(f'<circle cx="{X(cx)}" cy="{Y(6)}" r="{P*1.3}" fill="#4c6ef5" opacity="0.35" stroke="#364fc7" stroke-width="2"/>')
+        s.append(text(X(cx) + P*0.55, Y(5) + 4, "+", 12, bold=True, color="#c92a2a"))
+        s.append(text(X(cx), Y(6) + 4, lab, 10, bold=True))
+    s.append(text(X(11.5), Y(7.9), "C1a+C1b: 100µF ≥16V", 9, bold=True))
     # U1 regulador (módulo)
     s.append(f'<rect x="{X(7.4)}" y="{Y(8.4)}" width="{P*3.8}" height="{P*4.2}" rx="4" fill="#fff" opacity="0.8" stroke="#495057" stroke-dasharray="5 3" stroke-width="2"/>')
     s.append(text(X(9.3), Y(9.8), "U1", 12, bold=True))
@@ -214,11 +218,11 @@ def components_top(X, Y) -> str:
         s.append(text(X(9.9), Y(y) + 4, f"R{i+1}", 9, bold=True))
     s.append(text(X(9), Y(13.35), "R1–R4: 330 Ω", 9, bold=True))
     # C3, C4
-    s.append(f'<circle cx="{X(10)}" cy="{Y(21)}" r="{P*1.55}" fill="#4c6ef5" opacity="0.35" stroke="#364fc7" stroke-width="2"/>')
-    s.append(text(X(10) + P*0.6, Y(20) + 4, "+", 12, bold=True, color="#c92a2a"))
-    s.append(text(X(8.2), Y(21) + 4, "C3", 11, anchor="end", bold=True))
-    s.append(text(X(8.2), Y(21) + 16, "470–1000µF", 8, anchor="end"))
-    s.append(text(X(8.2), Y(21) + 26, "≥10 V", 8, anchor="end"))
+    for cx, lab in ((10, "C3a"), (7, "C3b")):
+        s.append(f'<circle cx="{X(cx)}" cy="{Y(21)}" r="{P*1.3}" fill="#4c6ef5" opacity="0.35" stroke="#364fc7" stroke-width="2"/>')
+        s.append(text(X(cx) + P*0.55, Y(20) + 4, "+", 12, bold=True, color="#c92a2a"))
+        s.append(text(X(cx), Y(21) + 4, lab, 10, bold=True))
+    s.append(text(X(8.5), Y(23) + 2, "C3a+C3b: 100µF ≥10V", 9, bold=True))
     s.append(f'<rect x="{X(15) - 6}" y="{Y(20) + 4}" width="12" height="{P*2 - 8}" rx="5" fill="#fab005" stroke="#a36200"/>')
     s.append(text(X(14.6), Y(21) + 3, "C4", 9, anchor="end", bold=True))
     s.append(text(X(14.6), Y(21) + 13, "100nF", 8, anchor="end"))
@@ -276,9 +280,11 @@ def components_ghost(X, Y) -> str:
                                ((4, 11), "U1 OUT+", C5), ((3, 13), "U1 OUT−", CG)]:
         s.append(f'<rect x="{X(px)-7}" y="{Y(py)-7}" width="14" height="14" fill="none" stroke="{col}" stroke-width="2"/>')
         s.append(text(X(px) - 10, Y(py) + 4, lab, 8, anchor="start", color=col, bold=True))
-    s.append(text(X(13) + 9, Y(5) + 4, "C1+", 8, anchor="end", color=C12, bold=True))
-    s.append(text(X(13) + 9, Y(7) + 13, "C1−", 8, anchor="end", color=CG, bold=True))
-    s.append(text(X(10) - 9, Y(20) - 6, "C3+", 8, anchor="start", color=C5, bold=True))
+    for cx, lab in ((13, "C1a"), (10, "C1b")):
+        s.append(text(X(cx), Y(5) + 15, lab + "+", 7.5, color=C12, bold=True))
+        s.append(text(X(cx), Y(7) + 13, lab + "−", 7.5, color=CG, bold=True))
+    for cx, lab in ((10, "C3a"), (7, "C3b")):
+        s.append(text(X(cx), Y(20) - 6, lab + "+", 7.5, color=C5, bold=True))
     s.append(text(X(15) + 6, Y(22) + 13, "C4", 8, anchor="middle", color="#495057", bold=True))
     a, b = sorted([X(12), X(15)])
     s.append(f'<rect x="{a - P*0.55}" y="{Y(10) - P*0.6}" width="{b - a + P*1.1}" height="{P*10.2}" {g}/>')
@@ -397,8 +403,8 @@ def schematic_svg() -> str:
     s.append(f'<line x1="430" y1="160" x2="470" y2="160" stroke="#000" stroke-width="3"/>')
     s.append(f'<path d="M430,174 Q450,164 470,174" fill="none" stroke="#000" stroke-width="3"/>')
     s.append(text(476, 158, "+", 13, anchor="start", bold=True, color=C12))
-    s.append(text(482, 172, "C1 1000 µF / 25 V", 12, anchor="start", bold=True))
-    s.append(text(482, 188, "(junto a las bornas de las tiras)", 10.5, anchor="start", color="#495057"))
+    s.append(text(482, 172, "C1a + C1b: 2 × 100 µF / ≥16 V", 12, anchor="start", bold=True))
+    s.append(text(482, 188, "en paralelo, junto a las bornas de las tiras", 10.5, anchor="start", color="#495057"))
     s.append(wire([(450, 170), (450, GY)], CG, 3))
     # Regulador
     s.append(dot(560, R12, C12))
@@ -420,8 +426,8 @@ def schematic_svg() -> str:
     s.append(f'<path d="M600,469 Q620,459 640,469" fill="none" stroke="#000" stroke-width="3"/>')
     s.append(text(596, 452, "+", 13, anchor="end", bold=True, color=C12))
     s.append(wire([(620, 466), (620, GY)], CG, 3))
-    s.append(text(612, 495, "C3", 12, anchor="end", bold=True))
-    s.append(text(612, 510, "470–1000 µF", 10.5, anchor="end"))
+    s.append(text(612, 495, "C3a + C3b", 12, anchor="end", bold=True))
+    s.append(text(612, 510, "2 × 100 µF", 10.5, anchor="end"))
     s.append(text(612, 524, "≥10 V", 10.5, anchor="end"))
     s.append(wire([(690, 420), (690, 455)], C5, 3))
     s.append(f'<line x1="672" y1="455" x2="708" y2="455" stroke="#000" stroke-width="3"/>')
