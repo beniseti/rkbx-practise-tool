@@ -18,7 +18,7 @@ La lógica de los efectos (`src/lights_core.cpp`) no depende de Arduino y se pru
 
 ![Esquema de montaje](../docs/montaje_luces.png)
 
-**Placa de puntos** (fusible, bornas, ESP32 en zócalo, 74HCT245, 330 Ω, condensadores) con lista de material y
+**Placa de puntos** (5 × 7 cm, ESP32 de 38 pines, 74HCT245, 330 Ω; +12 V y GND de las tiras en dos empalmes) con lista de material y
 comprobaciones con el polímetro: [`docs/placa_luces.md`](../docs/placa_luces.md).
 
 ```
@@ -38,7 +38,7 @@ ESP32 GPIO 27 ── 330 Ω ── DIN tira 3
   del ESP32), HV = 5 V (regulador), GND común; GPIO 25/26/27 → LV1-3, HV1-3 → 330 Ω → DIN.
   Es un conversor lento (MOSFET + resistencias de 10 kΩ): suele valer para WS2811 con cables
   cortos; si alguna tira parpadea, prueba el GPIO directo a DIN o un 74AHCT125.
-- Condensador de 1000 µF (16 V o más) entre +12 V y GND en la entrada de las tiras (o 2 de 100 µF en paralelo, ver `docs/placa_luces.md`).
+- Condensador de 100–1000 µF (16 V o más) entre +12 V y GND en la entrada de cada tira (opcional; ver `docs/placa_luces.md`).
 - **Montaje sin reprogramar:** cuántas tiras (1-8), en qué pin va cada una (se elige una vez:
   4, 13, 14, 16-19, 21-23, 25-27, 32 o 33), cuántos píxeles (1-1000; en WS2811 de 12 V, 1 píxel =
   1 chip = 3 LEDs; 70 cm a 60 LEDs/m ≈ 14) y cuántas partes (1-8) tiene cada una se cambia en la

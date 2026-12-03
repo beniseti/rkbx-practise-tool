@@ -1,217 +1,187 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1130" width="1500" height="1130" font-family="Segoe UI, Arial, sans-serif" font-size="13">
-<rect width="1500" height="1130" fill="#ffffff"/>
-<text x="20" y="32" text-anchor="start" font-size="21" fill="#000" font-weight="bold" >Esquema eléctrico: luces con ESP32 + 74HCT245 + tiras WS2811 de 12 V</text>
-<text x="20" y="54" text-anchor="start" font-size="13" fill="#495057" >Masa común: todo lo negro va unido. Los 12 V solo tocan: fusible, J1, C1, entrada del regulador y el +12 V de las tiras.</text>
-<rect x="30" y="90" width="150" height="100" rx="8" fill="#fff3bf" stroke="#495057" stroke-width="2"/>
-<text x="105.0" y="112" text-anchor="middle" font-size="15" fill="#000" font-weight="bold" >Fuente</text>
-<text x="105.0" y="132" text-anchor="middle" font-size="11.5" fill="#495057" >12 V · 150 W</text>
-<text x="105.0" y="148" text-anchor="middle" font-size="11.5" fill="#495057" >(medida 11,8 V)</text>
-<polyline points="180,110 215,110" fill="none" stroke="#d62828" stroke-width="5" stroke-linejoin="round"/>
-<rect x="215" y="98" width="60" height="24" rx="12" fill="#fff" stroke="#d62828" stroke-width="3"/>
-<text x="245" y="115" text-anchor="middle" font-size="11" fill="#000" font-weight="bold" >F1 5 A</text>
-<text x="245" y="90" text-anchor="middle" font-size="10" fill="#495057" >fusible lento, en el cable</text>
-<polyline points="275,110 330,110" fill="none" stroke="#d62828" stroke-width="5" stroke-linejoin="round"/>
-<rect x="330" y="92" width="40" height="90" rx="4" fill="#d0ebff" stroke="#1971c2" stroke-width="2"/>
-<text x="350" y="196" text-anchor="middle" font-size="12" fill="#000" font-weight="bold" >J1</text>
-<text x="350" y="210" text-anchor="middle" font-size="10" fill="#495057" >borna 2 p.</text>
-<polyline points="60,190 60,880" fill="none" stroke="#222222" stroke-width="5" stroke-linejoin="round"/>
-<polyline points="330,160 310,160 310,880" fill="none" stroke="#222222" stroke-width="5" stroke-linejoin="round"/>
-<polyline points="370,110 1470,110" fill="none" stroke="#d62828" stroke-width="6" stroke-linejoin="round"/>
-<text x="700" y="100" text-anchor="middle" font-size="14" fill="#d62828" font-weight="bold" >+12 V</text>
-<circle cx="450" cy="110" r="4.5" fill="#d62828"/>
-<polyline points="450,110 450,160" fill="none" stroke="#d62828" stroke-width="3" stroke-linejoin="round"/>
-<line x1="430" y1="160" x2="470" y2="160" stroke="#000" stroke-width="3"/>
-<path d="M430,174 Q450,164 470,174" fill="none" stroke="#000" stroke-width="3"/>
-<text x="476" y="158" text-anchor="start" font-size="13" fill="#d62828" font-weight="bold" >+</text>
-<text x="482" y="172" text-anchor="start" font-size="12" fill="#000" font-weight="bold" >C1a + C1b: 2 × 100 µF / ≥16 V</text>
-<text x="482" y="188" text-anchor="start" font-size="10.5" fill="#495057" >en paralelo, junto a las bornas de las tiras</text>
-<polyline points="450,170 450,880" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<circle cx="560" cy="110" r="4.5" fill="#d62828"/>
-<polyline points="560,110 560,250" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linejoin="round"/>
-<rect x="500" y="250" width="170" height="110" rx="8" fill="#e7f5ff" stroke="#495057" stroke-width="2"/>
-<text x="585.0" y="272" text-anchor="middle" font-size="15" fill="#000" font-weight="bold" >U1 regulador</text>
-<text x="585.0" y="292" text-anchor="middle" font-size="11.5" fill="#495057" >DC-DC 12 V → 5 V</text>
-<text x="585.0" y="308" text-anchor="middle" font-size="11.5" fill="#495057" >≥ 1 A (mejor 2–3 A)</text>
-<text x="585.0" y="324" text-anchor="middle" font-size="11.5" fill="#495057" >ajústalo a 5,0–5,1 V</text>
-<text x="548" y="245" text-anchor="end" font-size="10" fill="#d62828" font-weight="bold" >IN+</text>
-<polyline points="530,360 530,880" fill="none" stroke="#222222" stroke-width="3.5" stroke-linejoin="round"/>
-<text x="524" y="376" text-anchor="end" font-size="10" fill="#222222" font-weight="bold" >IN− / OUT−</text>
-<polyline points="670,305 760,305" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
-<text x="676" y="298" text-anchor="start" font-size="10" fill="#f08c00" font-weight="bold" >OUT+ 5 V</text>
-<polyline points="760,305 760,600" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
-<circle cx="760" cy="420" r="4.5" fill="#f08c00"/>
-<polyline points="760,420 620,420 620,455" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
-<line x1="600" y1="455" x2="640" y2="455" stroke="#000" stroke-width="3"/>
-<path d="M600,469 Q620,459 640,469" fill="none" stroke="#000" stroke-width="3"/>
-<text x="596" y="452" text-anchor="end" font-size="13" fill="#d62828" font-weight="bold" >+</text>
-<polyline points="620,466 620,880" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<text x="612" y="495" text-anchor="end" font-size="12" fill="#000" font-weight="bold" >C3a + C3b</text>
-<text x="612" y="510" text-anchor="end" font-size="10.5" fill="#000" >2 × 100 µF</text>
-<text x="612" y="524" text-anchor="end" font-size="10.5" fill="#000" >≥10 V</text>
-<polyline points="690,420 690,455" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
-<line x1="672" y1="455" x2="708" y2="455" stroke="#000" stroke-width="3"/>
-<line x1="672" y1="465" x2="708" y2="465" stroke="#000" stroke-width="3"/>
-<polyline points="690,465 690,880" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<text x="714" y="495" text-anchor="start" font-size="11" fill="#000" font-weight="bold" >C4 100 nF</text>
-<rect x="820" y="250" width="210" height="330" rx="8" fill="#e7f5ff" stroke="#1864ab" stroke-width="2"/>
-<text x="925.0" y="272" text-anchor="middle" font-size="15" fill="#000" font-weight="bold" >ESP32 DevKit</text>
-<text x="925.0" y="292" text-anchor="middle" font-size="11.5" fill="#495057" >(30 pines, en zócalo)</text>
-<polyline points="760,540 820,540" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
-<text x="828" y="544" text-anchor="start" font-size="12" fill="#f08c00" font-weight="bold" >VIN (5V)</text>
-<polyline points="925,580 925,880" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
-<text x="932" y="570" text-anchor="start" font-size="12" fill="#222222" font-weight="bold" >GND</text>
-<text x="925" y="490" text-anchor="middle" font-size="10" fill="#495057" >3V3: no se usa (solo para medir)</text>
-<text x="1022" y="314" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold" >GPIO 25</text>
-<text x="1022" y="349" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold" >GPIO 26</text>
-<text x="1022" y="384" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold" >GPIO 27</text>
-<text x="1022" y="419" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold" >GPIO 14</text>
-<rect x="1110" y="270" width="150" height="330" rx="6" fill="#f1f3f5" stroke="#343a40" stroke-width="2"/>
-<text x="1185" y="294" text-anchor="middle" font-size="14" fill="#000" font-weight="bold" >U2 74HCT245</text>
-<text x="1185" y="262" text-anchor="middle" font-size="10" fill="#495057" >(zócalo DIP-20, VCC 5 V)</text>
-<polyline points="1030,310 1110,310" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1116" y="314" text-anchor="start" font-size="11" fill="#000" >5 A4</text>
-<text x="1254" y="314" text-anchor="end" font-size="11" fill="#000" >15 B4</text>
-<polyline points="1030,345 1110,345" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1116" y="349" text-anchor="start" font-size="11" fill="#000" >4 A3</text>
-<text x="1254" y="349" text-anchor="end" font-size="11" fill="#000" >16 B3</text>
-<polyline points="1030,380 1110,380" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1116" y="384" text-anchor="start" font-size="11" fill="#000" >3 A2</text>
-<text x="1254" y="384" text-anchor="end" font-size="11" fill="#000" >17 B2</text>
-<polyline points="1030,415 1110,415" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1116" y="419" text-anchor="start" font-size="11" fill="#000" >2 A1</text>
-<text x="1254" y="419" text-anchor="end" font-size="11" fill="#000" >18 B1</text>
-<text x="1116" y="456" text-anchor="start" font-size="11" fill="#000" >6–9 A5…A8</text>
-<polyline points="1110,452 1080,452 1080,880" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<text x="1076" y="470" text-anchor="end" font-size="10" fill="#222222" >a GND</text>
-<text x="1116" y="500" text-anchor="start" font-size="11" fill="#000" >10 GND</text>
-<polyline points="1110,496 1080,496" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<text x="1254" y="456" text-anchor="end" font-size="11" fill="#000" >1 DIR</text>
-<text x="1254" y="500" text-anchor="end" font-size="11" fill="#000" >20 VCC</text>
-<text x="1254" y="544" text-anchor="end" font-size="11" fill="#000" >19 OE</text>
-<line x1="1226" y1="532" x2="1254" y2="532" stroke="#000" stroke-width="1.2"/>
-<polyline points="1260,452 1285,452 1285,640 760,640 760,600" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1260,496 1285,496" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
-<circle cx="1285" cy="496" r="4.5" fill="#f08c00"/>
-<text x="1292" y="470" text-anchor="start" font-size="10" fill="#f08c00" >DIR y VCC a 5 V</text>
-<polyline points="1260,540 1275,540 1275,600 1185,600 1185,880" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<text x="1280" y="586" text-anchor="start" font-size="10" fill="#222222" >OE a GND</text>
-<path d="M1240,600 a10,10 0 0 1 20,0" fill="#fff" stroke="#343a40"/>
-<polyline points="1260,310 1310,310" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1310" y="302" width="44" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1332" y="314" text-anchor="middle" font-size="10" fill="#000" font-weight="bold" >R1</text>
-<polyline points="1354,310 1372,310" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1260,345 1310,345" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1310" y="337" width="44" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1332" y="349" text-anchor="middle" font-size="10" fill="#000" font-weight="bold" >R2</text>
-<polyline points="1354,345 1372,345" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1260,380 1310,380" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1310" y="372" width="44" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1332" y="384" text-anchor="middle" font-size="10" fill="#000" font-weight="bold" >R3</text>
-<polyline points="1354,380 1372,380" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1260,415 1310,415" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1310" y="407" width="44" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1332" y="419" text-anchor="middle" font-size="10" fill="#000" font-weight="bold" >R4</text>
-<polyline points="1354,415 1372,415" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<text x="1332" y="290" text-anchor="middle" font-size="11" fill="#000" font-weight="bold" >330 Ω</text>
-<text x="1000" y="917" text-anchor="start" font-size="12" fill="#000" font-weight="bold" >Bornas J2–J5 (+12 V · DATA · GND) → tiras (entrada DIN)</text>
-<rect x="1000" y="935" width="64" height="30" rx="3" fill="#2f9e44" stroke="#1b5e20"/>
-<text x="1032" y="954" text-anchor="middle" font-size="12" fill="#fff" font-weight="bold" >J2</text>
-<text x="1072" y="947" text-anchor="start" font-size="9" fill="#d62828" font-weight="bold" >+12</text>
-<text x="1072" y="957" text-anchor="start" font-size="9" fill="#2b8a3e" font-weight="bold" >DAT</text>
-<text x="1072" y="967" text-anchor="start" font-size="9" fill="#222222" font-weight="bold" >GND</text>
-<rect x="1110" y="939" width="300" height="22" rx="3" fill="#212529"/>
-<circle cx="1122.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1142.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1163.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1183.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1204.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1224.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1245.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1265.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1286.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1306.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1327.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1347.5" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1368.0" cy="950" r="5" fill="#ffd43b"/>
-<circle cx="1388.5" cy="950" r="5" fill="#ffd43b"/>
-<text x="1260" y="975" text-anchor="middle" font-size="9.5" fill="#495057" >Tira 1 (GPIO 25) · 70 cm · ~14 píxeles · BRG</text>
-<rect x="1000" y="977" width="64" height="30" rx="3" fill="#2f9e44" stroke="#1b5e20"/>
-<text x="1032" y="996" text-anchor="middle" font-size="12" fill="#fff" font-weight="bold" >J3</text>
-<text x="1072" y="989" text-anchor="start" font-size="9" fill="#d62828" font-weight="bold" >+12</text>
-<text x="1072" y="999" text-anchor="start" font-size="9" fill="#2b8a3e" font-weight="bold" >DAT</text>
-<text x="1072" y="1009" text-anchor="start" font-size="9" fill="#222222" font-weight="bold" >GND</text>
-<rect x="1110" y="981" width="300" height="22" rx="3" fill="#212529"/>
-<circle cx="1122.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1142.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1163.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1183.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1204.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1224.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1245.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1265.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1286.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1306.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1327.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1347.5" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1368.0" cy="992" r="5" fill="#ffd43b"/>
-<circle cx="1388.5" cy="992" r="5" fill="#ffd43b"/>
-<text x="1260" y="1017" text-anchor="middle" font-size="9.5" fill="#495057" >Tira 2 (GPIO 26) · 70 cm · ~14 píxeles · BRG</text>
-<rect x="1000" y="1019" width="64" height="30" rx="3" fill="#2f9e44" stroke="#1b5e20"/>
-<text x="1032" y="1038" text-anchor="middle" font-size="12" fill="#fff" font-weight="bold" >J4</text>
-<text x="1072" y="1031" text-anchor="start" font-size="9" fill="#d62828" font-weight="bold" >+12</text>
-<text x="1072" y="1041" text-anchor="start" font-size="9" fill="#2b8a3e" font-weight="bold" >DAT</text>
-<text x="1072" y="1051" text-anchor="start" font-size="9" fill="#222222" font-weight="bold" >GND</text>
-<rect x="1110" y="1023" width="300" height="22" rx="3" fill="#212529"/>
-<circle cx="1122.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1142.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1163.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1183.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1204.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1224.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1245.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1265.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1286.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1306.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1327.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1347.5" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1368.0" cy="1034" r="5" fill="#ffd43b"/>
-<circle cx="1388.5" cy="1034" r="5" fill="#ffd43b"/>
-<text x="1260" y="1059" text-anchor="middle" font-size="9.5" fill="#495057" >Tira 3 (GPIO 27) · 70 cm · ~14 píxeles · BRG</text>
-<rect x="1000" y="1061" width="64" height="30" rx="3" fill="#2f9e44" stroke="#1b5e20"/>
-<text x="1032" y="1080" text-anchor="middle" font-size="12" fill="#fff" font-weight="bold" >J5</text>
-<text x="1072" y="1073" text-anchor="start" font-size="9" fill="#d62828" font-weight="bold" >+12</text>
-<text x="1072" y="1083" text-anchor="start" font-size="9" fill="#2b8a3e" font-weight="bold" >DAT</text>
-<text x="1072" y="1093" text-anchor="start" font-size="9" fill="#222222" font-weight="bold" >GND</text>
-<rect x="1110" y="1065" width="300" height="22" rx="3" fill="#212529"/>
-<circle cx="1122.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1142.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1163.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1183.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1204.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1224.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1245.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1265.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1286.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1306.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1327.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1347.5" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1368.0" cy="1076" r="5" fill="#ffd43b"/>
-<circle cx="1388.5" cy="1076" r="5" fill="#ffd43b"/>
-<text x="1260" y="1101" text-anchor="middle" font-size="9.5" fill="#495057" >Tira 4 (GPIO 14) · 70 cm · ~14 píxeles · BRG</text>
-<polyline points="1372,310 1440,310" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<polyline points="1372,345 1440,345" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<polyline points="1372,380 1440,380" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<polyline points="1372,415 1440,415" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<polyline points="1440,310 1440,905" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="1446" y="480" text-anchor="start" font-size="11" fill="#2b8a3e" transform="rotate(90 1446 480)">DATA → J2…J5</text>
-<polyline points="1470,110 1470,905" fill="none" stroke="#d62828" stroke-width="4" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="1464" y="200" text-anchor="end" font-size="11" fill="#d62828" >+12 V → J2…J5</text>
-<polyline points="40,880 1400,880" fill="none" stroke="#222222" stroke-width="6" stroke-linejoin="round"/>
-<polyline points="1400,880 1400,905" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="1394" y="900" text-anchor="end" font-size="11" fill="#222222" >GND → J2…J5</text>
-<text x="240" y="906" text-anchor="start" font-size="14" fill="#000" font-weight="bold" >GND común (fuente, J1, C1, regulador, C3, C4, ESP32, U2 y las 4 tiras)</text>
-<text x="30" y="950" text-anchor="start" font-size="12.5" fill="#000" >• 74HCT245 (o 74AHCT245): con «T» acepta los 3,3 V del ESP32 como «1». Un 74HC245 SIN «T» no sirve.</text>
-<text x="30" y="974" text-anchor="start" font-size="12.5" fill="#000" >• R1–R4 (330 Ω) lo más cerca posible de U2. Cables de datos cortos (≤ 1–2 m) hasta la tira.</text>
-<text x="30" y="998" text-anchor="start" font-size="12.5" fill="#000" >• Nunca 12 V en el ESP32, en U2 ni en las líneas de datos. Nada de 12 V cerca de los pines del ESP32.</text>
-<text x="30" y="1022" text-anchor="start" font-size="12.5" fill="#000" >• Regulador ajustable: pon 5,0–5,1 V ANTES de conectar su salida a la placa.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1000" width="1500" height="1000" font-family="Segoe UI, Arial, sans-serif" font-size="13">
+<rect width="1500" height="1000" fill="#ffffff"/>
+<text x="20" y="32" text-anchor="start" font-size="21" fill="#000" font-weight="bold">Esquema: +12 V y GND de las tiras juntos en dos empalmes; la placa solo lleva 5 V y datos</text>
+<text x="20" y="54" text-anchor="start" font-size="13" fill="#495057">Masa común: todo lo negro acaba en el empalme GND. Por la placa de puntos no pasan 12 V.</text>
+<rect x="30" y="90" width="150" height="95" rx="8" fill="#fff3bf" stroke="#495057" stroke-width="2"/>
+<text x="105.0" y="112" text-anchor="middle" font-size="15" fill="#000" font-weight="bold">Fuente</text>
+<text x="105.0" y="132" text-anchor="middle" font-size="11.5" fill="#495057">12 V · 150 W</text>
+<polyline points="180,120 215,120" fill="none" stroke="#d62828" stroke-width="5" stroke-linejoin="round"/>
+<rect x="215" y="108" width="62" height="24" rx="12" fill="#fff" stroke="#d62828" stroke-width="3"/>
+<text x="246" y="125" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">F1 5 A</text>
+<polyline points="277,120 330,120" fill="none" stroke="#d62828" stroke-width="5" stroke-linejoin="round"/>
+<polyline points="180,165 330,165" fill="none" stroke="#222222" stroke-width="5" stroke-linejoin="round"/>
+<rect x="330" y="100" width="150" height="38" rx="6" fill="#ffe3e3" stroke="#d62828" stroke-width="2.5"/>
+<text x="405" y="125" text-anchor="middle" font-size="13" fill="#d62828" font-weight="bold">Empalme +12 V</text>
+<rect x="330" y="153" width="150" height="38" rx="6" fill="#e9ecef" stroke="#222222" stroke-width="2.5"/>
+<text x="405" y="177" text-anchor="middle" font-size="13" fill="#000" font-weight="bold">Empalme GND</text>
+<text x="405" y="222" text-anchor="middle" font-size="10.5" fill="#495057">Wago 221 o regleta: todos los +12 V</text>
+<text x="405" y="237" text-anchor="middle" font-size="10.5" fill="#495057">en uno, todos los GND en otro</text>
+<polyline points="480,120 560,120 560,300" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linejoin="round"/>
+<polyline points="480,171 520,171 520,300" fill="none" stroke="#222222" stroke-width="3.5" stroke-linejoin="round"/>
+<rect x="470" y="300" width="200" height="100" rx="8" fill="#e7f5ff" stroke="#495057" stroke-width="2"/>
+<text x="570.0" y="322" text-anchor="middle" font-size="15" fill="#000" font-weight="bold">U1 regulador</text>
+<text x="570.0" y="342" text-anchor="middle" font-size="11.5" fill="#495057">DC-DC 12 V → 5 V, ≥ 1 A</text>
+<text x="570.0" y="358" text-anchor="middle" font-size="11.5" fill="#495057">fuera de la placa</text>
+<text x="570.0" y="374" text-anchor="middle" font-size="11.5" fill="#495057">ajústalo a 5,0–5,1 V</text>
+<text x="566" y="292" text-anchor="start" font-size="10" fill="#d62828" font-weight="bold">IN+</text>
+<text x="514" y="292" text-anchor="end" font-size="10" fill="#222222" font-weight="bold">IN−</text>
+<polyline points="670,330 760,330" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
+<text x="676" y="322" text-anchor="start" font-size="10" fill="#f08c00" font-weight="bold">OUT+</text>
+<polyline points="670,375 720,375 720,470 760,470" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
+<text x="676" y="390" text-anchor="start" font-size="10" fill="#222222" font-weight="bold">OUT−</text>
+<rect x="760" y="310" width="40" height="180" rx="4" fill="#d0ebff" stroke="#1971c2" stroke-width="2"/>
+<text x="780" y="510" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">J1</text>
+<polyline points="800,330 860,330 860,420" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
+<polyline points="800,470 845,470 845,800" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
+<text x="870" y="322" text-anchor="start" font-size="13" fill="#f08c00" font-weight="bold">+5 V</text>
+<rect x="740" y="270" width="745" height="580" rx="12" fill="none" stroke="#868e96" stroke-dasharray="8 5" stroke-width="2"/>
+<text x="1475" y="292" text-anchor="end" font-size="13" fill="#495057" font-weight="bold">PLACA DE PUNTOS 5 × 7 cm</text>
+<circle cx="860" cy="420" r="5" fill="#f08c00"/>
+<polyline points="860,420 1030,420" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="885,420 885,450" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<line x1="869" y1="450" x2="901" y2="450" stroke="#000" stroke-width="3"/>
+<path d="M869,463 Q885,454 901,463" fill="none" stroke="#000" stroke-width="3"/>
+<text x="865" y="448" text-anchor="end" font-size="13" fill="#c92a2a" font-weight="bold">+</text>
+<text x="885" y="490" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">C3a</text>
+<text x="885" y="505" text-anchor="middle" font-size="10" fill="#495057">100 µF ≥10 V</text>
+<polyline points="885,462 885,475" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="885,512 885,800" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="960,420 960,450" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<line x1="944" y1="450" x2="976" y2="450" stroke="#000" stroke-width="3"/>
+<path d="M944,463 Q960,454 976,463" fill="none" stroke="#000" stroke-width="3"/>
+<text x="940" y="448" text-anchor="end" font-size="13" fill="#c92a2a" font-weight="bold">+</text>
+<text x="960" y="490" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">C3b</text>
+<text x="960" y="505" text-anchor="middle" font-size="10" fill="#495057">100 µF ≥10 V</text>
+<polyline points="960,462 960,475" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="960,512 960,800" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1030,420 1030,450" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<line x1="1014" y1="450" x2="1046" y2="450" stroke="#000" stroke-width="3"/>
+<line x1="1014" y1="460" x2="1046" y2="460" stroke="#000" stroke-width="3"/>
+<text x="1030" y="490" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">C4</text>
+<text x="1030" y="505" text-anchor="middle" font-size="10" fill="#495057">100 nF</text>
+<polyline points="1030,462 1030,475" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1030,512 1030,800" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1030,420 1065,420 1065,360 1090,360" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
+<rect x="1090" y="330" width="150" height="300" rx="8" fill="#e7f5ff" stroke="#1864ab" stroke-width="2"/>
+<text x="1165.0" y="352" text-anchor="middle" font-size="15" fill="#000" font-weight="bold">ESP32</text>
+<text x="1165.0" y="372" text-anchor="middle" font-size="11.5" fill="#495057">DevKit 38 pines</text>
+<text x="1098" y="364" text-anchor="start" font-size="12" fill="#f08c00" font-weight="bold">5V</text>
+<polyline points="1165,630 1165,800" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
+<text x="1172" y="622" text-anchor="start" font-size="12" fill="#222222" font-weight="bold">GND</text>
+<text x="1234" y="424" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 25</text>
+<text x="1234" y="459" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 26</text>
+<text x="1234" y="494" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 27</text>
+<text x="1234" y="529" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 14</text>
+<rect x="1290" y="390" width="120" height="280" rx="6" fill="#f1f3f5" stroke="#343a40" stroke-width="2"/>
+<text x="1350" y="382" text-anchor="middle" font-size="12.5" fill="#000" font-weight="bold">U2 74HCT245</text>
+<polyline points="1240,420 1290,420" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="424" text-anchor="start" font-size="10.5" fill="#000">2 A1</text>
+<text x="1405" y="424" text-anchor="end" font-size="10.5" fill="#000">18 B1</text>
+<polyline points="1240,455 1290,455" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="459" text-anchor="start" font-size="10.5" fill="#000">3 A2</text>
+<text x="1405" y="459" text-anchor="end" font-size="10.5" fill="#000">17 B2</text>
+<polyline points="1240,490 1290,490" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="494" text-anchor="start" font-size="10.5" fill="#000">4 A3</text>
+<text x="1405" y="494" text-anchor="end" font-size="10.5" fill="#000">16 B3</text>
+<polyline points="1240,525 1290,525" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="529" text-anchor="start" font-size="10.5" fill="#000">5 A4</text>
+<text x="1405" y="529" text-anchor="end" font-size="10.5" fill="#000">15 B4</text>
+<text x="1295" y="572" text-anchor="start" font-size="10" fill="#000">6–9 A5…A8</text>
+<text x="1295" y="586" text-anchor="start" font-size="10" fill="#000">10 GND</text>
+<polyline points="1290,578 1268,578 1268,800" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="615" text-anchor="start" font-size="10" fill="#f08c00" font-weight="bold">1 DIR, 20 VCC</text>
+<polyline points="1290,611 1280,611 1280,700 1065,700 1065,420" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<text x="1295" y="650" text-anchor="start" font-size="10" fill="#000">19 OE</text>
+<line x1="1308" y1="639" x2="1325" y2="639" stroke="#000" stroke-width="1.2"/>
+<polyline points="1290,646 1268,646" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1410,420 1422,420" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1422" y="412" width="16" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<polyline points="1438,420 1470,420 1470,755" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1410,455 1422,455" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1422" y="447" width="16" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<polyline points="1438,455 1460,455 1460,755" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1410,490 1422,490" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1422" y="482" width="16" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<polyline points="1438,490 1450,490 1450,755" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1410,525 1422,525" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1422" y="517" width="16" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<polyline points="1438,525 1440,525 1440,755" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<text x="1430" y="405" text-anchor="middle" font-size="10" fill="#000" font-weight="bold">330 Ω</text>
+<rect x="1370" y="755" width="110" height="38" rx="4" fill="#2f9e44" stroke="#1b5e20"/>
+<text x="1425" y="779" text-anchor="middle" font-size="13" fill="#fff" font-weight="bold">J2 datos</text>
+<polyline points="845,800 1268,800" fill="none" stroke="#222222" stroke-width="5" stroke-linejoin="round"/>
+<text x="1050" y="822" text-anchor="middle" font-size="11" fill="#495057">GND de la placa (vuelve al empalme GND por J1 y el regulador). C3a, C3b y C4: junto al pin 5V del ESP32.</text>
+<text x="30" y="880" text-anchor="start" font-size="13" fill="#000" font-weight="bold">Cada tira: +12 V → empalme +12 V · GND → empalme GND · DIN (extremo de la flecha) → su borna de J2</text>
+<rect x="30" y="895" width="330" height="22" rx="3" fill="#212529"/>
+<circle cx="44.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="66.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="89.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="111.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="134.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="156.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="179.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="201.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="224.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="246.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="269.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="291.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="314.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="336.5" cy="906" r="5" fill="#ffd43b"/>
+<text x="34" y="937" text-anchor="start" font-size="11.5" fill="#000" font-weight="bold">Tira 1 (GPIO 25) → borna T1 de J2</text>
+<text x="34" y="953" text-anchor="start" font-size="10.5" fill="#495057">100 µF ≥16 V entre su +12 y GND (opcional)</text>
+<rect x="395" y="895" width="330" height="22" rx="3" fill="#212529"/>
+<circle cx="409.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="431.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="454.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="476.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="499.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="521.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="544.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="566.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="589.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="611.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="634.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="656.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="679.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="701.5" cy="906" r="5" fill="#ffd43b"/>
+<text x="399" y="937" text-anchor="start" font-size="11.5" fill="#000" font-weight="bold">Tira 2 (GPIO 26) → borna T2 de J2</text>
+<text x="399" y="953" text-anchor="start" font-size="10.5" fill="#495057">100 µF ≥16 V entre su +12 y GND (opcional)</text>
+<rect x="760" y="895" width="330" height="22" rx="3" fill="#212529"/>
+<circle cx="774.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="796.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="819.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="841.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="864.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="886.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="909.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="931.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="954.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="976.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="999.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1021.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1044.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1066.5" cy="906" r="5" fill="#ffd43b"/>
+<text x="764" y="937" text-anchor="start" font-size="11.5" fill="#000" font-weight="bold">Tira 3 (GPIO 27) → borna T3 de J2</text>
+<text x="764" y="953" text-anchor="start" font-size="10.5" fill="#495057">100 µF ≥16 V entre su +12 y GND (opcional)</text>
+<rect x="1125" y="895" width="330" height="22" rx="3" fill="#212529"/>
+<circle cx="1139.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1161.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1184.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1206.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1229.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1251.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1274.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1296.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1319.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1341.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1364.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1386.5" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1409.0" cy="906" r="5" fill="#ffd43b"/>
+<circle cx="1431.5" cy="906" r="5" fill="#ffd43b"/>
+<text x="1129" y="937" text-anchor="start" font-size="11.5" fill="#000" font-weight="bold">Tira 4 (GPIO 14) → borna T4 de J2</text>
+<text x="1129" y="953" text-anchor="start" font-size="10.5" fill="#495057">100 µF ≥16 V entre su +12 y GND (opcional)</text>
+<polyline points="480,110 500,110 500,72 1490,72" fill="none" stroke="#d62828" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="1000" y="66" text-anchor="middle" font-size="11.5" fill="#d62828" font-weight="bold">+12 V de las 4 tiras (desde el empalme +12 V)</text>
+<polyline points="480,183 455,183 455,860 725,860" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="510" y="852" text-anchor="start" font-size="11.5" fill="#222222" font-weight="bold">GND de las 4 tiras (al empalme GND)</text>
 </svg>
