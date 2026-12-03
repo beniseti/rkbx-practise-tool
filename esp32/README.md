@@ -18,7 +18,7 @@ La lógica de los efectos (`src/lights_core.cpp`) no depende de Arduino y se pru
 
 ![Esquema de montaje](../docs/montaje_luces.png)
 
-**Placa de puntos** (5 × 7 cm, ESP32 de 38 pines, 74HCT245, 330 Ω; +12 V y GND de las tiras en dos empalmes) con lista de material y
+**Placa de puntos** (5 × 7 cm, ESP32 de 38 pines, conversor IIC, 330 Ω; tiras en GPIO 32/33/27/14 y +12 V/GND en dos empalmes) con lista de material y
 comprobaciones con el polímetro: [`docs/placa_luces.md`](../docs/placa_luces.md).
 
 ```
