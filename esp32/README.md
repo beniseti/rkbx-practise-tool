@@ -18,6 +18,9 @@ La lógica de los efectos (`src/lights_core.cpp`) no depende de Arduino y se pru
 
 ![Esquema de montaje](../docs/montaje_luces.png)
 
+**Placa de puntos** (fusible, bornas, ESP32 en zócalo, 74HCT245, 330 Ω, condensadores) con lista de material y
+comprobaciones con el polímetro: [`docs/placa_luces.md`](../docs/placa_luces.md).
+
 ```
 Fuente 12 V ──┬──────────── +12 V tira 1, tira 2, tira 3 (cada tira con su cable desde la fuente)
               ├─ conversor DC-DC 12 V → 5 V ── pin 5V (VIN) del ESP32
