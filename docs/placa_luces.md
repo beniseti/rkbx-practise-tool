@@ -51,7 +51,7 @@ tira 4 = 14) y pulsa **Guardar** (el ESP32 se reinicia). No hay que tocar el fir
 | — | Módulo conversor de nivel **IIC / I2C de 4 canales** (el que ya tienes) | 1 | Con sus pines macho soldados |
 | R1–R4 | Resistencia **330 Ω** ¼ W (naranja-naranja-marrón) | 4 | De pie |
 | C3a, C3b | Electrolítico **100 µF, 10 V o más** | 2 | |
-| C4 | Cerámico **100 nF** | 1 | |
+| C4 | Cerámico **100 nF** | 1 | Opcional: sin él funciona; si lo consigues, ponlo |
 | J1 | Borna de tornillo 2 pines, paso 5,08 mm | 1 | Entrada de 5 V |
 | J2a, J2b | Borna de tornillo 2 pines, **paso 2,54 mm** | 2 | Datos. Si no tienes: pines macho + conector dupont |
 | F1 | Portafusibles aéreo + fusible **5 A lento** | 1 | Fuera de la placa |
@@ -90,7 +90,7 @@ ESP32 hacia abajo. Por debajo se ve espejada (el dibujo de la derecha ya lo est�
 | J2a (datos tiras 1 y 2) | T1 en **A2**, T2 en **A3** (entrada de cables hacia el borde de arriba) |
 | J2b (datos tiras 3 y 4) | T4 en **V2**, T3 en **V3** (entrada hacia el borde de abajo) |
 | J1 (5 V) | GND en **W5**, +5V en **W7** (entrada hacia el borde de abajo) |
-| C4 100 nF | O5 – O7 |
+| C4 100 nF (opcional) | O5 – O7 (si no lo pones, deja los agujeros vacíos) |
 | C3b 100 µF | **− en Q5**, + en Q7 |
 | C3a 100 µF | **− en T5**, + en T7 |
 
