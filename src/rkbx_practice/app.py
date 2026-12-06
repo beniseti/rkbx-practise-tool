@@ -40,14 +40,19 @@ class PracticeController:
         self.unknown_loads: list[TrackLoaded] = []
         self.audio = None     # AudioRecorder mientras se graba la sesión
         self._review = None   # servidor de la página de revisión
-        self._lights = None   # LightsManager, se crea al usarlo (abre un socket UDP)
+        # Complementos (p. ej. luces): cada uno se engancha aquí (ver addons.py)
+        self.extensions: dict[str, object] = {}
+        self.snapshot_hooks: list[Callable] = []     # se llaman con cada lectura en vivo
+        self.live_start_hooks: list[Callable] = []   # al empezar la lectura en vivo
+        from . import addons
+        addons.call_all("attach", self)
 
-    @property
-    def lights(self):
-        if self._lights is None:
-            from .lights.manager import LightsManager
-            self._lights = LightsManager(self.cfg, self.library, self.grids)
-        return self._lights
+    def __getattr__(self, name):
+        """Atributos que aporta un complemento (p. ej. ``ctl.lights`` con el de luces)."""
+        for ext in self.__dict__.get("extensions", {}).values():
+            if name in getattr(ext, "provides", ()):
+                return getattr(ext, name)
+        raise AttributeError(name)
 
     def open_review(self) -> str:
         """Arranca (una vez) la página de revisión de sesiones y devuelve su URL."""
@@ -57,12 +62,6 @@ class PracticeController:
                                         port=self.cfg.audio.review_http_port)
             self._review.start()
         return self._review.url
-
-    def set_lights_enabled(self, on: bool) -> None:
-        self.lights.engine.enabled = on
-        if on:
-            self.lights.send_layout()     # el ESP32 siempre con el montaje de config.json
-            self.lights.send_brightness()
 
     def use_demo_source(self, track_s: float = 30.0, blend_s: float = 8.0) -> None:
         """Sustituye la memoria de Rekordbox por la simulación (ver live/demo.py)."""
@@ -192,13 +191,11 @@ class PracticeController:
 
             def on_snapshot(self, s):
                 controller.recorder.sample(s)
-                lights = controller._lights
-                if lights is not None and lights.engine.enabled:
+                for hook in controller.snapshot_hooks:
                     try:
-                        lights.engine.update(s)
-                    except Exception as exc:  # noqa: BLE001  (las luces nunca deben parar el bucle)
-                        log.exception("Error en el motor de luces")
-                        lights.engine.status = f"Error en el motor de luces: {exc!r} (ver consola)"
+                        hook(s)
+                    except Exception:  # noqa: BLE001  (un complemento nunca debe parar el bucle)
+                        log.exception("Error en un complemento")
                 listener.on_snapshot(s)
 
             def on_events(self, ev):
@@ -208,8 +205,11 @@ class PracticeController:
         enricher = SnapshotEnricher(self.library, self.cfg.live.position_jump_tolerance_s,
                                     empty_without_bpm=self.cfg.live.empty_deck_without_bpm)
         pipeline = LivePipeline(self.cfg, grids=self.grids.get_nowait, prefetch=self.grids.prefetch)
-        if self.cfg.lights.enabled:
-            self.set_lights_enabled(True)
+        for hook in self.live_start_hooks:
+            try:
+                hook()
+            except Exception:  # noqa: BLE001
+                log.exception("Error en un complemento")
         self.poller = LivePoller(self.cfg, self.source_factory, enricher, pipeline, _Tee())
         self.poller.start()
         return self.poller

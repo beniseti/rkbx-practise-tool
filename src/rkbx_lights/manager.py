@@ -10,10 +10,10 @@ import logging
 import threading
 from pathlib import Path
 
-from ..config import AppConfig
-from ..library.anlz import BeatGridCache
-from ..library.memory_library import InMemoryLibrary
-from ..library.models import Track
+from rkbx_practice.config import AppConfig
+from rkbx_practice.library.anlz import BeatGridCache
+from rkbx_practice.library.memory_library import InMemoryLibrary
+from rkbx_practice.library.models import Track
 from .analysis import TrackAnalysis, read_track_analysis
 from .engine import LightsEngine
 from .show import LightShow, ShowStore, generate_show
@@ -159,7 +159,7 @@ class LightsManager:
 
     def set_brightness(self, level: int, save: bool = True) -> bool:
         """Cambia la intensidad máxima (0-100 %): la envía y, si `save`, la guarda (config.local.json)."""
-        from ..config import save_value
+        from rkbx_practice.config import save_value
         self.cfg.lights.brightness = max(0, min(100, int(level)))
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "brightness"], self.cfg.lights.brightness)
@@ -169,7 +169,7 @@ class LightsManager:
                    controllers=None, objects=None) -> bool:
         """Cambia el montaje (y, si se dan, el tamaño de la sala y las placas): config (si `save`),
         simulador y placas ESP32."""
-        from ..config import save_value
+        from rkbx_practice.config import save_value
         from .layout import layout_to_config, needs_restart, normalize_layout
         controllers = list(controllers) if controllers is not None else self.controllers
         strips = normalize_layout(layout_to_config(strips, controllers=controllers))

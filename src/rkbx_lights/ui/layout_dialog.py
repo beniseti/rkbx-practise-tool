@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
-from .i18n import tr
-from ..lights.layout import (CM_PER_LED, MAX_BOARDS, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_TOTAL_STRIPS,
+from rkbx_practice.ui.i18n import tr
+from ..layout import (CM_PER_LED, MAX_BOARDS, MAX_LEDS, MAX_SEGMENTS, MAX_STRIPS, MAX_TOTAL_STRIPS,
                              MAX_ZONES, NEW_BOARD, SAFE_PINS, Controller, StripLayout, apply_assignment,
                              default_address, layout_to_config, needs_restart, normalize_layout,
                              suggest_assignment)
@@ -249,7 +249,7 @@ class FindBoardsDialog(QDialog):
 
     def search(self) -> None:
         from PySide6.QtWidgets import QApplication
-        from ..lights.discovery import discover
+        from ..discovery import discover
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             self.found = discover(self.port, timeout=1.2)
@@ -295,8 +295,8 @@ class FindBoardsDialog(QDialog):
             self.rows.addLayout(row)
 
     def _blink(self, ip: str) -> None:
-        from ..lights.commands import LightCommand
-        from ..lights.discovery import send_to
+        from ..commands import LightCommand
+        from ..discovery import send_to
         cmd = LightCommand("strobe", {"color": "blanco", "hz": 4, "dur_ms": 3000, "zones": "all"})
         send_to(ip, self.port, cmd.to_json())
 
@@ -428,7 +428,7 @@ class LayoutDialog(QDialog):
         inner.addLayout(self.cards_box)
         self.add_btn = QPushButton(tr("＋  Añadir tira"))
         self.add_btn.setMinimumHeight(46)
-        from . import theme
+        from rkbx_practice.ui import theme
         self.add_btn.setStyleSheet(f"QPushButton {{ border:2px dashed {theme.BORDER}; border-radius:16px; "
                                    f"font-size:15px; color:{theme.TEXT_DIM}; background:transparent; }} "
                                    f"QPushButton:hover {{ border-color:{theme.ACCENT}; color:{theme.ACCENT}; }} "
@@ -638,13 +638,13 @@ class LayoutDialog(QDialog):
             self.ctl.lights.set_layout(self.strips(), save=False, controllers=self.controllers)
 
     def _flash_part(self, zone: int) -> None:
-        from ..lights.commands import LightCommand
+        from ..commands import LightCommand
         self._send_layout()
         color = part_color(zone).name()
         self.ctl.lights.sender.send(LightCommand("flash", {"color": color, "dur_ms": 1200, "zones": str(zone)}))
 
     def _identify(self) -> None:
-        from ..lights.commands import LightCommand
+        from ..commands import LightCommand
         self._send_layout()
         self.ctl.lights.sender.send(LightCommand("identify", {"dur_ms": 8000}))
 

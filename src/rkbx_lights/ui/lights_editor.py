@@ -8,12 +8,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
                                QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
 
-from . import theme
+from rkbx_practice.ui import theme
 
-from .i18n import tr
-from ..library.models import Track
-from ..lights.commands import LightCommand, format_params, parse_params, resolve_live
-from ..lights.show import LightEvent, LightShow
+from rkbx_practice.ui.i18n import tr
+from rkbx_practice.library.models import Track
+from ..commands import LightCommand, format_params, parse_params, resolve_live
+from ..show import LightEvent, LightShow
 
 NO_FX = tr("(ninguno)")
 
@@ -122,7 +122,7 @@ class TimelineWidget(QWidget):
 
         # Papel de cada sección (estructura musical), en una franja sobre las frases.
         role_top = phrase_top - self.ROLE_H - 2
-        from ..lights.structure import ROLE_NAMES_ES
+        from ..structure import ROLE_NAMES_ES
         for sec in getattr(self.analysis, "sections", []) or []:
             r = QRectF(self._x(sec.start), role_top, self._x(sec.end) - self._x(sec.start), self.ROLE_H)
             p.fillRect(r.adjusted(0, 0, -1, 0), QColor(ROLE_COLORS.get(sec.role, "#555555")))
@@ -243,7 +243,7 @@ class LightsEditor(QDialog):
         self.timeline = TimelineWidget()
         self.timeline.beatClicked.connect(self._timeline_clicked)
         lay.addWidget(self.timeline)
-        from ..lights.structure import ROLE_NAMES_ES
+        from ..structure import ROLE_NAMES_ES
         legend = QLabel("Estructura: " + "  ".join(
             f"<span style='color:{c}'>■</span> {ROLE_NAMES_ES[r]}" for r, c in ROLE_COLORS.items())
             + "<br>Bandas: <span style='color:#1e6eff'>■</span> graves  <span style='color:#ffa028'>■</span> medios"
@@ -533,7 +533,7 @@ class LatencyDialog(QDialog):
         self.cfg.lights.latency_compensation_ms = int(value)   # se aplica en vivo
 
     def _save(self) -> None:
-        from ..config import DEFAULT_CONFIG_PATH, save_value
+        from rkbx_practice.config import DEFAULT_CONFIG_PATH, save_value
         path = self.cfg.source_path or DEFAULT_CONFIG_PATH
         save_value(path, ["lights", "latency_compensation_ms"], int(self.spin.value()))
         self.status.setText(tr("Guardado: {ms} ms en {path}", ms=self.spin.value(), path=path))

@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..library.anlz import BeatGrid, _sibling
+from rkbx_practice.library.anlz import BeatGrid, _sibling
 
 log = logging.getLogger(__name__)
 
@@ -168,7 +168,7 @@ def read_track_analysis(anlz_path: str | Path, grid: BeatGrid | None = None) -> 
     except ImportError:  # pragma: no cover
         log.warning("pyrekordbox no disponible: sin análisis para luces")
         return None
-    from ..library.anlz import read_beat_grid
+    from rkbx_practice.library.anlz import read_beat_grid
     path = Path(anlz_path)
     grid = grid or read_beat_grid(path)
     if grid is None:

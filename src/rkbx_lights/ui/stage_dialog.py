@@ -31,10 +31,10 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QDoubleSpinBox, QFrame, QG
                                QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
-from . import theme
-from .i18n import tr
+from rkbx_practice.ui import theme
+from rkbx_practice.ui.i18n import tr
 from .layout_dialog import part_color
-from ..lights.layout import (CM_PER_LED, StageObject, StripLayout, align_offsets, room_to_fit,
+from ..layout import (CM_PER_LED, StageObject, StripLayout, align_offsets, room_to_fit,
                              strip_path, strip_point)
 
 PAD = 28
@@ -920,13 +920,13 @@ class StageDialog(QDialog):
         self.ctl.lights.set_layout(self.canvas.strips, save=False, stage=self.canvas.stage)
 
     def _test_wave(self) -> None:
-        from ..lights.commands import LightCommand
+        from ..commands import LightCommand
         self._send()
         self.ctl.lights.sender.send(LightCommand("wave", {"color": "#4dabf7", "color2": "#da77f2",
                                                           "bpm": 120, "beats": 4, "zones": "all"}))
 
     def _test_chase(self) -> None:
-        from ..lights.commands import LightCommand
+        from ..commands import LightCommand
         self._send()
         self.ctl.lights.sender.send(LightCommand("chase", {"color": "#ffa94d", "bpm": 120, "beats": 1,
                                                            "zones": "all"}))

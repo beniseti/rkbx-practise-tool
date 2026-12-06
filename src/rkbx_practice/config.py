@@ -14,7 +14,9 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from . import paths
+
+PROJECT_ROOT = paths.resource_dir()      # raíz del proyecto, o los recursos del programa instalado
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "config.json"
 
 STRICTNESS_LEVELS = ("strict", "moderate", "relaxed")
@@ -125,54 +127,6 @@ class UiConfig:
 
 
 @dataclass
-class LightsConfig:
-    enabled: bool = False
-    # Direcciones/nombres del ESP32: Wi-Fi de casa (mDNS) y, si no, su Wi-Fi propia.
-    esp32_ip: str | list = field(default_factory=lambda: ["rkbx-luces.local", "192.168.4.1"])
-    esp32_port: int = 4210
-    latency_compensation_ms: int = 0
-    # Intensidad máxima de las luces (0-100 %; pedido del usuario: en sitios muy oscuros mucha luz
-    # molesta). El ESP32 la aplica con curva perceptiva y la guarda; se cambia en el módulo Luces.
-    brightness: int = 100
-    events_dir: str = "data/lights"
-    simulator_port: int = 4211        # UDP del simulador (127.0.0.1)
-    simulator_http_port: int = 8765   # página http://127.0.0.1:8765/
-    simulator_leds: int = 60          # (obsoleto: se usa layout)
-    # Montaje: 3 tiras con 3 secciones cada una = 9 zonas (tira 1 → zonas 1-3, tira 2 → 4-6…).
-    # Montaje (ventana «Mis tiras…»): por tira, sus píxeles, partes (segmentos) y pin del ESP32.
-    layout: dict = field(default_factory=lambda: {"strips": [{"leds": 14, "segments": 3, "pin": p}
-                                                             for p in (25, 26, 27)]})
-    send_to_simulator: bool = False   # además del ESP32, enviar al simulador local
-    # Catálogo de efectos del ESP32 con sus parámetros por defecto (cada uno los suyos).
-    # "live" = BPM real del deck al enviar; "until_next" = hasta la siguiente sección.
-    effects: dict[str, dict] = field(default_factory=lambda: {
-        "color": {"color": "azul"},
-        "pulse": {"color": "morado", "bpm": "live"},
-        "breathe": {"color": "azul", "period_ms": 4000},
-        "build": {"color": "blanco", "dur_ms": 8000},
-        "prebuild": {"color": "azul", "dur_ms": 16000},
-        "flash": {"color": "blanco", "dur_ms": 200},
-        "strobe": {"dur_ms": 1000, "hz": 12},
-        "rainbow": {"dur_ms": 4000},
-        "alternate": {"color": "morado", "color2": "azul", "bpm": "live"},
-        "wave": {"color": "azul", "color2": "morado", "bpm": "live", "beats": 4},
-        "twinkle": {"color": "azul", "color2": "morado", "density": 0.15, "bpm": "live"},
-        "chase": {"color": "naranja", "bpm": "live", "beats": 1},
-        "off": {},
-    })
-    # Efecto por papel musical (intro, groove, peak, breakdown, buildup, drop, outro) y momentos
-    # especiales (drop_hit, pre_drop). Lo que no se ponga aquí usa los valores por defecto de
-    # lights/show.py (DEFAULT_RULES).
-    rules: dict[str, dict] = field(default_factory=dict)
-    # Efecto básico mientras suena un tema sin eventos cargados (hasta que se cargan, o si no tiene).
-    fallback: dict = field(default_factory=lambda: {
-        "fx": "wave", "params": {"color": "azul", "color2": "morado", "bpm": "live", "beats": 4}})
-    # Reposo: ningún deck suena (faders abajo) o el deck que manda está vacío.
-    idle: dict = field(default_factory=lambda: {
-        "fx": "twinkle", "params": {"color": "blanco", "color2": "azul", "density": 0.06}})
-
-
-@dataclass
 class AppConfig:
     rekordbox: RekordboxConfig = field(default_factory=RekordboxConfig)
     library: LibraryConfig = field(default_factory=LibraryConfig)
@@ -184,9 +138,11 @@ class AppConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
     cloud: CloudConfig = field(default_factory=CloudConfig)
     ui: UiConfig = field(default_factory=UiConfig)
-    lights: LightsConfig = field(default_factory=LightsConfig)
     base_dir: Path = PROJECT_ROOT
     source_path: Path | None = None   # config.json del que se cargó (para guardar ajustes)
+    # Secciones de los complementos (p. ej. «lights»): se guardan tal cual y cada complemento
+    # instalado las convierte en su propia configuración (ver addons.py).
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def resolve_path(self, value: str | Path) -> Path:
         """Rutas relativas del JSON se resuelven contra la raíz del proyecto."""
@@ -208,7 +164,7 @@ class AppConfig:
             raise ValueError("session.bpm_tolerance_pct no puede ser negativo")
 
 
-def _build(cls: type, data: dict[str, Any], section: str) -> Any:
+def build_section(cls: type, data: dict[str, Any], section: str) -> Any:
     known = {f.name: f for f in fields(cls)}
     kwargs: dict[str, Any] = {}
     for key, value in data.items():
@@ -218,7 +174,7 @@ def _build(cls: type, data: dict[str, Any], section: str) -> Any:
         f = known[key]
         default = getattr(cls(), key)
         if is_dataclass(default) and isinstance(value, dict):
-            kwargs[key] = _build(type(default), value, f"{section}.{key}")
+            kwargs[key] = build_section(type(default), value, f"{section}.{key}")
         elif isinstance(default, float) and isinstance(value, int) and not isinstance(value, bool):
             kwargs[key] = float(value)
         else:
@@ -229,17 +185,20 @@ def _build(cls: type, data: dict[str, Any], section: str) -> Any:
 def config_from_dict(data: dict[str, Any], base_dir: Path = PROJECT_ROOT) -> AppConfig:
     cfg = AppConfig()
     for f in fields(AppConfig):
-        if f.name == "base_dir":
+        if f.name in ("base_dir", "source_path", "extra"):
             continue
         section = data.get(f.name)
         if section is None:
             continue
         if not isinstance(section, dict):
             raise ValueError(f"La sección '{f.name}' debe ser un objeto JSON")
-        setattr(cfg, f.name, _build(type(getattr(cfg, f.name)), section, f.name))
+        setattr(cfg, f.name, build_section(type(getattr(cfg, f.name)), section, f.name))
     for key in data:
         if key not in {f.name for f in fields(AppConfig)}:
-            log.warning("Sección de configuración desconocida ignorada: %s", key)
+            if isinstance(data[key], dict):
+                cfg.extra[key] = data[key]      # sección de un complemento (p. ej. «lights»)
+            else:
+                log.warning("Sección de configuración desconocida ignorada: %s", key)
     cfg.base_dir = base_dir
     cfg.validate()
     return cfg
@@ -252,6 +211,9 @@ def local_path(path: str | Path) -> Path:
     `config.json` no cambia en el PC del usuario y `git pull` nunca choca con sus ajustes.
     """
     path = Path(path)
+    if paths.installed_mode():
+        # Instalada en Archivos de programa no se puede escribir junto a config.json.
+        return paths.user_data_dir() / (path.stem + ".local" + path.suffix)
     return path.with_name(path.stem + ".local" + path.suffix)
 
 
@@ -280,7 +242,20 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     base_dir = path.resolve().parent.parent if path.parent.name == "config" else path.resolve().parent
     cfg = config_from_dict(data, base_dir=base_dir)
     cfg.source_path = path
+    if paths.installed_mode():
+        use_installed_paths(cfg)
     return cfg
+
+
+def use_installed_paths(cfg: AppConfig) -> None:
+    """App instalada: grabaciones en Música (o Documentos) y datos propios en %APPDATA%.
+
+    Solo cambia las rutas relativas (las que vienen por defecto); una ruta absoluta puesta a mano
+    en config.local.json se respeta."""
+    if not Path(cfg.history.dir).is_absolute():
+        cfg.history.dir = str(paths.recordings_dir())
+    if not Path(cfg.cloud.credentials_file).is_absolute():
+        cfg.cloud.credentials_file = str(paths.user_data_dir() / Path(cfg.cloud.credentials_file).name)
 
 
 def save_value(path: str | Path, keys: list[str], value) -> None:
@@ -288,6 +263,7 @@ def save_value(path: str | Path, keys: list[str], value) -> None:
     `config.local.json`, junto a `path`, sin tocar `config.json`."""
     from collections import OrderedDict
     path = local_path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=OrderedDict) if path.exists() else {}
     node = data
     for k in keys[:-1]:

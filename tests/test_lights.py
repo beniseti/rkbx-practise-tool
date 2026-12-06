@@ -5,14 +5,29 @@ import time
 
 import pytest
 
-from rkbx_practice.config import AppConfig, DetectionConfig, LightsConfig, MixerConfig
+from rkbx_practice.config import AppConfig, DetectionConfig, MixerConfig
+from rkbx_lights.config import LightsConfig, ensure_config
+
+
+def load_config(path=None):
+    """Configuración de la app con la sección de luces ya convertida (como al cargar el complemento)."""
+    from rkbx_practice.config import load_config as _load
+    cfg = _load(path)
+    ensure_config(cfg)
+    return cfg
+
+
+def lights_app_config() -> AppConfig:
+    cfg = AppConfig()
+    ensure_config(cfg)
+    return cfg
 from rkbx_practice.library.anlz import BeatGrid
-from rkbx_practice.lights.analysis import (Phrase, TrackAnalysis, detect_changes, energy_per_beat,
+from rkbx_lights.analysis import (Phrase, TrackAnalysis, detect_changes, energy_per_beat,
                                            phrase_label)
-from rkbx_practice.lights.commands import LightCommand, format_params, parse_params
-from rkbx_practice.lights.engine import LightsEngine
-from rkbx_practice.lights.show import LightEvent, LightShow, ShowStore, generate_show
-from rkbx_practice.lights.udp import UdpSender
+from rkbx_lights.commands import LightCommand, format_params, parse_params
+from rkbx_lights.engine import LightsEngine
+from rkbx_lights.show import LightEvent, LightShow, ShowStore, generate_show
+from rkbx_lights.udp import UdpSender
 
 from helpers import deck, snap
 
@@ -47,7 +62,7 @@ def test_bar_beat():
 
 
 def analysis():
-    from rkbx_practice.lights.analysis import EnergyChange
+    from rkbx_lights.analysis import EnergyChange
     return TrackAnalysis(grid=GRID, phrases=[Phrase(1, "Intro"), Phrase(33, "Verse 1"), Phrase(65, "Chorus"),
                                              Phrase(129, "Down")],
                          changes=[EnergyChange(65, "drop", 4.5)])
@@ -76,7 +91,7 @@ def techno_samples(n_beats=256):
 
 
 def techno_analysis(with_phrases=True):
-    from rkbx_practice.lights.analysis import build_analysis
+    from rkbx_lights.analysis import build_analysis
     grid = BeatGrid.uniform(120.0, n_beats=256)
     phrases = [Phrase(a, label) for label, a, *_ in TECHNO] if with_phrases else []
     return build_analysis(grid, phrases, techno_samples(), "PWV7")
@@ -97,14 +112,14 @@ def test_structure_roles_without_phrases():
 
 
 def test_up_then_chorus_is_drop_even_without_bands():
-    from rkbx_practice.lights.analysis import build_analysis
+    from rkbx_lights.analysis import build_analysis
     grid = BeatGrid.uniform(128.0, n_beats=128)
     a = build_analysis(grid, [Phrase(1, "Intro"), Phrase(33, "Up"), Phrase(65, "Chorus")], {}, "")
     assert [s.role for s in a.sections] == ["intro", "buildup", "drop"]
 
 
 def test_generate_show_from_structure(tmp_path):
-    from rkbx_practice.lights.palette import palette_for
+    from rkbx_lights.palette import palette_for
     a = techno_analysis()
     pal = palette_for("8A", "1001")
     show = generate_show("1001", "A - B", a, LightsConfig().rules, pal)
@@ -128,9 +143,9 @@ def test_generate_show_from_structure(tmp_path):
 
 
 def test_drop_intensity_tiers_and_variants():
-    from rkbx_practice.lights.analysis import build_analysis
-    from rkbx_practice.lights.show import effective_rules
-    from rkbx_practice.lights.structure import tier_for
+    from rkbx_lights.analysis import build_analysis
+    from rkbx_lights.show import effective_rules
+    from rkbx_lights.structure import tier_for
     assert (tier_for(0.3), tier_for(0.6), tier_for(0.9)) == ("soft", "medium", "hard")
     # Dos drops fuertes en el mismo tema → variantes distintas.
     grid = BeatGrid.uniform(128.0, n_beats=192)
@@ -145,7 +160,7 @@ def test_drop_intensity_tiers_and_variants():
 
 
 def test_palette_from_camelot():
-    from rkbx_practice.lights.palette import apply_palette, palette_for
+    from rkbx_lights.palette import apply_palette, palette_for
     p8, p9, p8b = palette_for("8A"), palette_for("9A"), palette_for("8B")
     assert p8 != p9 and p8["primary"].startswith("#") and len(p8["primary"]) == 7
     assert palette_for("8A") == p8                                        # estable
@@ -154,7 +169,7 @@ def test_palette_from_camelot():
 
 
 def test_config_rules_override_defaults():
-    from rkbx_practice.lights.show import effective_rules
+    from rkbx_lights.show import effective_rules
     r = effective_rules({"Drop": {"fx": "rainbow", "params": {"dur_ms": 8000}}, "Chorus": {"fx": "x"},
                          "peak_hard": [{"fx": "chase"}, {"fx": "wave"}]})
     assert all(r[f"drop_{t}"][0]["fx"] == "rainbow" for t in ("soft", "medium", "hard"))
@@ -163,7 +178,7 @@ def test_config_rules_override_defaults():
 
 
 def test_live_bpm_is_resolved_when_sending():
-    from rkbx_practice.lights.commands import resolve_live
+    from rkbx_lights.commands import resolve_live
     assert resolve_live({"bpm": "live", "color": "rojo"}, 131.234) == {"bpm": 131.23, "color": "rojo"}
     assert resolve_live({"bpm": "live"}, None) == {}
 
@@ -304,8 +319,8 @@ def test_udp_sender_reaches_receiver():
 
 def test_manager_generates_in_background(library, tmp_path):
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.manager import LightsManager
-    cfg = AppConfig()
+    from rkbx_lights.manager import LightsManager
+    cfg = lights_app_config()
     cfg.lights.events_dir = str(tmp_path)
     sent = []
 
@@ -337,7 +352,7 @@ def _read_sse(resp, n, timeout=3.0):
 def test_simulator_udp_to_browser_stream():
     import http.client
     import threading
-    from rkbx_practice.lights.simulator import LightSimulator
+    from rkbx_lights.simulator import LightSimulator
     sim = LightSimulator(udp_port=0, http_port=0, effects={"flash": {"dur_ms": 200}})
     sim.start()
     try:
@@ -401,8 +416,8 @@ def test_engine_status_explains_why_nothing_is_sent():
 
 def test_old_show_files_are_regenerated_unless_manual(library, tmp_path):
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.manager import LightsManager
-    cfg = AppConfig()
+    from rkbx_lights.manager import LightsManager
+    cfg = lights_app_config()
     cfg.lights.events_dir = str(tmp_path)
 
     class Sender:
@@ -422,7 +437,7 @@ def test_old_show_files_are_regenerated_unless_manual(library, tmp_path):
 
 
 def test_expand_zones_3x3():
-    from rkbx_practice.lights.commands import expand_zones
+    from rkbx_lights.commands import expand_zones
     assert expand_zones("all") == list(range(1, 10))
     assert expand_zones("impares") == [1, 3, 5, 7, 9]
     assert expand_zones("even") == [2, 4, 6, 8]
@@ -434,7 +449,7 @@ def test_expand_zones_3x3():
 
 def test_cli_regenerate_keeps_manual(library, tmp_path, monkeypatch):
     from rkbx_practice import cli
-    from rkbx_practice.lights import manager as mgr_mod
+    from rkbx_lights import manager as mgr_mod
     monkeypatch.setattr(mgr_mod, "read_track_analysis", lambda p: techno_analysis())
     monkeypatch.setattr(mgr_mod.LightsManager.__init__, "__defaults__", (None, lambda p: techno_analysis()))
     cfg_path = tmp_path / "config" / "config.json"
@@ -462,7 +477,7 @@ def test_drop_hit_can_be_reenabled():
 
 def test_default_backgrounds_always_move():
     """Pedido del usuario: las luces nunca se quedan estáticas (salvo el apagón antes del drop)."""
-    from rkbx_practice.lights.show import effective_rules
+    from rkbx_lights.show import effective_rules
     moving = {"wave", "twinkle", "alternate", "chase", "pulse", "build", "prebuild", "strobe", "flash", "rainbow"}
     r = effective_rules(LightsConfig().rules)
     for key, variants in r.items():
@@ -515,7 +530,7 @@ def test_engine_metronome_flashes_every_beat_and_mutes_events():
 
 
 def test_save_value_keeps_rest_of_config(tmp_path):
-    from rkbx_practice.config import load_config, save_value
+    from rkbx_practice.config import save_value
     p = tmp_path / "config" / "config.json"
     p.parent.mkdir()
     p.write_text(json.dumps({"rekordbox": {"decks": 2}, "lights": {"esp32_port": 4210}}))
@@ -540,12 +555,12 @@ def test_json_diff_and_deep_merge():
 
 def test_start_simulator_reuses_running_one(library, tmp_path):
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.manager import LightsManager
-    from rkbx_practice.lights.simulator import LightSimulator
+    from rkbx_lights.manager import LightsManager
+    from rkbx_lights.simulator import LightSimulator
     running = LightSimulator(udp_port=0, http_port=0)
     running.start()                                       # «lights simulate» ya abierto
     try:
-        cfg = AppConfig()
+        cfg = lights_app_config()
         cfg.lights.events_dir = str(tmp_path)
         cfg.lights.simulator_port = running.udp_addr[1]
         cfg.lights.simulator_http_port = running.http_addr[1]
@@ -578,7 +593,7 @@ def test_paused_deck_with_fader_up_does_not_lead():
 
 
 def test_minidrops_blackout_then_new_effect():
-    from rkbx_practice.lights.analysis import build_analysis
+    from rkbx_lights.analysis import build_analysis
     grid = BeatGrid.uniform(128.0, n_beats=192)
     beat_s = 60 / 128
     low, mid, high = [], [], []
@@ -636,7 +651,7 @@ def test_udp_sender_broadcasts_when_board_not_found():
     assert tx.missing_boards() == [0] and "difusión" in tx.describe()
     assert tx.send(LightCommand("flash", {})) is True
     # encontrada: ya sin difusión
-    from rkbx_practice.lights.discovery import BoardInfo
+    from rkbx_lights.discovery import BoardInfo
     tx._discoverer = lambda p: [BoardInfo("a1b2c3", "127.0.0.1")]
     tx.resolve_now()
     assert tx.targets == [("127.0.0.1", 4210), ("192.168.4.1", 4210)]
@@ -649,7 +664,7 @@ def test_udp_sender_broadcasts_when_board_not_found():
 def test_chained_buildups_use_one_prebuild_then_final_build():
     """Pedido del usuario: varias subidas seguidas → un «prebuild» que carga los LEDs hasta la
     última subida, que hace el «build»; luego pre-drop y apagón (3 beats por defecto)."""
-    from rkbx_practice.lights.analysis import build_analysis
+    from rkbx_lights.analysis import build_analysis
     grid = BeatGrid.uniform(120.0, n_beats=160)
     phrases = [Phrase(1, "Intro"), Phrase(17, "Up"), Phrase(49, "Up"), Phrase(81, "Up"), Phrase(113, "Chorus")]
     a = build_analysis(grid, phrases, {}, "")
@@ -664,7 +679,7 @@ def test_chained_buildups_use_one_prebuild_then_final_build():
 
 def test_up_down_up_is_not_a_prebuild_chain():
     """Pedido del usuario: Up → Down → Up no es una cadena; el prebuild solo con Up → Up → Chorus."""
-    from rkbx_practice.lights.analysis import build_analysis
+    from rkbx_lights.analysis import build_analysis
     grid = BeatGrid.uniform(120.0, n_beats=160)
     phrases = [Phrase(1, "Intro"), Phrase(17, "Up"), Phrase(49, "Down"), Phrase(81, "Up"), Phrase(113, "Chorus")]
     a = build_analysis(grid, phrases, {}, "")
@@ -678,7 +693,7 @@ def test_up_down_up_is_not_a_prebuild_chain():
 
 
 def test_layout_normalize_limits_and_old_format():
-    from rkbx_practice.lights.layout import StripLayout, normalize_layout, total_zones, zone_table
+    from rkbx_lights.layout import StripLayout, normalize_layout, total_zones, zone_table
     old = normalize_layout({"strips": 3, "sections_per_strip": 3, "leds_per_section": 5})
     assert [(s.leds, s.segments, s.pin) for s in old] == [(15, 3, 25), (15, 3, 26), (15, 3, 27)]
     lay = normalize_layout({"strips": [{"leds": 20, "segments": 4}, {"leds": 2, "segments": 5},
@@ -691,7 +706,7 @@ def test_layout_normalize_limits_and_old_format():
 
 
 def test_layout_pins_are_valid_and_unique():
-    from rkbx_practice.lights.layout import SAFE_PINS, StripLayout, free_pins, needs_restart, normalize_layout
+    from rkbx_lights.layout import SAFE_PINS, StripLayout, free_pins, needs_restart, normalize_layout
     lay = normalize_layout({"strips": [{"leds": 10, "segments": 1, "pin": 32},
                                        {"leds": 10, "segments": 1, "pin": 32},     # repetido
                                        {"leds": 10, "segments": 1, "pin": 2},      # pin de arranque: no
@@ -706,8 +721,8 @@ def test_layout_pins_are_valid_and_unique():
 
 
 def test_expand_zones_with_free_layout():
-    from rkbx_practice.lights.commands import expand_zones
-    from rkbx_practice.lights.layout import StripLayout
+    from rkbx_lights.commands import expand_zones
+    from rkbx_lights.layout import StripLayout
     lay = [StripLayout(10, 2), StripLayout(20, 4), StripLayout(6, 3), StripLayout(8, 1)]
     assert expand_zones("strip:2", layout=lay) == [3, 4, 5, 6]
     assert expand_zones("section:3", layout=lay) == [5, 9]
@@ -716,10 +731,9 @@ def test_expand_zones_with_free_layout():
 
 
 def test_set_layout_saves_config_and_sends_command(library, tmp_path):
-    from rkbx_practice.config import load_config
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.layout import StripLayout
-    from rkbx_practice.lights.manager import LightsManager
+    from rkbx_lights.layout import StripLayout
+    from rkbx_lights.manager import LightsManager
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l")}}), encoding="utf-8")
     cfg = load_config(cfg_path)
@@ -747,9 +761,8 @@ def test_set_layout_saves_config_and_sends_command(library, tmp_path):
 
 
 def test_set_brightness_sends_and_saves(library, tmp_path):
-    from rkbx_practice.config import load_config
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.manager import LightsManager
+    from rkbx_lights.manager import LightsManager
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l")}}), encoding="utf-8")
     cfg = load_config(cfg_path)
@@ -785,7 +798,7 @@ def test_layout_change_resends_current_effect():
 
 
 def test_layout_geometry_defaults_and_points():
-    from rkbx_practice.lights.layout import normalize_layout, stage_points
+    from rkbx_lights.layout import normalize_layout, stage_points
     lay = normalize_layout({"strips": [{"leds": 14, "segments": 3},
                                        {"leds": 20, "segments": 2, "x": 0.8, "y": 0.2, "angle": 90,
                                         "reverse": True, "length_cm": 100}],
@@ -799,7 +812,7 @@ def test_layout_geometry_defaults_and_points():
 
 
 def test_simulator_gets_layout_with_stage_geometry():
-    from rkbx_practice.lights.simulator import _norm
+    from rkbx_lights.simulator import _norm
     p = _norm({"strips": [{"leds": 20, "segments": 2, "x": 0.25, "angle": 180, "reverse": True}],
                "stage": {"width_m": 5, "depth_m": 2.5}})
     assert p["aspect"] == 0.5
@@ -810,7 +823,7 @@ def test_simulator_gets_layout_with_stage_geometry():
 def test_shapes_match_firmware_geometry():
     """Mismos puntos que el firmware (esp32/test_host/test_core.cpp, «formas»)."""
     import math
-    from rkbx_practice.lights.layout import StripLayout, shape_local, strip_path
+    from rkbx_lights.layout import StripLayout, shape_local, strip_path
     circ = StripLayout(40, 4, shape="circle")
     r = 0.6 / (2 * math.pi)
     for t, (u, v) in ((0.0, (0, r)), (0.25, (-r, 0)), (0.5, (0, -r))):
@@ -833,7 +846,7 @@ def test_shapes_match_firmware_geometry():
 
 
 def test_shape_saved_and_sent_in_layout():
-    from rkbx_practice.lights.layout import layout_command, layout_to_config, normalize_layout
+    from rkbx_lights.layout import layout_command, layout_to_config, normalize_layout
     lay = normalize_layout({"strips": [{"leds": 20, "segments": 2, "shape": "arc", "bend": -90},
                                        {"leds": 14, "segments": 3, "shape": "nope"}]})
     assert (lay[0].shape, lay[0].bend_deg, lay[1].shape) == ("arc", -90.0, "line")
@@ -843,7 +856,7 @@ def test_shape_saved_and_sent_in_layout():
 
 
 def test_several_boards_group_strips_and_number_zones():
-    from rkbx_practice.lights.layout import (board_commands, controllers_from, layout_to_config,
+    from rkbx_lights.layout import (board_commands, controllers_from, layout_to_config,
                                              needs_restart, normalize_layout)
     raw = {"controllers": [{"name": "Cabina"}, {"name": "Pared", "address": "192.168.1.60"}],
            "strips": [{"leds": 9, "segments": 3, "controller": 1, "pin": 25},
@@ -872,8 +885,8 @@ def test_several_boards_group_strips_and_number_zones():
 
 def test_udp_sender_groups_send_layout_to_each_board():
     import socket
-    from rkbx_practice.lights.commands import LightCommand
-    from rkbx_practice.lights.udp import UdpSender
+    from rkbx_lights.commands import LightCommand
+    from rkbx_lights.udp import UdpSender
     socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
     for s in socks:
         s.bind(("127.0.0.1", 0))
@@ -895,10 +908,9 @@ def test_udp_sender_groups_send_layout_to_each_board():
 
 
 def test_manager_sends_each_board_its_strips(library, tmp_path):
-    from rkbx_practice.config import load_config
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.layout import Controller, StripLayout
-    from rkbx_practice.lights.manager import LightsManager
+    from rkbx_lights.layout import Controller, StripLayout
+    from rkbx_lights.manager import LightsManager
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "l")}}), encoding="utf-8")
     cfg = load_config(cfg_path)
@@ -927,7 +939,7 @@ def test_manager_sends_each_board_its_strips(library, tmp_path):
 
 
 def test_board_position_on_stage_is_saved():
-    from rkbx_practice.lights.layout import Controller, controllers_from, layout_to_config, normalize_layout
+    from rkbx_lights.layout import Controller, controllers_from, layout_to_config, normalize_layout
     ctls = [Controller("Cabina", ["rkbx-luces.local", "192.168.4.1"], 0.1, 0.9), Controller("Pared", ["b.local"])]
     cfg = layout_to_config(normalize_layout({}), controllers=ctls)
     assert cfg["controllers"][0] == {"name": "Cabina", "x": 0.1, "y": 0.9}
@@ -937,7 +949,7 @@ def test_board_position_on_stage_is_saved():
 
 
 def test_align_offsets():
-    from rkbx_practice.lights.layout import align_offsets as _align
+    from rkbx_lights.layout import align_offsets as _align
 
     def align_offsets(b, mode, stage):                       # redondeado (decimales de coma flotante)
         return [(round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in _align(b, mode, stage)]
@@ -953,11 +965,10 @@ def test_align_offsets():
 
 
 def test_stage_objects_saved_and_kept(library, tmp_path):
-    from rkbx_practice.config import load_config
     from rkbx_practice.library.anlz import BeatGridCache
-    from rkbx_practice.lights.layout import StageObject, layout_to_config, normalize_layout, stage_objects
-    from rkbx_practice.lights.manager import LightsManager
-    from rkbx_practice.lights.simulator import _norm
+    from rkbx_lights.layout import StageObject, layout_to_config, normalize_layout, stage_objects
+    from rkbx_lights.manager import LightsManager
+    from rkbx_lights.simulator import _norm
     booth = StageObject("booth", 0.5, 0.2, 90)
     assert booth.size == (1.6, 0.7)
     xs = [round(x, 3) for x, _ in booth.corners((4.0, 3.0))]
@@ -981,7 +992,7 @@ def test_stage_objects_saved_and_kept(library, tmp_path):
 
 
 def test_room_grows_to_fit():
-    from rkbx_practice.lights.layout import room_to_fit
+    from rkbx_lights.layout import room_to_fit
     assert room_to_fit([(0.5, 0.5, 3.0, 2.0)], (4.0, 3.0)) is None              # cabe
     assert room_to_fit([(0.5, 0.5, 5.0, 2.0)], (4.0, 3.0)) == (0.0, 0.0, 5.2, 3.0)   # por la derecha
     dx, dy, w, d = room_to_fit([(-1.0, 0.5, 3.0, 3.5)], (4.0, 3.0))               # izquierda y abajo
@@ -992,10 +1003,10 @@ def test_room_grows_to_fit():
 def test_discover_boards_and_send_by_id():
     import socket
     import threading
-    from rkbx_practice.lights.commands import LightCommand
-    from rkbx_practice.lights.discovery import BoardInfo, discover, parse_reply
-    from rkbx_practice.lights.layout import Controller, controller_targets
-    from rkbx_practice.lights.udp import UdpSender
+    from rkbx_lights.commands import LightCommand
+    from rkbx_lights.discovery import BoardInfo, discover, parse_reply
+    from rkbx_lights.layout import Controller, controller_targets
+    from rkbx_lights.udp import UdpSender
     # una «placa» de mentira que responde a hello como el firmware
     board = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     board.bind(("127.0.0.1", 0))
@@ -1034,7 +1045,7 @@ def test_discover_boards_and_send_by_id():
 
 
 def test_found_boards_are_assigned_to_app_boards():
-    from rkbx_practice.lights.layout import NEW_BOARD, Controller, apply_assignment, suggest_assignment
+    from rkbx_lights.layout import NEW_BOARD, Controller, apply_assignment, suggest_assignment
     ctls = [Controller("Cabina", ["rkbx-luces.local"]), Controller("Pared", [], board_id="bbbbbb")]
     ids = ["aaaaaa", "bbbbbb", "cccccc"]
     sug = suggest_assignment(ctls, ids)
@@ -1050,7 +1061,7 @@ def test_found_boards_are_assigned_to_app_boards():
 
 def test_simulator_test_buttons_also_go_to_the_lights():
     import urllib.request
-    from rkbx_practice.lights.simulator import LightSimulator
+    from rkbx_lights.simulator import LightSimulator
     sim = LightSimulator(udp_port=0, http_port=0)
     sent = []
     sim.forward = lambda cmd: sent.append(cmd) or True
@@ -1067,8 +1078,8 @@ def test_simulator_test_buttons_also_go_to_the_lights():
 
 
 def test_forward_to_boards_skips_the_simulator():
-    from rkbx_practice.lights.commands import LightCommand
-    from rkbx_practice.lights.udp import UdpSender
+    from rkbx_lights.commands import LightCommand
+    from rkbx_lights.udp import UdpSender
     tx = UdpSender("127.0.0.1", 4210, background=False, groups=[["127.0.0.1"], ["127.0.0.2"]])
     tx.add_target("127.0.0.1", 4211)
     assert tx.targets_for("boards") == [("127.0.0.1", 4210), ("127.0.0.2", 4210)]

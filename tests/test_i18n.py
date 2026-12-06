@@ -5,11 +5,16 @@ from pathlib import Path
 
 from rkbx_practice.ui.i18n import EN, set_language, tr
 
-UI = Path(__file__).resolve().parent.parent / "src" / "rkbx_practice" / "ui"
+ROOT = Path(__file__).resolve().parent.parent / "src"
+UI_DIRS = [ROOT / "rkbx_practice" / "ui", ROOT / "rkbx_lights" / "ui"]
+# El complemento de luces añade sus traducciones al cargarse
+from rkbx_lights.i18n_en import EN as _LIGHTS_EN  # noqa: E402
+for _k, _v in _LIGHTS_EN.items():
+    EN.setdefault(_k, _v)
 
 
 def _tr_literals():
-    for path in sorted(UI.glob("*.py")):
+    for path in sorted(p for d in UI_DIRS for p in d.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "tr" and node.args:

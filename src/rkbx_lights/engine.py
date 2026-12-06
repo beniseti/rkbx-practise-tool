@@ -18,10 +18,11 @@ import bisect
 import logging
 from typing import Callable
 
-from ..config import LightsConfig, MixerConfig, DetectionConfig
-from ..detection.volume import LeadDeckTracker, effective_volume
-from ..library.anlz import BeatGrid
-from ..state import LiveSnapshot
+from rkbx_practice.config import MixerConfig, DetectionConfig
+from .config import LightsConfig
+from rkbx_practice.detection.volume import LeadDeckTracker, effective_volume
+from rkbx_practice.library.anlz import BeatGrid
+from rkbx_practice.state import LiveSnapshot
 from .commands import LightCommand, resolve_live
 from .show import LightEvent, LightShow
 

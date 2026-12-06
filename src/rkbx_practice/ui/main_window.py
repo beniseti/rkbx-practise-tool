@@ -4,9 +4,9 @@ Pedido del usuario: menú arriba al estilo Windows, multidioma (español/inglés
 módulos:
 
 - **Práctica**: sesión (probar las canciones: lista, sugerencias, tachado) y grabación.
-- **Luces**: activar las luces y sus herramientas (efectos por tema, mis tiras, simulador,
-  latencia). Se puede usar junto a la práctica (pestañas) o solo (`ui.module: "lights"` o
-  `ui --module lights`).
+- Módulos de los **complementos** instalados (p. ej. Luces, que se instala aparte): cada uno
+  añade su pestaña y su menú (ver ``rkbx_practice/addons.py``). Un módulo se puede abrir solo
+  (`ui.module: "lights"` o `ui --module lights`).
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
-                               QDockWidget, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+                               QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSlider, QSplitter, QTabWidget,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import theme
@@ -37,7 +37,12 @@ log = logging.getLogger(__name__)
 STRICTNESS_LABELS = {"strict": "Estricto", "moderate": "Moderado", "relaxed": "Relajado"}
 MODE_COLORS = {ConnectionMode.FULL: "#4caf50", ConnectionMode.LIMITED: "#ff9800",
                ConnectionMode.DISCONNECTED: "#e53935"}
-MODULES = ("all", "practice", "lights")
+BASE_MODULES = ("all", "practice")
+
+
+def available_modules() -> tuple[str, ...]:
+    from .. import addons
+    return BASE_MODULES + tuple(a.ID for a in addons.loaded() if hasattr(a, "install_ui"))
 
 
 class LiveBridge(QObject):
@@ -628,147 +633,6 @@ class PracticePage(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# Módulo Luces (puede usarse solo, sin la práctica)
-# ---------------------------------------------------------------------------
-class LightsPage(QWidget):
-    def __init__(self, win: "MainWindow"):
-        super().__init__()
-        self.win = win
-        self.ctl = win.ctl
-        root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
-
-        self.toggle = QPushButton()
-        self.toggle.setProperty("role", "bigToggle")
-        self.toggle.setCheckable(True)
-        self.toggle.clicked.connect(win.set_lights)
-        root.addWidget(self.toggle)
-        hint = QLabel(tr("Las luces siguen la música que suena en Rekordbox."))
-        hint.setProperty("role", "dim")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
-        # Intensidad máxima (pedido del usuario: en sitios muy oscuros mucha luz molesta).
-        bright = QFrame()
-        bright.setObjectName("deckPanel")
-        bl = QVBoxLayout(bright)
-        bl.setContentsMargins(14, 10, 14, 10)
-        row = QHBoxLayout()
-        title = QLabel("🔆  " + tr("Intensidad máxima"))
-        f = title.font()
-        f.setBold(True)
-        title.setFont(f)
-        self.bright_label = QLabel()
-        row.addWidget(title)
-        row.addStretch(1)
-        row.addWidget(self.bright_label)
-        bl.addLayout(row)
-        srow = QHBoxLayout()
-        self.bright = QSlider(Qt.Horizontal)
-        self.bright.setRange(5, 100)
-        self.bright.setSingleStep(5)
-        self.bright.setPageStep(10)
-        self.bright.setValue(max(5, int(win.cfg.lights.brightness)))
-        self.bright.setToolTip(tr("Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente."))
-        srow.addWidget(self.bright, 1)
-        for pct, label in ((15, "🌙"), (50, "◐"), (100, "☀")):
-            b = QPushButton(label)
-            b.setToolTip(tr("Poner al {pct} %", pct=pct))
-            b.setFixedWidth(44)
-            b.clicked.connect(lambda _c=False, pct=pct: self.bright.setValue(pct))
-            srow.addWidget(b)
-        bl.addLayout(srow)
-        hint2 = QLabel(tr("Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente."))
-        hint2.setProperty("role", "dim")
-        hint2.setWordWrap(True)
-        bl.addWidget(hint2)
-        root.addWidget(bright)
-        # Se envía al soltar o tras 150 ms sin mover (no saturar el ESP32 ni su memoria).
-        self._bright_timer = QTimer(self)
-        self._bright_timer.setSingleShot(True)
-        self._bright_timer.setInterval(150)
-        self._bright_timer.timeout.connect(self._send_brightness)
-        self.bright.valueChanged.connect(self._brightness_moved)
-        self._show_brightness(self.bright.value())
-
-        box = QFrame()
-        box.setObjectName("deckPanel")
-        grid = QGridLayout(box)
-        self.fields = _field_grid(grid, 0, ["Ahora", "Último efecto", "Destino"])
-        for v in self.fields.values():
-            v.setWordWrap(True)
-        root.addWidget(box)
-
-        tiles = QGridLayout()
-        tiles.setSpacing(8)
-        items = [
-            ("🎚  " + tr("Efectos por tema"), tr("Mira y cambia qué efecto sale en cada parte de una canción."),
-             win.show_lights_editor),
-            ("💡  " + tr("Mis tiras"), tr("Cuántas tiras tienes, sus luces y en cuántas partes se dividen."),
-             win.show_layout),
-            ("🗺  " + tr("Escenario"), tr("Dónde está cada tira en la sala, vista desde arriba."),
-             win.show_stage),
-            ("🖥  " + tr("Simulador"), tr("Ver las luces en el navegador, sin el ESP32."), win.open_simulator),
-            ("⏱  " + tr("Latencia"), tr("Ajustar el retraso para que las luces vayan con el bombo."),
-             win.show_latency),
-            ("👁  " + tr("Ver luces aquí"), tr("Las luces en un lateral de esta ventana, sin abrir el navegador."),
-             lambda: win.set_light_view(True)),
-        ]
-        for i, (title, desc, fn) in enumerate(items):
-            b = QPushButton(f"{title}\n{desc}")
-            b.setProperty("role", "tile")
-            b.setMinimumHeight(58)
-            b.clicked.connect(fn)
-            tiles.addWidget(b, i // 2, i % 2)
-        root.addLayout(tiles)
-        root.addStretch(1)
-        self.set_enabled_state(win.cfg.lights.enabled)
-
-    def _show_brightness(self, v: int) -> None:
-        self.bright_label.setText(f"{v} %")
-
-    def _brightness_moved(self, v: int) -> None:
-        self._show_brightness(v)
-        self._bright_timer.start()
-
-    def _send_brightness(self) -> None:
-        self.ctl.lights.set_brightness(self.bright.value(), save=True)
-
-    def set_enabled_state(self, on: bool) -> None:
-        self.toggle.blockSignals(True)
-        self.toggle.setChecked(on)
-        self.toggle.blockSignals(False)
-        self.toggle.setText(("💡  " + tr("Luces encendidas") + "  ·  " + tr("Apagar luces")) if on
-                            else ("○  " + tr("Luces apagadas") + "  ·  " + tr("Encender luces")))
-
-    def refresh(self, snap: LiveSnapshot | None) -> None:
-        lights = self.ctl._lights
-        if lights is None:
-            return
-        eng = lights.engine
-        status = eng.status
-        lead = eng.lead_deck
-        if snap is not None and lead is not None:
-            d = snap.deck(lead)
-            if d is not None:
-                t = self.win.library.track(d.track_id) if d.track_id else None
-                if d.track_id in lights.problems:
-                    status = tr("Deck {deck}: sin luces: {why}", deck=lead, why=lights.problems[d.track_id])
-                elif t is not None:
-                    status = tr("Deck {deck}", deck=lead) + f": {t.display}\n{status}"
-        self.fields["Ahora"].setText(status if eng.enabled else "—")
-        if eng.last_sent is not None:
-            ev, _t = eng.last_sent
-            self.fields["Último efecto"].setText(f"{ev.label} → {ev.fx}")
-        describe = getattr(lights.sender, "describe", None)
-        dest = tr("enviados {n} a {dest}", n=lights.sender.sent, dest=describe() if describe else "")
-        if lights.sender.errors:
-            dest += " · " + tr("{n} errores de envío", n=lights.sender.errors)
-        self.fields["Destino"].setText(dest)
-
-
-# ---------------------------------------------------------------------------
 class MainWindow(QMainWindow):
     def __init__(self, cfg: AppConfig, library: InMemoryLibrary, controller: PracticeController,
                  module: str | None = None):
@@ -776,11 +640,14 @@ class MainWindow(QMainWindow):
         self.cfg = cfg
         self.library = library
         self.ctl = controller
-        self.module = module if module in MODULES else (cfg.ui.module if cfg.ui.module in MODULES else "all")
+        modules = available_modules()
+        self.module = module if module in modules else (cfg.ui.module if cfg.ui.module in modules else "all")
         self._last_snapshot: LiveSnapshot | None = None
         self._compact = False
 
-        self.setWindowTitle(tr("Práctica Rekordbox") if self.module != "lights" else "Rekordbox — " + tr("Luces"))
+        from .. import addons
+        solo = addons.get(self.module) if self.module not in BASE_MODULES else None
+        self.setWindowTitle(tr("Práctica Rekordbox") if solo is None else "Rekordbox — " + tr(solo.NAME))
         if cfg.ui.always_on_top:
             self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.resize(480, 760)
@@ -794,19 +661,25 @@ class MainWindow(QMainWindow):
         root.addWidget(self.conn_label)
 
         self.practice = PracticePage(self) if self.module in ("all", "practice") else None
-        self.lights_page = LightsPage(self) if self.module in ("all", "lights") else None
         self.tabs = QTabWidget()
         if self.practice is not None:
             self.tabs.addTab(self.practice, "🎧  " + tr("Práctica"))
-        if self.lights_page is not None:
-            self.tabs.addTab(self.lights_page, "💡  " + tr("Luces"))
+        # Complementos: cada uno con su pestaña y su menú
+        self.addon_uis: dict[str, object] = {}
+        for ad in addons.loaded():
+            if hasattr(ad, "install_ui") and self.module in ("all", ad.ID):
+                try:
+                    ui = ad.install_ui(self)
+                except Exception:  # noqa: BLE001  (un complemento roto no impide abrir la ventana)
+                    log.exception("No se pudo abrir el módulo %s", ad.ID)
+                    continue
+                self.addon_uis[ad.ID] = ui
+                self.tabs.addTab(ui.page, f"{getattr(ad, 'ICON', '')}  {tr(ad.NAME)}")
         self.tabs.tabBar().setVisible(self.tabs.count() > 1)
         root.addWidget(self.tabs, 1)
 
         self._build_menu()
         self.statusBar().showMessage(tr("Listo"))
-        if cfg.lights.enabled or self.module == "lights":
-            self.set_lights(True)
 
         # Refresco a ~10 Hz (el sondeo va a 50 Hz).
         self._timer = QTimer(self)
@@ -814,9 +687,6 @@ class MainWindow(QMainWindow):
         self._timer.start(100)
         if cfg.ui.start_compact:
             self.toggle_compact()
-        self._light_dock: QDockWidget | None = None
-        if cfg.ui.light_view and self.lights_page is not None:
-            QTimer.singleShot(300, lambda: self.set_light_view(True))
 
     # --- menú ------------------------------------------------------------------
     def _action(self, menu, text: str, slot=None, shortcut: str | None = None, checkable: bool = False,
@@ -850,26 +720,16 @@ class MainWindow(QMainWindow):
         else:
             self.act_record = None
 
-        if self.lights_page is not None:
-            m = mb.addMenu(tr("&Luces"))
-            self.act_lights = self._action(m, "&Activar luces", self.set_lights, "Ctrl+L", checkable=True)
-            m.addSeparator()
-            self._action(m, "&Efectos por tema…", self.show_lights_editor, "Ctrl+E")
-            self._action(m, "&Mis tiras…", self.show_layout)
-            self._action(m, "Es&cenario…", self.show_stage)
-            self._action(m, "&Simulador (navegador)", self.open_simulator)
-            self._action(m, "&Latencia…", self.show_latency)
-            m.addSeparator()
-            self.act_view = self._action(m, "&Ver luces en la ventana (lateral)", self.set_light_view,
-                                         "Ctrl+Shift+L", checkable=True)
-        else:
-            self.act_lights = None
-            self.act_view = None
+        for ui in self.addon_uis.values():
+            ui.build_menu(mb)
 
         m = mb.addMenu(tr("&Ver"))
         if self.tabs.count() > 1:
-            self._action(m, "Módulo &Práctica", lambda: self.tabs.setCurrentWidget(self.practice), "Ctrl+1")
-            self._action(m, "Módulo &Luces", lambda: self.tabs.setCurrentWidget(self.lights_page), "Ctrl+2")
+            for i in range(self.tabs.count()):
+                act = QAction(tr("Módulo {name}", name=self.tabs.tabText(i).strip()), self)
+                act.setShortcut(QKeySequence(f"Ctrl+{i + 1}"))
+                act.triggered.connect(lambda _c=False, i=i: self.tabs.setCurrentIndex(i))
+                m.addAction(act)
             m.addSeparator()
         self.act_compact = self._action(m, "&Compactar", self.toggle_compact, "Ctrl+M", checkable=True)
         top = self._action(m, "Siempre &visible", self.set_always_on_top, checkable=True)
@@ -918,15 +778,6 @@ class MainWindow(QMainWindow):
         if self.practice is not None:
             self.practice.recording_changed(on)
 
-    def set_lights(self, on: bool) -> None:
-        self.ctl.set_lights_enabled(on)
-        if self.act_lights is not None:
-            self.act_lights.blockSignals(True)
-            self.act_lights.setChecked(on)
-            self.act_lights.blockSignals(False)
-        if self.lights_page is not None:
-            self.lights_page.set_enabled_state(on)
-
     def show_cloud(self) -> None:
         from .cloud_dialog import CloudDialog
         CloudDialog(self.cfg, self).exec()
@@ -941,110 +792,6 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(self, tr("Revisión"), tr("No se pudo abrir la página de revisión: {error}",
                                                          error=exc))
-
-    def show_layout(self) -> None:
-        from .layout_dialog import LayoutDialog
-        LayoutDialog(self.ctl, self).exec()
-
-    def show_stage(self) -> None:
-        from .stage_dialog import StageDialog
-        StageDialog(self.ctl, self).exec()
-
-    def show_latency(self) -> None:
-        from .lights_editor import LatencyDialog
-        LatencyDialog(self.ctl, self).exec()
-
-    def open_simulator(self) -> None:
-        import webbrowser
-        try:
-            url = self.ctl.lights.start_simulator()
-        except OSError as exc:
-            QMessageBox.warning(self, tr("Simulador"), tr("No se pudo abrir el simulador: {error}", error=exc))
-            return
-        webbrowser.open(url)
-        self.set_lights(True)                       # abrir el simulador sin luces no sirve de nada
-        extra = (tr(" (ya estaba abierto aparte: se usa ese; si sus botones no llegan a las luces, "
-                    "ciérralo y vuelve a pulsar «Simulador»)") if self.ctl.lights.external_simulator else "")
-        self.statusBar().showMessage(tr("Simulador en {url}{extra} · luces activadas", url=url, extra=extra), 8000)
-
-    def set_light_view(self, on: bool) -> None:
-        """Panel lateral con las luces (el simulador dentro de la ventana, solo los efectos)."""
-        if on and self._light_dock is None:
-            try:
-                from PySide6.QtWebEngineWidgets import QWebEngineView
-            except ImportError:
-                QMessageBox.information(self, tr("Luces"), tr(
-                    "Esta instalación de PySide6 no incluye el navegador integrado (QtWebEngine). "
-                    "Se abre el simulador en el navegador."))
-                self._sync_view(False)
-                self.open_simulator()
-                return
-            try:
-                url = self.ctl.lights.start_simulator()
-            except OSError as exc:
-                QMessageBox.warning(self, tr("Simulador"), tr("No se pudo abrir el simulador: {error}", error=exc))
-                self._sync_view(False)
-                return
-            from PySide6.QtCore import QUrl
-            view = QWebEngineView()
-            view.setUrl(QUrl(url + "?embed=1"))
-            dock = QDockWidget(tr("Luces en directo"), self)
-            dock.setObjectName("lightView")
-            dock.setWidget(view)
-            dock.setMinimumWidth(220)
-            # Al cerrar el panel con su ✕ se recuerda; al minimizar o cerrar la app, no.
-            dock.visibilityChanged.connect(lambda visible: self._sync_view(
-                visible, save=self.isVisible() and not self.isMinimized() and not getattr(self, "_closing", False)))
-            self.addDockWidget(Qt.RightDockWidgetArea, dock)
-            self._light_dock = dock
-            # Hacer sitio al panel solo si no lo hay ya (antes se sumaban 320 px cada vez que se
-            # rehacía la ventana, p. ej. al cambiar de idioma, y la ventana crecía sin parar).
-            if self.width() < 800:
-                self.resize(800, self.height())
-        if self._light_dock is not None:
-            self._light_dock.setVisible(on)
-        if on:
-            self.set_lights(True)
-        self._sync_view(on, save=True)
-
-    def _sync_view(self, on: bool, save: bool = False) -> None:
-        if self.act_view is not None:
-            self.act_view.blockSignals(True)
-            self.act_view.setChecked(on)
-            self.act_view.blockSignals(False)
-        if save and self.cfg.ui.light_view != on:
-            self.cfg.ui.light_view = on
-            if self.cfg.source_path is not None:
-                from ..config import save_value
-                save_value(self.cfg.source_path, ["ui", "light_view"], on)
-
-    def show_lights_editor(self) -> None:
-        from .lights_editor import LightsEditor
-        tracks, seen = [], set()
-        snap = self._last_snapshot
-        if snap is not None:
-            for d in snap.decks:
-                t = self.library.track(d.track_id) if d.track_id else None
-                if t is not None and t.id not in seen:
-                    seen.add(t.id)
-                    tracks.append((tr("Deck {deck}", deck=d.deck) + f": {t.display}", t))
-        if self.ctl.session is not None:
-            for t, _ in self.ctl.session.entries():
-                if t.id not in seen:
-                    seen.add(t.id)
-                    tracks.append((t.display, t))
-        if not tracks:
-            QMessageBox.information(self, tr("Luces"), tr("Carga un tema en un deck o genera una sesión primero."))
-            return
-
-        def positions():
-            snap = self._last_snapshot
-            if snap is None:
-                return {}
-            return {d.track_id: d.position_s for d in snap.decks
-                    if d.track_id and d.position_s is not None}
-
-        LightsEditor(self.ctl, tracks, self, position_provider=positions).exec()
 
     def toggle_compact(self) -> None:
         self._compact = not self._compact
@@ -1088,8 +835,10 @@ class MainWindow(QMainWindow):
                 sig.connect(getattr(new, name))
             new._bridge = bridge
         new._last_snapshot = self._last_snapshot
-        if self.ctl._lights is not None and new.lights_page is not None:
-            new.set_lights(self.ctl._lights.engine.enabled)
+        for addon_id, ui in new.addon_uis.items():
+            old = self.addon_uis.get(addon_id)
+            if hasattr(ui, "take_over"):
+                ui.take_over(old)
         new.conn_label.setText(self.conn_label.text())
         new.conn_label.setToolTip(self.conn_label.toolTip())
         if new.practice is not None:
@@ -1126,7 +875,7 @@ class MainWindow(QMainWindow):
 
     def about(self) -> None:
         QMessageBox.about(self, tr("Acerca de"), "rkbx-practise-tool\n\n" +
-                          tr("Asistente de práctica para Rekordbox: sesiones, grabación de mezclas y luces."))
+                          tr("Asistente de práctica para Rekordbox: sesiones y grabación de mezclas."))
 
     # --- en vivo -----------------------------------------------------------------
     def currently_loaded(self):
@@ -1164,14 +913,8 @@ class MainWindow(QMainWindow):
         snap = self._last_snapshot
         if self.practice is not None:
             self.practice.refresh(snap)
-        if self.lights_page is not None:
-            self.lights_page.refresh(snap)
-        lights = self.ctl._lights
-        if lights is not None and lights.engine.enabled and lights.engine.last_sent is not None:
-            ev, t_sent = lights.engine.last_sent
-            if t_sent != getattr(self, "_last_light_shown", None):
-                self._last_light_shown = t_sent
-                self.statusBar().showMessage(tr("Luces: {label} → {fx}", label=ev.label, fx=ev.fx), 3000)
+        for ui in self.addon_uis.values():
+            ui.refresh(snap)
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt)
         self._closing = True
@@ -1183,8 +926,11 @@ class MainWindow(QMainWindow):
             path = self.ctl.stop_recording()
             log.info("Grabación guardada al cerrar: %s", path)
         self.ctl.stop_live()
-        if self.ctl._lights is not None:
-            self.ctl._lights.stop_simulator()
+        for ui in self.addon_uis.values():
+            try:
+                ui.close()
+            except Exception:  # noqa: BLE001
+                log.exception("Error al cerrar un módulo")
         super().closeEvent(event)
 
 
@@ -1192,12 +938,8 @@ def run_ui(cfg: AppConfig, library: InMemoryLibrary, controller: PracticeControl
            module: str | None = None) -> int:
     set_language(cfg.ui.language)
     if QApplication.instance() is None:
-        # El navegador integrado (panel lateral de luces) debe cargarse antes de crear la aplicación.
-        QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
-        try:
-            import PySide6.QtWebEngineWidgets  # noqa: F401
-        except ImportError:
-            pass
+        from .. import addons
+        addons.call_all("before_app")      # p. ej. el navegador integrado del complemento de luces
     app = QApplication.instance() or QApplication([])
     app.setStyle("Fusion")
     app.setStyleSheet(theme.apply(cfg.ui.theme))
