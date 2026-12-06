@@ -432,7 +432,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
-  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const esc = (t) => String(t ?? "").replace(/[&<>\x22\x27]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const LANG = document.documentElement.lang === "en" ? "en" : "es";
   // Relación Camelot de la demo (viene en español en demo_sessions.json): en inglés se busca por su primera palabra
   const REL_EN = {misma: "same key", vecina: "adjacent (±1)", relativa: "relative", energy: "energy boost (+2)",

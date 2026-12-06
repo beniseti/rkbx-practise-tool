@@ -183,7 +183,7 @@ function fmt(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = Math.floor(s % 60);
   return (neg ? "-" : "") + (h ? `${h}:${String(m).padStart(2, "0")}` : m) + ":" + String(x).padStart(2, "0");
 }
-const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const esc = (t) => String(t ?? "").replace(/[&<>\u0022]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 // Textos que la app escribe en español dentro de la sesión (errores de audio, del servidor local):
 // en inglés si la página está en inglés. Expresiones regulares para que la traducción de la página no las toque.
 const DATA_EN = [

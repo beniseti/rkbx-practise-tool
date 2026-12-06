@@ -24,7 +24,7 @@ REVIEW = Path(__file__).resolve().parents[1] / "src" / "rkbx_practice" / "review
 @pytest.fixture
 def client(tmp_path):
     s = Settings(base_url="http://testserver", secret_key="k" * 32,
-                 database_url=f"sqlite:///{tmp_path / 'db.sqlite'}", storage_dir=str(tmp_path / "files"),
+                 database_url=f"sqlite:///{tmp_path / 'db.sqlite'}", local_storage_dir=str(tmp_path / "files"),
                  cleanup_interval_h=0)
     return TestClient(create_app(s), follow_redirects=False)
 
@@ -131,14 +131,16 @@ def _visible_text(html: str) -> list[str]:
     for js in scripts:
         js = re.sub(r"^\s*//.*$", "", js, flags=re.M)
         js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
-        out += [m[1] for m in re.findall(r'(["\'`])((?:\\.|(?!\1).)*?)\1', js, flags=re.S)]
+        # cadenas de una línea ("…", '…', `…`); una «cadena» con varias líneas es código entre comillas
+        out += [m[1] for m in re.findall(r'(["\'`])((?:\\.|(?!\1)[^\n])*?)\1', js)]
     return out
 
 
 @pytest.mark.parametrize("page,pairs", PAGES, ids=lambda p: p.name)
 def test_page_has_no_spanish_left(page, pairs):
     html = i18n.translate_html(page.read_text(encoding="utf-8"), i18n.load_pairs(pairs), "en")
-    left = [t for t in _visible_text(html) if SPANISH.search(t) and t not in ALLOWED]
+    left = [t for t in _visible_text(html)
+            if SPANISH.search(re.sub(r"\$\{[^}]*\}", "", t)) and t not in ALLOWED]   # sin el código de ${…}
     assert not left, f"Texto en español sin traducir en {page.name}: {left[:15]}"
 
 

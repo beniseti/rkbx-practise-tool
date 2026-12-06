@@ -73,5 +73,6 @@
  "\" · último uso \"": "\" · last used \"",
  ">Desconectar<": ">Disconnect<",
  "\"Contraseña cambiada.\"": "\"Password changed.\"",
- "\"Se borrarán tu cuenta, todas tus sesiones de la nube, su audio y sus enlaces. No se puede deshacer.\\n\\nEscribe tu contraseña para confirmar:\"": "\"Your account, all your sessions in the cloud, their audio and share links will be deleted. This cannot be undone.\\n\\nEnter your password to confirm:\""
+ "\"Se borrarán tu cuenta, todas tus sesiones de la nube, su audio y sus enlaces. No se puede deshacer.\\n\\nEscribe tu contraseña para confirmar:\"": "\"Your account, all your sessions in the cloud, their audio and share links will be deleted. This cannot be undone.\\n\\nEnter your password to confirm:\"",
+ "\"Plan \" + ME.plan_label": "ME.plan_label + \" plan\""
 }
