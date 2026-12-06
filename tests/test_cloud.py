@@ -403,4 +403,7 @@ def test_landing_demo_comes_from_the_session_engine():
     lib = InMemoryLibrary.load_json(root / "data" / "demo_library.json")
     saved = json.loads((root / "cloud/rkbx_cloud/web/demo_sessions.json").read_text(encoding="utf-8"))
     node = next(n for n in lib._nodes.values() if n.name == "Warmup")
-    assert mod.run(lib.tracks_of(node.id), 4, True, "moderate") == saved["playlists"]["Warmup"]["4|moderate"]
+    assert mod.run(lib.tracks_of(node.id), 4, True, "moderate") == saved["playlists"]["Warmup"]["4|moderate|0"]
+    # sin mitad/doble tempo (por defecto en la demo) no hay saltos de 64 a 124 BPM
+    default = saved["playlists"]["Warmup"]["4|moderate|0"]["tracks"]
+    assert all(t.get("mult", 1.0) == 1.0 for t in default)

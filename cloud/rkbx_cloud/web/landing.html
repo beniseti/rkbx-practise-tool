@@ -145,8 +145,8 @@ ol.tracks .title small { color: var(--dim); font-weight: 400; }
 ol.tracks .bpm, ol.tracks .key { font: 12px var(--mono); }
 ol.tracks .key { color: var(--dim); width: 32px; text-align: right; }
 ol.tracks .rel { flex-basis: 100%; padding-left: 32px; font: 11px var(--mono); color: var(--dim); }
-ol.tracks li.bad { box-shadow: inset 3px 0 0 var(--red); }
-ol.tracks li.bad .rel { color: var(--red); }
+ol.tracks li.warnrow { box-shadow: inset 3px 0 0 var(--amber); }
+ol.tracks li.warnrow .rel { color: var(--amber); }
 .adv { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px dashed var(--line3); border-radius: 14px; }
 .adv label { font: 12px var(--mono); letter-spacing: .1em; color: var(--dim); text-transform: uppercase; }
 .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--soft); background: none; border: 0; padding: 0; min-height: 44px; }
@@ -326,7 +326,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
         <li><span class="chip" style="background:var(--amber)">SIGUIENTE</span><span><b>Amarillo.</b> La sugerencia para tu próxima mezcla (naranja si es un comodín: un tema fuera de orden pero compatible).</span></li>
         <li><span class="chip" style="background:var(--red)">SALTADO</span><span><b>Rojo.</b> La sugerencia que te saltaste; sigue disponible.</span></li>
       </ul>
-      <p class="note">¿Quieres afinar? En el modo avanzado regulas la tolerancia de BPM y lo estricta que es la compatibilidad Camelot.</p>
+      <p class="note">¿Quieres afinar? En el modo avanzado regulas la tolerancia de BPM, el uso de mitad/doble tempo y lo estricta que es la compatibilidad Camelot. Si un cambio se sale de tus ajustes, la app te avisa: cambio de tonalidad o de BPM grande.</p>
     </div>
 
     <div style="flex:1 1 440px;position:relative">
@@ -340,6 +340,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
         <div class="adv" id="adv" hidden>
           <label>Tolerancia de BPM</label>
           <div class="seg" id="tolSeg" role="group" aria-label="Tolerancia de BPM" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+          <button type="button" class="switch" id="hdSwitch" role="switch" aria-checked="false"><span class="track"></span>Mitad / doble tempo (p. ej. 64 BPM con 128)</button>
           <button type="button" class="switch" id="camSwitch" role="switch" aria-checked="true"><span class="track"></span>Tonalidades compatibles (Camelot)</button>
           <div id="strictBox">
             <label>Exigencia Camelot</label>
@@ -475,14 +476,14 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
   $("ticker").innerHTML = tickHtml + tickHtml;
 
   // ---------------------------------------------------------- demo de revisión (marcas reales de una sesión)
-  const D1 = {name: "Track 12 — Orbit", bpm: "123.0 BPM"}, D2 = {name: "Track 01 — Lumen", bpm: "126.0 BPM"};
+  const D1 = {name: "Deep Current — Orbit Fields", bpm: "123.0 BPM"}, D2 = {name: "Neon Drift — Lumen Vale", bpm: "126.0 BPM"};
   $("d1name").textContent = D1.name; $("d1bpm").textContent = D1.bpm;
   $("d2name").textContent = D2.name; $("d2bpm").textContent = D2.bpm;
   // fader, HI, MID, LOW de cada deck en cada marca (0..1; 0.5 = EQ al centro)
   const EV = [
-    {t: "00:00", who: "DECK 1", col: C.cyan, what: "Tema cargado · Track 12 · 123 BPM · 2A", m: [[1, .5, .5, .5], [0, .5, .5, .5]]},
-    {t: "04:48", who: "DECK 2", col: C.pink, what: "Tema cargado · Track 01 · 126 BPM · 1A", m: [[1, .5, .5, .5], [0, .5, .5, .05]]},
-    {t: "05:12", who: "MEZCLA", col: C.text, what: "Transición 1→2 · 18,4 s · compatible (vecina ±1)", m: [[.9, .5, .5, .5], [.55, .4, .5, .05]]},
+    {t: "00:00", who: "DECK 1", col: C.cyan, what: "Tema cargado · Deep Current · 123 BPM · 2A", m: [[1, .5, .5, .5], [0, .5, .5, .5]]},
+    {t: "04:48", who: "DECK 2", col: C.pink, what: "Tema cargado · Neon Drift · 126 BPM · 1A", m: [[1, .5, .5, .5], [0, .5, .5, .05]]},
+    {t: "05:12", who: "MEZCLA", col: C.text, what: "Transición 1→2 · 18,4 s · 2A → 1A, tonalidad vecina", m: [[.9, .5, .5, .5], [.55, .4, .5, .05]]},
     {t: "05:24", who: "MEZCLA", col: C.violet, what: "Bass swap 1→2 · en compás ✓", m: [[.85, .5, .45, .05], [.9, .5, .5, .5]]},
     {t: "06:02", who: "DECK 2", col: C.pink, what: "Fader cuts ✓ ✓ ✗ · desfase medio 42 ms", m: [[0, .5, .5, .05], [1, .55, .5, .5]]},
     {t: "11:37", who: "AVISO", col: C.amber, what: "Graves de dos decks a la vez · 2,1 s", m: [[.8, .5, .5, .6], [.7, .5, .5, .55]], warn: true},
@@ -524,7 +525,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
 
   // ---------------------------------------------------------- demo de sesiones (motor real de la app)
   const TOL = [2, 4, 6, 8], ST = [["strict", "Estricto"], ["moderate", "Moderado"], ["relaxed", "Relajado"]];
-  const state = {pl: null, tol: 4, cam: true, st: "moderate", adv: false};
+  const state = {pl: null, tol: 4, cam: true, st: "moderate", hd: false, adv: false};
   let DATA = null;
   function seg(el, items, current, onPick, color) {
     el.innerHTML = "";
@@ -545,33 +546,41 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
     seg($("tolSeg"), TOL.map((t) => [t, `±${t} %`]), state.tol, (v) => { state.tol = v; renderSession(); }, C.violet);
     seg($("stSeg"), ST, state.st, (v) => { state.st = v; renderSession(); }, C.pink);
     $("camSwitch").setAttribute("aria-checked", state.cam ? "true" : "false");
+    $("hdSwitch").setAttribute("aria-checked", state.hd ? "true" : "false");
     $("strictBox").hidden = !state.cam;
     $("adv").hidden = !state.adv;
     $("advSwitch").setAttribute("aria-checked", state.adv ? "true" : "false");
-    const key = `${state.tol}|${state.cam ? state.st : "off"}`;
+    const key = `${state.tol}|${state.cam ? state.st : "off"}|${state.hd ? 1 : 0}`;
     const res = DATA.playlists[state.pl][key];
     $("tracks").innerHTML = res.tracks.map((t, i) => {
-      const mult = t.mult === 2 ? " · ×2" : t.mult === 0.5 ? " · ×½" : "";
-      const rel = i === 0 ? "" : t.ok === false
-        ? `⚠ salto incompatible${t.rel ? " · " + esc(t.rel) : ""} · Δ ${t.diff} % BPM${mult}`
+      // Los saltos que se salen de los ajustes se pueden hacer: se avisa del motivo (decisión del usuario)
+      const mult = t.mult === 2 ? " · a doble tempo" : t.mult === 0.5 ? " · a mitad de tempo" : "";
+      const warns = [];
+      if (t.key_warn) warns.push(`cambio de tonalidad (${esc(t.from_key || "?")} → ${esc(t.key || "?")}${t.rel && t.rel !== "incompatible" ? ", " + esc(t.rel) : ""})`);
+      if (t.bpm_warn) warns.push(`cambio de BPM grande (Δ ${t.diff} %)`);
+      const rel = i === 0 ? "" : warns.length
+        ? `⚠ Aviso: ${warns.join(" y ")}${t.bpm_warn ? "" : ` · Δ ${t.diff} % BPM`}${mult}`
         : `← ${t.rel ? esc(t.rel) + " · " : ""}Δ ${t.diff} % BPM${mult}`;
-      return `<li class="${t.ok === false ? "bad" : ""}"><span class="n">${String(i + 1).padStart(2, "0")}</span>` +
+      return `<li class="${warns.length ? "warnrow" : ""}"><span class="n">${String(i + 1).padStart(2, "0")}</span>` +
         `<span class="title">${esc(t.title)} <small>· ${esc(t.artist)}</small></span>` +
         `<span class="bpm" style="color:${C.cyan}">${t.bpm.toFixed(1)} BPM</span><span class="key">${esc(t.key || "–")}</span>` +
         (rel ? `<span class="rel">${rel}</span>` : "") + "</li>";
     }).join("");
-    const settings = state.adv || state.tol !== 4 || !state.cam || state.st !== "moderate"
-      ? `±${state.tol} % BPM · ${state.cam ? "Camelot " + ST.find((s) => s[0] === state.st)[1].toLowerCase() : "sin Camelot"}`
+    const settings = state.adv || state.tol !== 4 || !state.cam || state.st !== "moderate" || state.hd
+      ? `±${state.tol} % BPM · ${state.cam ? "Camelot " + ST.find((s) => s[0] === state.st)[1].toLowerCase() : "sin Camelot"}` +
+        (state.hd ? " · mitad/doble tempo" : "")
       : "ajustes por defecto (±4 % BPM, Camelot moderado)";
+    const w = res.warnings;
     $("sessNote").textContent = `Primeros ${res.tracks.length} de ${res.total} temas · ${settings} · ` +
-      (res.incompatible ? `${res.incompatible} salto${res.incompatible === 1 ? "" : "s"} incompatible${res.incompatible === 1 ? "" : "s"} en toda la sesión` : "todos los saltos compatibles");
+      (w ? `${w} aviso${w === 1 ? "" : "s"} en toda la sesión (cambio de tonalidad o de BPM grande)` : "todos los cambios suaves");
   }
   $("advSwitch").onclick = () => {
     state.adv = !state.adv;
-    if (!state.adv) { state.tol = 4; state.cam = true; state.st = "moderate"; }
+    if (!state.adv) { state.tol = 4; state.cam = true; state.st = "moderate"; state.hd = false; }
     renderSession();
   };
   $("camSwitch").onclick = () => { state.cam = !state.cam; renderSession(); };
+  $("hdSwitch").onclick = () => { state.hd = !state.hd; renderSession(); };
   fetch("/static/demo_sessions.json").then((r) => r.json()).then((d) => { DATA = d; renderSession(); })
     .catch(() => { $("tracks").innerHTML = ""; $("sessNote").textContent = "No se pudo cargar la demo."; });
 
