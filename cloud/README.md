@@ -125,7 +125,8 @@ passwd deploy        # contraseña para sudo
 # (archivo propio en sshd_config.d: la imagen de la nube trae otro que podría volver a permitir contraseñas)
 printf 'PasswordAuthentication no\nPermitRootLogin no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-hardening.conf
 sshd -t && systemctl restart sshd   # antes, comprueba en otra ventana que entras como deploy
-# Cortafuegos
+# Cortafuegos (la imagen mínima de Hetzner no trae firewalld)
+dnf -y install firewalld
 systemctl enable --now firewalld
 firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https && firewall-cmd --reload
 # Actualizaciones de seguridad automáticas
