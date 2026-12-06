@@ -14,7 +14,7 @@ Decisiones del usuario:
 | Pagos | **Paddle** (merchant of record: cobra y declara el IVA de cada país) |
 | Duración | Máximo **1 h** por sesión en el plan gratis y **3 h** en los de pago (como Rekordbox); el servidor lo comprueba con la cabecera del FLAC |
 | Audio | **Sin pérdida** (FLAC; un WAV se convierte a FLAC antes de subir; OGG no se admite) |
-| Privacidad | Almacenamiento **privado**. Compartir solo por **enlace privado con límites** (sin correo) |
+| Privacidad | Almacenamiento **privado**. Compartir solo por **enlace privado con límites** (sin correo), **solo en los planes de pago** |
 | Equipos | La cuenta se activa en **2 PCs** con la app como mucho; el tercero se rechaza; el navegador no cuenta |
 
 ## Qué hace

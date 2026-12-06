@@ -600,7 +600,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       <span class="kicker${p.key === "normal" ? " cyan" : ""}">${esc(p.label)}</span>
       <div class="price">${p.price_eur ? eur(p.price_eur) : "0 €"}<small> / mes</small></div>
       <ul><li>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} en la nube</li>
-        <li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li><li>Enlaces privados para compartir</li></ul>
+        <li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li>${p.share_links === false ? "" : "<li>Enlaces privados para compartir</li>"}</ul>
       <a class="btn ${p.key === "pro" ? "pink" : p.key === "normal" ? "cyan" : ""}" href="/entrar?registro=1" style="margin-top:auto">
         ${p.key === "free" ? "Crear cuenta gratis" : p.available ? "Empezar" : "Próximamente"}</a></div>`; }).join("");
     $("plansNote").textContent = `Precios al mes con IVA incluido. Pago mensual, cancela cuando quieras. ` +

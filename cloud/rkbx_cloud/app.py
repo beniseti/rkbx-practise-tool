@@ -743,7 +743,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         link = db.scalar(select(ShareLink).where(ShareLink.token == token))
         if link is None or link.session.status != "ready":
             raise ServiceError(404, "Este enlace no existe")
-        state = service.share_state(link)
+        state = service.share_state(link, s=s)
         if need_view:
             # Audio, forma de onda y mezclador: solo con la visita contada (cookie firmada)
             v = request.cookies.get(view_cookie(link), "")

@@ -25,7 +25,6 @@
  "placeholder=\"p. ej. para Marta\"": "placeholder=\"e.g. for Marta\"",
  ">Crear enlace<": ">Create link<",
  ">Cerrar<": ">Close<",
- "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\"}": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\"}",
  "} de ${ME.max_sessions} ${ME.max_sessions === 1 ? \"sesión\" : \"sesiones\"}`": "} of ${ME.max_sessions} ${ME.max_sessions === 1 ? \"session\" : \"sessions\"}`",
  "`Tienes más sesiones de las que permite tu plan. No puedes subir más y, si no mejoras el plan o borras ` +\n      `algunas, las más antiguas se borrarán el ${fmtDate(ME.delete_after)} (se conservan las más recientes).`": "`You have more sessions than your plan allows. You cannot upload more and, unless you upgrade your plan or delete ` +\n      `some, the oldest ones will be deleted on ${fmtDate(ME.delete_after)} (the most recent ones are kept).`",
  "`Suscripción cancelada: sigue activa hasta el ${fmtDate(sub.current_period_end)}.`": "`Subscription cancelled: it remains active until ${fmtDate(sub.current_period_end)}.`",
@@ -74,5 +73,7 @@
  ">Desconectar<": ">Disconnect<",
  "\"Contraseña cambiada.\"": "\"Password changed.\"",
  "\"Se borrarán tu cuenta, todas tus sesiones de la nube, su audio y sus enlaces. No se puede deshacer.\\n\\nEscribe tu contraseña para confirmar:\"": "\"Your account, all your sessions in the cloud, their audio and share links will be deleted. This cannot be undone.\\n\\nEnter your password to confirm:\"",
- "\"Plan \" + ME.plan_label": "ME.plan_label + \" plan\""
+ "\"Plan \" + ME.plan_label": "ME.plan_label + \" plan\"",
+ "title=\"Los enlaces privados son de los planes de pago\">": "title=\"Private links are part of the paid plans\">",
+ "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\"}": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\"}"
 }

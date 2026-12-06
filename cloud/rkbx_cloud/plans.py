@@ -26,12 +26,14 @@ class Plan:
     price_eur: float          # al mes
     paddle_price_id: str | None
     max_session_s: int = 3 * 3600   # duración máxima de cada sesión en este plan
+    can_share: bool = True          # enlaces privados (decisión del usuario: solo planes de pago)
 
 
 def plans(s: Settings) -> dict[str, Plan]:
     return {
         # Decisión del usuario: el plan gratis admite sesiones de 1 h; los de pago, de 3 h.
-        FREE: Plan(FREE, "Gratis", s.free_sessions, 0.0, None, min(s.free_max_session_s, s.max_session_s)),
+        FREE: Plan(FREE, "Gratis", s.free_sessions, 0.0, None, min(s.free_max_session_s, s.max_session_s),
+                   can_share=False),
         NORMAL: Plan(NORMAL, "Normal", s.normal_sessions, s.price_normal_eur, s.paddle_price_normal,
                      s.max_session_s),
         PRO: Plan(PRO, "Pro", s.pro_sessions, s.price_pro_eur, s.paddle_price_pro, s.max_session_s),

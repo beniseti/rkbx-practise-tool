@@ -287,6 +287,8 @@ EN: dict[str, str] = {
     "Falta por subir {kind} (o llegó incompleto)": "{kind} has not been uploaded (or arrived incomplete)",
     "El audio no es válido: {error}": "The audio is not valid: {error}",
     "Como mucho {n} enlaces activos por sesión": "At most {n} active links per session",
+    "Los enlaces privados son de los planes de pago. Mejora el plan para compartir tus sesiones.":
+        "Private links are part of the paid plans. Upgrade your plan to share your sessions.",
     # nombres de los planes
     "Gratis": "Free",
     # páginas generadas en el servidor

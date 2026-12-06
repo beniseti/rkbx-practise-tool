@@ -232,6 +232,7 @@ def test_rejects_non_flac_audio(env):
 def test_share_link_limits(env):
     s, app, c = env
     register(c)
+    _set_plan(app, "dj@example.com", "normal")       # compartir es de los planes de pago
     auth = app_token(c)
     sid = upload(c, auth).json()["id"]
     link = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={"days": 7, "max_views": 2}).json()
@@ -274,6 +275,7 @@ def test_share_link_limits(env):
 def test_share_link_count_limit(env):
     s, app, c = env
     register(c)
+    _set_plan(app, "dj@example.com", "normal")       # compartir es de los planes de pago
     sid = upload(c, app_token(c)).json()["id"]
     for _ in range(s.share_max_links_per_session):
         assert c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={}).status_code == 201
@@ -462,3 +464,27 @@ def test_public_demo(env):
     c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
     assert c.delete("/api/v1/demo", headers=H).status_code == 200
     assert guest.get("/demo/api/sessions").status_code == 404
+
+
+def test_share_links_only_on_paid_plans(env):
+    """Decisión del usuario: los enlaces privados son solo de los planes de pago."""
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    sid = upload(c, auth).json()["id"]
+    r = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={})
+    assert r.status_code == 402 and "planes de pago" in r.json()["error"]
+    assert c.get("/api/v1/me", headers=auth).json()["can_share"] is False
+    plans = {p["key"]: p["share_links"] for p in c.get("/api/v1/plans").json()["plans"]}
+    assert plans == {"free": False, "normal": True, "pro": True}
+    # con plan de pago se puede; si vuelve al gratis, el enlace deja de funcionar (y vuelve al pagar)
+    _set_plan(app, "dj@example.com", "pro")
+    link = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={}).json()
+    url = link["url"].replace("http://testserver", "")
+    guest = TestClient(app)
+    assert guest.get(url).status_code == 200
+    _set_plan(app, "dj@example.com", "free")
+    assert guest.get(url).status_code == 410
+    assert c.get(f"/api/v1/sessions/{sid}/shares", headers=H).json()["shares"][0]["state"] == "paused"
+    _set_plan(app, "dj@example.com", "pro")
+    assert guest.get(url).status_code == 200

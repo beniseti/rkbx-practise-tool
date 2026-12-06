@@ -90,6 +90,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
         "max_sessions": plan.max_sessions,
         "used_sessions": used,
         "max_session_s": plan.max_session_s,
+        "can_share": plan.can_share,
         "can_upload": used < plan.max_sessions,
         "over_limit": since is not None,
         "delete_after": (since + timedelta(days=s.grace_days)).isoformat() if since else None,
@@ -103,7 +104,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
 
 def plans_public(s: Settings) -> list[dict]:
     return [{"key": p.key, "label": t(p.label), "max_sessions": p.max_sessions,
-             "max_session_s": p.max_session_s, "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
+             "max_session_s": p.max_session_s, "share_links": p.can_share, "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
             for p in plans(s).values()]
 
 
@@ -321,6 +322,9 @@ def review_list_item(cs: CloudSession) -> dict:
 # ---------------------------------------------------------------- enlaces
 def create_share(s: Settings, db: Session, cs: CloudSession, days: int | None,
                  max_views: int | None, note: str | None = None) -> ShareLink:
+    if not plans(s)[effective_plan(s, cs.user)].can_share:
+        raise ServiceError(402, "Los enlaces privados son de los planes de pago. Mejora el plan para compartir "
+                                "tus sesiones.", plan=effective_plan(s, cs.user))
     now = utcnow()
     active = [x for x in cs.shares if share_state(x, now) == "ok"]
     if len(active) >= s.share_max_links_per_session:
@@ -334,10 +338,12 @@ def create_share(s: Settings, db: Session, cs: CloudSession, days: int | None,
     return link
 
 
-def share_state(link: ShareLink, now: datetime | None = None) -> str:
+def share_state(link: ShareLink, now: datetime | None = None, s: Settings | None = None) -> str:
     now = now or utcnow()
     if link.revoked_at is not None:
         return "revoked"
+    if s is not None and not plans(s)[effective_plan(s, link.session.user)].can_share:
+        return "paused"           # el dueño pasó al plan gratis: el enlace deja de funcionar
     if aware(link.expires_at) <= now:
         return "expired"
     if link.views >= link.max_views:
@@ -348,7 +354,7 @@ def share_state(link: ShareLink, now: datetime | None = None) -> str:
 def share_public(s: Settings, link: ShareLink) -> dict:
     return {"id": link.id, "url": f"{s.base_url}/s/{link.token}/", "created_at": aware(link.created_at).isoformat(),
             "expires_at": aware(link.expires_at).isoformat(), "max_views": link.max_views,
-            "views": link.views, "state": share_state(link), "note": link.note}
+            "views": link.views, "state": share_state(link, s=s), "note": link.note}
 
 
 # ---------------------------------------------------------------- Paddle

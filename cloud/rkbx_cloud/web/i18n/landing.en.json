@@ -99,10 +99,11 @@
  "\"No se pudo cargar la demo.\"": "\"Could not load the demo.\"",
  ": \"0 €\"}<small> / mes</small>": ": \"€0\"}<small> / month</small>",
  "${p.max_sessions === 1 ? \"sesión\" : \"sesiones\"} en la nube</li>": "${p.max_sessions === 1 ? \"session\" : \"sessions\"} in the cloud</li>",
- "<li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li><li>Enlaces privados para compartir</li>": "<li>Up to ${hours} h per session</li><li>Lossless audio (FLAC)</li><li>Private sharing links</li>",
  "\"Crear cuenta gratis\" : p.available ? \"Empezar\" : \"Próximamente\"": "\"Create a free account\" : p.available ? \"Get started\" : \"Coming soon\"",
  "`Precios al mes con IVA incluido. Pago mensual, cancela cuando quieras. `": "`Monthly prices, VAT included. Billed monthly, cancel anytime. `",
  "`Tu cuenta se puede usar en ${d.max_app_devices} PCs con la app.`": "`Your account can be used on ${d.max_app_devices} PCs with the app.`",
  "\"Windows · Próximamente\"": "\"Windows · Coming soon\"",
- "textContent = \"Mi cuenta\"": "textContent = \"My account\""
+ "textContent = \"Mi cuenta\"": "textContent = \"My account\"",
+ "<li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li>": "<li>Up to ${hours} h per session</li><li>Lossless audio (FLAC)</li>",
+ "\"<li>Enlaces privados para compartir</li>\"": "\"<li>Private sharing links</li>\""
 }

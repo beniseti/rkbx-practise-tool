@@ -79,7 +79,7 @@
 <script src="/static/common.js"></script>
 <script>
 let ME = null, BILLING = null, PLANS = null, shareFor = null, LIMITS = null;
-const STATE_ES = {ok: "activo", expired: "caducado", used_up: "sin visitas", revoked: "anulado"};
+const STATE_ES = {ok: "activo", expired: "caducado", used_up: "sin visitas", revoked: "anulado", paused: "en pausa (plan gratis)"};
 
 async function loadMe() {
   ME = await api("GET", "/api/v1/me");
@@ -177,7 +177,8 @@ async function loadSessions() {
     <td>${x.tracks} temas</td><td>${x.transitions} trans.</td>
     <td class="actions">
       <a class="btn" href="/r/?s=${encodeURIComponent(x.id)}">Revisar</a>
-      <button data-share="${x.id}">Compartir</button>
+      ${ME.can_share === false ? '<button disabled title="Los enlaces privados son de los planes de pago">Compartir</button>'
+                               : `<button data-share="${x.id}">Compartir</button>`}
       ${x.has_audio ? `<a class="btn" href="/api/v1/sessions/${x.id}/download/audio" title="${fmtBytes(x.total_bytes)}">Descargar</a>` : ""}
       ${ME.is_admin ? (x.is_demo ? '<button data-undemo="1">Quitar de la demo</button>'
                                  : `<button data-demo="${x.id}" title="La verá cualquiera en /demo, sin enlace ni caducidad">★ Usar como demo</button>`) : ""}
