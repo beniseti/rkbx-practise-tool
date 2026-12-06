@@ -300,7 +300,9 @@ def test_mixer_log_keeps_changes_and_keepalive():
     assert [s[0] for s in log.samples] == [0.0, 2.1, 2.2]
     assert log.columns[:6] == ["t", "d1_fader", "d1_high", "d1_mid", "d1_low", "d1_playing"]
     assert log.samples[-1][1:6] == [0.6, 0.5, 0.5, 0.2, 1]
-    assert log.samples[-1][7] is None and log.samples[-1][10] == 0   # sin dato / parado
+    col = log.columns.index
+    assert log.samples[-1][col("d2_high")] is None and log.samples[-1][col("d2_playing")] == 0   # sin dato / parado
+    assert log.columns[-2:] == ["fx_on", "fx_level"] and log.samples[-1][col("d1_gain")] is None
     log.cut_after(2.15)
     assert [s[0] for s in log.samples] == [0.0, 2.1]
 

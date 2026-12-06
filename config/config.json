@@ -46,7 +46,11 @@
     "eq_low_threshold": 0.3,
     "on_beat_tolerance_ms": 60,
     "bass_swap_bar_tolerance_beats": 0.5,
-    "default_bpm": 120.0
+    "default_bpm": 120.0,
+    "loop_position_tolerance_s": 0.08,
+    "loop_max_period_s": 70,
+    "color_fx_threshold": 0.06,
+    "fx_min_duration_s": 0.25
   },
   "history": {
     "dir": "history"

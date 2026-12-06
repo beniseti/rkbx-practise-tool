@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Callable
 
 from ..config import AppConfig
-from ..detection import BassSwapDetector, FaderCutDetector, TransitionDetector, build_frame
+from ..detection import (BassSwapDetector, EffectsDetector, FaderCutDetector, LoopDetector,
+                         TransitionDetector, build_frame)
 from ..detection.frame import Frame
 from ..events import LiveEvent, TrackLoaded
 from ..library.anlz import BeatGrid
@@ -30,7 +31,10 @@ class LivePipeline:
         self.cuts = FaderCutDetector(self.cfg.detection, self.grids)
         self.swaps = BassSwapDetector(self.cfg.detection, self.grids,
                                       self.cfg.detection.bass_swap_bar_tolerance_beats)
+        self.loops = LoopDetector(self.cfg.detection)
+        self.effects = EffectsDetector(self.cfg.detection)
         self.last_frame: Frame | None = None
+        self.last_snapshot: LiveSnapshot | None = None
 
     def process(self, snap: LiveSnapshot) -> list[LiveEvent]:
         events: list[LiveEvent] = []
@@ -61,7 +65,10 @@ class LivePipeline:
         events += self.transitions.update(frame)
         events += self.cuts.update(frame)
         events += self.swaps.update(frame)
+        events += self.loops.update(snap)
+        events += self.effects.update(snap)
         self.last_frame = frame
+        self.last_snapshot = snap
         return events
 
     def flush(self) -> list[LiveEvent]:
@@ -69,4 +76,6 @@ class LivePipeline:
         events: list[LiveEvent] = []
         events += self.transitions.flush(self.last_frame)
         events += self.cuts.flush()
+        events += self.loops.flush(self.last_snapshot)
+        events += self.effects.flush()
         return events

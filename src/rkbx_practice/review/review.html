@@ -15,6 +15,8 @@
     --wave: #1A5563; --wave-played: #22C7E0; --trans: rgba(34,229,255,.16);
     --eq-high: #22E5FF; --eq-mid: #3DFFA2; --eq-low: #FF4D6D;
     --cut-ok: #3DFFA2; --cut-bad: #FF4D6D; --cut-unk: #A9A6BD; --swap: #9B7BFF; --load: #C9C6DA;
+    /* loops, Beat FX, Color FX y ganancia (TRIM) */
+    --loop: #FF9F43; --beatfx: #FF2BD6; --colorfx: #C6FF3D; --gain: #B9A8FF;
     --mono: "JetBrains Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
@@ -104,10 +106,25 @@
   .mixstrips { display: flex; flex-wrap: nowrap; justify-content: center; gap: 14px; flex: 0 0 auto; }
   #mixer { align-items: center; }
   .strip.clash { border-color: #ffd43b; box-shadow: 0 0 18px rgba(255,212,59,.3); }
+  .knob.sm svg { width: 46px; height: 46px; }
+  .mixcol { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
+  .fxpanel { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; max-width: 100%;
+             background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; font-size: 11px; color: var(--muted);
+             transition: box-shadow .2s, border-color .2s; }
+  .fxpanel.on { border-color: var(--beatfx); box-shadow: 0 0 18px rgba(var(--accent-rgb),.3); }
+  .fxpanel .lamp { width: 12px; height: 12px; border-radius: 50%; background: #2A2638; flex: 0 0 auto; }
+  .fxpanel.on .lamp { background: var(--beatfx); box-shadow: 0 0 10px var(--beatfx); }
+  .fxpanel .fxl { font: 700 11px var(--mono); letter-spacing: .12em; }
+  .fxpanel .fxn { font: 700 13px var(--mono); color: var(--text); min-width: 64px; text-align: center; }
+  .fxpanel .fxb, .fxpanel .fxc { font: 500 12px var(--mono); min-width: 44px; text-align: center; }
+  .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
+  .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
+  .dstat:empty { display: none; }
   @media (max-width: 640px) { header, main { padding: 10px 16px; } #detail { height: 150px; }
     #mixer { gap: 8px; padding: 10px 6px; } .platter { flex-basis: 42%; }
-    .mixstrips { flex: 1 1 100%; gap: 8px; } .strip { flex: 1 1 0; }
-    .platter { order: 0 !important; } .mixstrips { order: 1 !important; } .knob svg { width: 54px; height: 54px; } }
+    .mixcol { flex: 1 1 100%; } .mixstrips { width: 100%; gap: 8px; } .strip { flex: 1 1 0; }
+    .platter { order: 0 !important; } .mixcol { order: 1 !important; } .knob svg { width: 54px; height: 54px; }
+    .knob.sm svg { width: 42px; height: 42px; } }
 </style>
 </head>
 <body>
@@ -143,12 +160,15 @@
       <label><input type="checkbox" data-kind="transition" checked><span class="sw" style="background:var(--blue)"></span>Transiciones</label>
       <label><input type="checkbox" data-kind="cut" checked><span class="sw" style="background:var(--cut-ok)"></span>Fader cuts (✓ a tiempo / ✗ fuera)</label>
       <label><input type="checkbox" data-kind="swap" checked><span class="sw" style="background:var(--swap)"></span>Bass swaps</label>
+      <label id="lg-loop" hidden><input type="checkbox" data-kind="loop" checked><span class="sw" style="background:var(--loop)"></span>Loops</label>
+      <label id="lg-beatfx" hidden><input type="checkbox" data-kind="beatfx" checked><span class="sw" style="background:var(--beatfx)"></span>Beat FX</label>
+      <label id="lg-colorfx" hidden><input type="checkbox" data-kind="colorfx" checked><span class="sw" style="background:var(--colorfx)"></span>Color FX</label>
       <span class="hint">Teclas: espacio · ← → · N / P · + / − zoom</span>
     </div>
     <div id="mixnow"></div>
     <div id="clash"></div>
     <div class="hint" id="eqhelp">EQ: 0 % = cortado del todo · 50 % = centro (sin tocar) · 100 % = subido al máximo.
-      En las líneas: <b style="color:#e6e8eb">fader</b>, <b style="color:var(--eq-high)">HI</b>, <b style="color:var(--eq-mid)">MID</b>, <b style="color:var(--eq-low)">LOW</b>.</div>
+      En las líneas: <b style="color:#e6e8eb">fader</b>, <b style="color:var(--eq-high)">HI</b>, <b style="color:var(--eq-mid)">MID</b>, <b style="color:var(--eq-low)">LOW</b>.<span id="eqhelpx"></span></div>
     <audio id="audio" preload="metadata"></audio>
   </section>
   <section class="card" id="listCard" hidden>
@@ -163,16 +183,17 @@
 // URLs relativas: la misma página sirve en el PC (/) y en la nube (/r/ y /s/<enlace>/).
 const $ = (id) => document.getElementById(id);
 const audio = $("audio");
-const PREROLL = {transition: 6, cut: 3, swap: 4, load: 1};
+const PREROLL = {transition: 6, cut: 3, swap: 4, load: 1, loop: 3, beatfx: 3, colorfx: 3};
+const SPANS = ["loop", "beatfx", "colorfx"];   // marcas con duración (inicio → fin) además de las transiciones
 let S = null;            // sesión cargada
 let events = [];         // marcas (segundos desde el inicio del audio)
 let duration = 0, t0 = 0, peaks = null, peaksPerS = 20;
 let fakeTime = 0;        // sin audio: posición elegida con clics
 let zoom = 60;           // segundos visibles en el zoom
-let MIX = null;          // registro del mezclador: {decks, rows: [{t, d: [{fader, high, mid, low, playing}]}]}
+let MIX = null;          // registro del mezclador: {decks, has, rows: [{t, d: [{fader, high, mid, low, gain, color, playing}], fx: {on, level}}]}
 const LOW_OPEN = 0.35;   // graves «abiertos» (por encima: suenan los graves de ese deck)
 const AUDIBLE = 0.05;    // fader por encima: el deck se oye
-const show = {load: true, transition: true, cut: true, swap: true};
+const show = {load: true, transition: true, cut: true, swap: true, loop: true, beatfx: true, colorfx: true};
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const ms = (iso) => iso ? new Date(iso).getTime() : NaN;
@@ -207,6 +228,43 @@ const dataText = (s) => {
 const name = (o) => o ? ([o.artist, o.title].filter(Boolean).join(" – ") || o.id || "?") : "?";
 const hasAudio = () => !!(S && S.audio && S.audio.file && !audio.error && audio.src);
 const now = () => hasAudio() ? audio.currentTime : fakeTime;
+// Números con coma decimal en español («7,5 s») y punto en inglés
+const DEC = () => document.documentElement.lang === "en" ? "." : ",";
+const num1 = (v) => v == null || !isFinite(v) ? "–" : Number(v).toFixed(1).replace(".", DEC());
+const secs = (v) => `${num1(v)} s`;
+// Beats: 0.5 → «1/2», 0.25 → «1/4», 4 → «4», 1.5 → «1,5»
+function fb(b) {
+  if (b == null || !isFinite(b)) return "?";
+  b = Number(b);
+  if (b >= 1 || b <= 0) return Number.isInteger(b) ? String(b) : String(+b.toFixed(2)).replace(".", DEC());
+  for (const den of [2, 3, 4, 8, 16, 32, 64]) {
+    const n = b * den;
+    if (Math.abs(n - Math.round(n)) < 1e-6) { const k = Math.round(n); return `${k}/${den}`; }
+  }
+  return String(+b.toFixed(3)).replace(".", DEC());
+}
+const beatVal = (x) => { const m = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(String(x)); return m ? m[1] / m[2] : parseFloat(x); };
+// «1/2 beat», «1 → 2 beats»
+function beatsText(list) {
+  list = (list || []).filter((x) => x != null && x !== "");
+  if (!list.length) return "";
+  return `${list.join(" → ")} ${list.some((x) => beatVal(x) > 1) ? "beats" : "beat"}`;
+}
+const fxName = (f) => !f ? "Beat FX" : String(f).startsWith("#") ? `Beat FX ${f}` : String(f);
+const colorName = (f) => !f ? "Color FX" : String(f).startsWith("#") ? `Color FX ${f}` : String(f);
+const sideText = (s) => s === "low" ? "lado graves" : s === "high" ? "lado agudos" : "";
+const chanText = (c) => c == null || c === "" ? "" : String(c).toUpperCase() === "MASTER" ? "master" : `canal ${c}`;
+const chanShort = (c) => c == null || c === "" ? "–" : String(c).toUpperCase() === "MASTER" ? "MASTER" : `CH ${c}`;
+// Tema de un evento: por su ID en la lista de temas cargados; si no, el último cargado en ese deck antes de t
+function trackFor(id, deck, t) {
+  const tracks = (S && S.tracks) || [];
+  if (id != null) { const f = tracks.find((x) => String(x.id) === String(id)); if (f) return f; }
+  let cur = null;
+  if (deck != null) for (const x of tracks) if (x.deck === deck && sec(x.at) <= t + 0.05) cur = x;
+  return cur;
+}
+// Marcas con duración activas en t (loops, Beat FX, Color FX)
+const spansAt = (kind, t) => events.filter((e) => e.kind === kind && e.t <= t && e.end >= t);
 
 async function loadList() {
   const res = await fetch("api/sessions");
@@ -256,8 +314,15 @@ async function loadSession(id) {
   $("noaudio").textContent = a.file ? "" : `Esta sesión no tiene audio grabado${a.error ? " (" + dataText(a.error) + ")" : ""}: solo se pueden ver las marcas.`;
   $("info").textContent = `${S.tracks.length} temas · ${S.transitions.length} transiciones · ` +
     `${S.fader_cuts.length} ráfagas de cortes · ${S.bass_swaps.length} bass swaps` +
+    ((S.loops || []).length ? ` · ${S.loops.length} loops` : "") +
+    ((S.beat_fx || []).length ? ` · ${S.beat_fx.length} Beat FX` : "") +
+    ((S.color_fx || []).length ? ` · ${S.color_fx.length} Color FX` : "") +
     (a.device ? ` · audio: ${a.device}` : "");
+  $("lg-loop").hidden = !(S.loops || []).length;
+  $("lg-beatfx").hidden = !(S.beat_fx || []).length;
+  $("lg-colorfx").hidden = !(S.color_fx || []).length;
   buildEvents();
+  helpExtra();
   $("player").hidden = false; $("listCard").hidden = false;
   draw(); renderList();
 }
@@ -267,13 +332,18 @@ function parseMixer(m) {
   const off = (ms(m.started_at) - t0) / 1000;
   const idx = {};
   m.columns.forEach((c, i) => idx[c] = i);
+  const has = {gain: false, color: false, fx: idx.fx_on != null || idx.fx_level != null};
+  const col = (r, c) => idx[c] == null || r[idx[c]] === undefined ? null : r[idx[c]];
   const rows = m.samples.map((r) => {
     const d = [];
     for (let n = 1; n <= m.decks; n++) {
-      const g = (k) => r[idx[`d${n}_${k}`]];
-      d.push({fader: g("fader"), high: g("high"), mid: g("mid"), low: g("low"), playing: g("playing")});
+      const g = (k) => col(r, `d${n}_${k}`);
+      const x = {fader: g("fader"), high: g("high"), mid: g("mid"), low: g("low"), gain: g("gain"), color: g("color"), playing: g("playing")};
+      if (x.gain != null) has.gain = true;
+      if (x.color != null) has.color = true;
+      d.push(x);
     }
-    return {t: r[0] + off, d};
+    return {t: r[0] + off, d, fx: {on: col(r, "fx_on"), level: col(r, "fx_level")}};
   });
   // Segundos en play acumulados por deck (para que los platos giren igual al saltar a cualquier punto)
   const acc = Array(m.decks).fill(0);
@@ -282,7 +352,7 @@ function parseMixer(m) {
     const next = rows[i + 1];
     if (next) r.d.forEach((d, k) => { if (spinning(d)) acc[k] += next.t - r.t; });
   });
-  return rows.length ? {decks: m.decks, rows} : null;
+  return rows.length ? {decks: m.decks, rows, has} : null;
 }
 
 function mixAt(t) {
@@ -354,10 +424,34 @@ function buildEvents() {
   for (const s of S.bass_swaps) events.push({kind: "swap", t: sec(s.at), d: s,
     label: `Bass swap ${s.from_deck}→${s.to_deck}`,
     detail: `separación ${s.gap_beats.toFixed(1)} beats · compás ${yn(s.on_bar)} · frase ${yn(s.on_phrase)}`});
+  // Loops, Beat FX y Color FX (sesiones nuevas; las antiguas no tienen estas listas)
+  const span = (o) => { const a = sec(o.start); let b = sec(o.end); if (!isFinite(b)) b = a + (o.duration_s || 0); return [a, Math.max(a, b)]; };
+  const trackTxt = (tk) => tk ? `<b>${esc(name(tk))}</b>` : "";
+  const join = (...xs) => xs.filter(Boolean).join(" · ");
+  for (const l of S.loops || []) {
+    const [a, b] = span(l);
+    const lens = (l.lengths || []).length > 1 ? l.lengths.map(fb).join(" → ") : fb(l.beats ?? (l.lengths || [])[0]);
+    events.push({kind: "loop", t: a, end: b, deck: l.deck, d: l, short: `🔁 ${lens}`,
+      label: `🔁 Loop ${lens} beats · deck ${l.deck ?? "?"} · ${secs(l.duration_s)}`,
+      detail: join(trackTxt(trackFor(l.track_id, l.deck, a)), l.repeats != null ? `${l.repeats} repeticiones` : "")});
+  }
+  for (const f of S.beat_fx || []) {
+    const [a, b] = span(f);
+    const lvl = f.level_max != null ? `nivel máx. ${pct(f.level_max)}` : "";
+    events.push({kind: "beatfx", t: a, end: b, deck: f.deck ?? null, d: f, short: `✨ ${fxName(f.fx)}`,
+      label: join(`✨ ${fxName(f.fx)}`, beatsText(f.beats), chanText(f.channel), secs(f.duration_s)),
+      detail: join(f.deck != null ? trackTxt(trackFor(f.track_id, f.deck, a)) : "", lvl)});
+  }
+  for (const c of S.color_fx || []) {
+    const [a, b] = span(c);
+    events.push({kind: "colorfx", t: a, end: b, deck: c.deck, d: c, short: `🎛 ${colorName(c.fx)}`,
+      label: join(`🎛 ${colorName(c.fx)}`, `deck ${c.deck ?? "?"}`, sideText(c.side), c.depth_max != null ? pct(c.depth_max) : "", secs(c.duration_s)),
+      detail: join(trackTxt(trackFor(c.track_id, c.deck, a)), c.depth_max != null ? `giro máximo desde el centro ${pct(c.depth_max)}` : "")});
+  }
   events.sort((a, b) => a.t - b.t);
 }
 
-const KIND_ES = {load: "Tema", transition: "Transición", cut: "Fader cut", swap: "Bass swap"};
+const KIND_ES = {load: "Tema", transition: "Transición", cut: "Fader cut", swap: "Bass swap", loop: "Loop", beatfx: "Beat FX", colorfx: "Color FX"};
 function renderList() {
   const tb = $("events");
   tb.innerHTML = "";
@@ -376,6 +470,9 @@ function kindColor(e) {
   if (e.kind === "transition") return css("--blue");
   if (e.kind === "cut") return css(e.state === "ok" ? "--cut-ok" : e.state === "bad" ? "--cut-bad" : "--cut-unk");
   if (e.kind === "swap") return css("--swap");
+  if (e.kind === "loop") return css("--loop");
+  if (e.kind === "beatfx") return css("--beatfx");
+  if (e.kind === "colorfx") return css("--colorfx");
   return css("--load");
 }
 
@@ -419,6 +516,17 @@ function drawRange(c, a, b, detailed) {
     if (detailed) { g.fillStyle = css("--blue"); g.font = "12px Segoe UI, sans-serif";
       g.fillText(`${e.d.out.deck}→${e.d.in.deck} ${e.d.duration_s.toFixed(1)} s`, Math.max(2, x(e.t)) + 3, H - 6); }
   }
+  // loops, Beat FX y Color FX: banda tenue (la barra de color va encima de la onda)
+  const spanBars = (bar) => SPANS.forEach((kind, row) => {
+    if (!show[kind]) return;
+    g.fillStyle = css(`--${kind}`);
+    for (const e of events) if (e.kind === kind && e.end >= a && e.t <= b) {
+      const x0 = x(e.t), w = Math.max(2, x(e.end) - x0);
+      if (bar) g.fillRect(x0, detailed ? 16 + row * 6 : row * 4, w, detailed ? 4 : 3);
+      else { g.globalAlpha = 0.07; g.fillRect(x0, 0, w, H); g.globalAlpha = 1; }
+    }
+  });
+  spanBars(false);
   // forma de onda
   const mid = H / 2, amp = H / 2 - (detailed ? 18 : 4);
   if (peaks && peaks.length) {
@@ -434,6 +542,7 @@ function drawRange(c, a, b, detailed) {
   } else {
     g.strokeStyle = css("--line"); g.beginPath(); g.moveTo(0, mid); g.lineTo(W, mid); g.stroke();
   }
+  spanBars(true);
   // temas cargados
   if (show.load) for (const e of events) if (e.kind === "load" && e.t >= a && e.t <= b) {
     g.strokeStyle = css("--load"); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x(e.t), 0); g.lineTo(x(e.t), H); g.stroke(); g.setLineDash([]);
@@ -491,6 +600,16 @@ function drawLanes(a, b, t) {
     const top = k * lane, y = (v) => top + 4 + (1 - v) * (lane - 8);
     g.fillStyle = k % 2 ? "#0C0A14" : "#08070D"; g.fillRect(0, top, W, lane);
     g.strokeStyle = "#495057"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y(0.5)); g.lineTo(W, y(0.5)); g.stroke(); g.setLineDash([]);
+    // loops (naranja) y Color FX (lima) de este deck; Beat FX de su canal o del master (magenta)
+    for (const e of events) {
+      if (!SPANS.includes(e.kind) || !show[e.kind] || e.end < a || e.t > b) continue;
+      if (e.kind === "beatfx" ? (e.deck != null && e.deck !== k + 1) : e.deck !== k + 1) continue;
+      const x0 = x(e.t), w = Math.max(2, x(e.end) - x0);
+      g.fillStyle = css(`--${e.kind}`);
+      g.globalAlpha = e.kind === "loop" ? 0.16 : 0.11; g.fillRect(x0, top, w, lane); g.globalAlpha = 1;
+      const row = SPANS.indexOf(e.kind);
+      g.fillRect(x0, top + lane - 3 - row * 3, w, 2);
+    }
     g.fillStyle = css("--muted"); g.font = "11px Segoe UI, sans-serif"; g.fillText(`Deck ${k + 1}`, 4, top + 12);
     // fader como área
     g.fillStyle = "rgba(230,232,235,.13)";
@@ -498,8 +617,12 @@ function drawLanes(a, b, t) {
       const d = rows[i].d[k], x0 = x(rows[i].t), x1 = x(rows[i + 1] ? rows[i + 1].t : rows[i].t + 0.05);
       if (d && d.fader != null) g.fillRect(x0, y(d.fader), Math.max(1, x1 - x0), top + lane - 4 - y(d.fader));
     }
-    for (const [key, col] of [["fader", "#e6e8eb"], ["high", css("--eq-high")], ["mid", css("--eq-mid")], ["low", css("--eq-low")]]) {
-      g.strokeStyle = col; g.lineWidth = key === "low" ? 2 : 1.3; g.beginPath();
+    const lines = [["fader", "#e6e8eb"], ["high", css("--eq-high")], ["mid", css("--eq-mid")], ["low", css("--eq-low")]];
+    if (MIX.has.gain) lines.unshift(["gain", css("--gain")]);
+    if (MIX.has.color) lines.unshift(["color", css("--colorfx")]);
+    for (const [key, col] of lines) {
+      const thin = key === "gain" || key === "color";
+      g.strokeStyle = col; g.lineWidth = key === "low" ? 2 : thin ? 1 : 1.3; g.setLineDash(thin ? [5, 3] : []); g.beginPath();
       let started = false;
       for (let i = i0; i < rows.length && rows[i].t <= b + 1; i++) {
         const v = rows[i].d[k] && rows[i].d[k][key];
@@ -508,7 +631,7 @@ function drawLanes(a, b, t) {
         if (!started) { g.moveTo(X, y(v)); started = true; } else g.lineTo(X, y(v));
         g.lineTo(X1, y(v));      // escalón: el valor se mantiene hasta la siguiente muestra
       }
-      g.stroke();
+      g.stroke(); g.setLineDash([]);
     }
     g.lineWidth = 1;
   }
@@ -520,12 +643,37 @@ function drawLanes(a, b, t) {
   if (t >= a && t <= b) { g.fillStyle = css("--accent"); g.fillRect(x(t) - 1, 0, 2, H); }
 }
 
-function meter(label, v, eq, color) {
+// Leyenda de las líneas: TRIM y COLOR (si el registro los tiene) y franjas de loops / efectos
+function helpExtra() {
+  let h = "";
+  if (MIX && MIX.has.gain) h += ' <b style="color:var(--gain)">TRIM</b> (ganancia; 50 % = centro, línea discontinua).';
+  if (MIX && MIX.has.color) h += ' <b style="color:var(--colorfx)">COLOR</b> (50 % = apagado; a la izquierda graves, a la derecha agudos).';
+  if (SPANS.some((k) => events.some((e) => e.kind === k)))
+    h += ' Franjas: <b style="color:var(--loop)">loop</b> · <b style="color:var(--beatfx)">Beat FX</b> · <b style="color:var(--colorfx)">Color FX</b>.';
+  $("eqhelpx").innerHTML = h;
+}
+
+function meter(label, v, eq, color, note2) {
   const w = v == null ? 0 : Math.max(0, Math.min(1, v)) * 100;
   let note = "";
-  if (eq && v != null) note = v < 0.1 ? " corte" : v < 0.4 ? " bajo" : v > 0.6 ? " alto" : "";
+  if (note2 != null) note = v == null ? "" : note2;
+  else if (eq && v != null) note = v < 0.1 ? " corte" : v < 0.4 ? " bajo" : v > 0.6 ? " alto" : "";
   return `<div class="meter"><span>${label}</span><div class="bar${eq ? " eq" : ""}"><i style="width:${w}%;background:${color}"></i></div>` +
          `<span class="val">${pct(v)}${note}</span></div>`;
+}
+
+const gainNote = (v) => v == null ? "" : v < 0.47 ? " −" : v > 0.53 ? " +" : "";
+const colorNote = (v) => v == null ? "" : v < 0.47 ? " graves" : v > 0.53 ? " agudos" : " apagado";
+// Loop, Beat FX y Color FX activos en un deck en el instante t
+function deckStatus(deck, t) {
+  const out = [];
+  for (const e of spansAt("loop", t)) if (e.deck === deck)
+    out.push(`<span style="color:var(--loop)">🔁 Loop ${fb(e.d.beats)} beats</span>`);
+  for (const e of spansAt("beatfx", t)) if (e.deck == null || e.deck === deck)
+    out.push(`<span style="color:var(--beatfx)">✨ ${esc([fxName(e.d.fx), beatsText(e.d.beats), chanText(e.d.channel)].filter(Boolean).join(" · "))}</span>`);
+  for (const e of spansAt("colorfx", t)) if (e.deck === deck)
+    out.push(`<span style="color:var(--colorfx)">🎛 ${esc([colorName(e.d.fx), sideText(e.d.side)].filter(Boolean).join(" · "))}</span>`);
+  return out.join("");
 }
 
 function trackOnDeck(deck, t) {
@@ -541,8 +689,11 @@ function renderMixNow(t) {
   box.innerHTML = r.d.map((d, k) => {
     const tr = trackOnDeck(k + 1, t);
     return `<div class="deckbox${audible(d) ? "" : " off"}"><h3>Deck ${k + 1}<span>${esc(tr ? name(tr) : "")}</span></h3>` +
+      (MIX.has.gain ? meter("TRIM", d.gain, true, css("--gain"), gainNote(d.gain)) : "") +
       meter("Fader", d.fader, false, "#e6e8eb") + meter("HI", d.high, true, css("--eq-high")) +
-      meter("MID", d.mid, true, css("--eq-mid")) + meter("LOW", d.low, true, css("--eq-low")) + "</div>";
+      meter("MID", d.mid, true, css("--eq-mid")) + meter("LOW", d.low, true, css("--eq-low")) +
+      (MIX.has.color ? meter("COLOR", d.color, true, css("--colorfx"), colorNote(d.color)) : "") +
+      `<div class="dstat">${deckStatus(k + 1, t)}</div></div>`;
   }).join("");
   const both = r.d.filter((d) => audible(d) && lowOpen(d)).length >= 2;
   $("clash").innerHTML = both ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
@@ -581,7 +732,9 @@ function mixInterp(t) {
   const f = (t - a.t) / (b.t - a.t);
   const lerp = (x, y) => (x == null || y == null) ? x : x + (y - x) * f;
   return {t, d: a.d.map((d, k) => ({fader: lerp(d.fader, b.d[k].fader), high: lerp(d.high, b.d[k].high),
-    mid: lerp(d.mid, b.d[k].mid), low: lerp(d.low, b.d[k].low), playing: d.playing}))};
+    mid: lerp(d.mid, b.d[k].mid), low: lerp(d.low, b.d[k].low), gain: lerp(d.gain, b.d[k].gain),
+    color: lerp(d.color, b.d[k].color), playing: d.playing})),
+    fx: {on: a.fx.on, level: lerp(a.fx.level, b.fx.level)}};
 }
 
 const KNOB_MIN = -135, KNOB_MAX = 135;   // grados: 0 % a la izquierda, 50 % arriba, 100 % a la derecha
@@ -600,6 +753,13 @@ function knobSvg(color) {
     <circle cx="32" cy="32" r="15" fill="#120F1C"/>
     <g class="ptr"><line x1="32" y1="31" x2="32" y2="14" stroke="#e6e8eb" stroke-width="3" stroke-linecap="round"/></g>
   </svg>`;
+}
+// Gira un knob: con «fromMin» el arco sale del mínimo (LEVEL); si no, del centro (EQ, TRIM, COLOR)
+function setKnob(kn, v, fromMin) {
+  const deg = KNOB_MIN + (v == null ? (fromMin ? 0 : 0.5) : Math.max(0, Math.min(1, v))) * (KNOB_MAX - KNOB_MIN);
+  kn.querySelector(".ptr").setAttribute("transform", `rotate(${deg.toFixed(1)} 32 32)`);
+  kn.querySelector(".val").setAttribute("d", v == null ? "" : arc(32, 32, 27, fromMin ? KNOB_MIN : 0, deg));
+  kn.querySelector(".v").textContent = pct(v);
 }
 function faderSvg() {
   // recorrido 0..1 de y=135 (abajo) a y=15 (arriba)
@@ -646,17 +806,27 @@ function buildMixer() {
   if (!MIX) { box.innerHTML = ""; return; }
   const knobs = [["high", "HI", css("--eq-high")], ["mid", "MID", css("--eq-mid")], ["low", "LOW", css("--eq-low")]];
   let html = "";
+  const loops = (S.loops || []).length > 0;
   const plat = (k) => `<div class="platter" data-k="${k}" style="order:${k === 0 ? 0 : k === 1 ? 2 : 3}">${platterSvg(k)}` +
-    `<span class="pn">DECK ${k + 1}</span><span class="pt">–</span></div>`;
+    `<span class="pn">DECK ${k + 1}</span><span class="pt">–</span>${loops ? '<span class="ploop"></span>' : ""}</div>`;
+  const knob = (key, label, col, sm) => `<div class="knob${sm ? " sm" : ""}" data-key="${key}">${knobSvg(col)}<span>${label} <b class="v">–</b></span></div>`;
   let strips = "";
   for (let k = 0; k < MIX.decks; k++) {
     strips += `<div class="strip" data-k="${k}"><span class="ch">DECK ${k + 1}</span><span class="tr"></span>` +
-      knobs.map(([key, label, col]) => `<div class="knob" data-key="${key}">${knobSvg(col)}<span>${label} <b class="v">–</b></span></div>`).join("") +
+      (MIX.has.gain ? knob("gain", "TRIM", css("--gain"), true) : "") +
+      knobs.map(([key, label, col]) => knob(key, label, col, false)).join("") +
+      (MIX.has.color ? knob("color", "COLOR", css("--colorfx"), true) : "") +
       `<div class="fadersec"><div class="meterv"><i style="height:0%"></i></div>${faderSvg()}</div>` +
       `<span class="fv">Fader –</span><span class="air">● SUENA</span></div>`;
   }
+  // Panel de Beat FX: solo si la sesión tiene efectos o el registro guarda su estado
+  const fx = (S.beat_fx || []).length > 0 || MIX.has.fx;
+  const fxPanel = !fx ? "" : `<div class="fxpanel" aria-label="Beat FX"><span class="lamp"></span><span class="fxl">BEAT FX</span>` +
+    `<span class="fxn">–</span><span class="fxb">–</span>` +
+    `<div class="knob sm" data-fx="level">${knobSvg(css("--beatfx"))}<span>LEVEL <b class="v">–</b></span></div>` +
+    `<span class="fxc">–</span></div>`;
   for (let k = 0; k < MIX.decks; k++) html += plat(k);
-  html += `<div class="mixstrips" style="order:1">${strips}</div>`;
+  html += `<div class="mixcol" style="order:1"><div class="mixstrips">${strips}</div>${fxPanel}</div>`;
   box.innerHTML = html;
 }
 
@@ -681,12 +851,12 @@ function updateMixer(t) {
     el.querySelector(".tr").textContent = tr ? name(tr) : "";
     el.querySelector(".tr").title = tr ? name(tr) : "";
     for (const kn of el.querySelectorAll(".knob")) {
-      const v = d ? d[kn.dataset.key] : null;
-      const deg = KNOB_MIN + (v == null ? 0.5 : v) * (KNOB_MAX - KNOB_MIN);
-      kn.querySelector(".ptr").setAttribute("transform", `rotate(${deg.toFixed(1)} 32 32)`);
-      kn.querySelector(".val").setAttribute("d", v == null ? "" : arc(32, 32, 27, 0, deg));
-      kn.querySelector(".v").textContent = pct(v);
-      kn.title = v == null ? "" : (v < 0.1 ? "cortado" : v < 0.4 ? "bajado" : v > 0.6 ? "subido" : "al centro");
+      const key = kn.dataset.key, v = d ? d[key] : null;
+      setKnob(kn, v, false);
+      if (key === "color") {
+        const c = spansAt("colorfx", t).filter((e) => e.deck === k + 1).pop();
+        kn.title = c ? [colorName(c.d.fx), sideText(c.d.side)].filter(Boolean).join(" · ") : (v == null ? "" : colorNote(v).trim());
+      } else kn.title = v == null ? "" : (v < 0.1 ? "cortado" : v < 0.4 ? "bajado" : v > 0.6 ? "subido" : "al centro");
     }
     const f = d && d.fader != null ? Math.max(0, Math.min(1, d.fader)) : 0;
     const y = 135 - f * 120;
@@ -707,7 +877,22 @@ function updateMixer(t) {
     const tr = trackOnDeck(k + 1, t);
     el.querySelector(".pt").textContent = tr ? `${name(tr)}${tr.bpm ? " · " + tr.bpm + " BPM" : ""}` : "–";
     el.querySelector(".pt").title = el.querySelector(".pt").textContent;
+    const pl = el.querySelector(".ploop");
+    if (pl) { const lp = spansAt("loop", t).filter((e) => e.deck === k + 1).pop(); pl.textContent = lp ? `🔁 LOOP ${fb(lp.d.beats)}` : ""; }
   });
+  // Beat FX: encendido, efecto, beat, nivel y canal (del registro si lo hay; si no, del evento activo)
+  const fxp = box.querySelector(".fxpanel");
+  if (fxp) {
+    const fe = spansAt("beatfx", t).pop();
+    const on = r && r.fx && r.fx.on != null ? !!r.fx.on : !!fe;
+    const lvl = r && r.fx && r.fx.level != null ? r.fx.level : fe ? fe.d.level_max : null;
+    const bt = fe ? (fe.d.beats || []).filter(Boolean) : [];
+    fxp.classList.toggle("on", on);
+    fxp.querySelector(".fxn").textContent = fe ? fxName(fe.d.fx) : "–";
+    fxp.querySelector(".fxb").textContent = bt.length ? bt[bt.length - 1] : "–";
+    fxp.querySelector(".fxc").textContent = fe ? chanShort(fe.d.channel) : "–";
+    setKnob(fxp.querySelector(".knob"), lvl, true);
+  }
   $("mixnow").innerHTML = "";
   $("clash").innerHTML = lowOpenCount >= 2 ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
 }
@@ -725,6 +910,20 @@ function clickSeek(c, range) {
     seek(a + (ev.clientX - r.left) / r.width * (b - a), false);
   });
 }
+// Tooltip: lo que hay bajo el ratón (transiciones, loops, Beat FX, Color FX)
+function hoverTip(c, range) {
+  c.dataset.tip = c.title;
+  c.addEventListener("mousemove", (ev) => {
+    if (!S) return;
+    const r = c.getBoundingClientRect(), [a, b] = range();
+    const t = a + (ev.clientX - r.left) / r.width * (b - a), pad = (b - a) / r.width * 3;
+    const hits = events.filter((e) => show[e.kind] && e.end != null && e.t - pad <= t && e.end + pad >= t);
+    c.title = hits.length ? hits.map((e) => `${fmt(e.t)} ${e.label}`).join("\n") : c.dataset.tip;
+  });
+}
+hoverTip($("overview"), () => [0, duration]);
+hoverTip($("detail"), () => zoomRange(now()));
+hoverTip($("eqlanes"), () => zoomRange(now()));
 clickSeek($("overview"), () => [0, duration]);
 clickSeek($("detail"), () => zoomRange(now()));
 clickSeek($("eqlanes"), () => zoomRange(now()));

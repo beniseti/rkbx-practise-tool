@@ -70,4 +70,60 @@ class BassSwap:
     on_phrase: bool | None         # coincidió con inicio de frase (deck entrante)
 
 
-LiveEvent = TrackLoaded | TransitionEvent | CutBurst | BassSwap
+@dataclass(frozen=True)
+class LoopEvent:
+    """Loop deducido de la posición: vuelve una y otra vez al mismo punto."""
+    deck: int
+    track_id: str | None
+    start: datetime
+    end: datetime
+    t_start: float
+    t_end: float
+    lengths: tuple[float, ...]     # longitud en beats (varias si se partió o dobló el loop)
+    repeats: int                   # vueltas completas
+
+    @property
+    def beats(self) -> float:
+        return self.lengths[0]
+
+    @property
+    def duration_s(self) -> float:
+        return max(0.0, self.t_end - self.t_start)
+
+
+@dataclass(frozen=True)
+class BeatFxEvent:
+    fx: str | None                 # nombre (o "#n"); None si no hay offsets para el tipo
+    beats: tuple[str, ...]         # beats usados mientras estuvo encendido ("1/2", "1"…)
+    channel: str | None            # "1", "2", "MASTER"…
+    deck: int | None               # deck de ese canal (None = master o desconocido)
+    track_id: str | None
+    level_max: float | None
+    start: datetime
+    end: datetime
+    t_start: float
+    t_end: float
+
+    @property
+    def duration_s(self) -> float:
+        return max(0.0, self.t_end - self.t_start)
+
+
+@dataclass(frozen=True)
+class ColorFxEvent:
+    deck: int
+    track_id: str | None
+    fx: str | None
+    side: str                      # "low" (knob a la izquierda) o "high" (a la derecha)
+    depth_max: float               # 0..1 (1 = knob del todo girado)
+    start: datetime
+    end: datetime
+    t_start: float
+    t_end: float
+
+    @property
+    def duration_s(self) -> float:
+        return max(0.0, self.t_end - self.t_start)
+
+
+LiveEvent = TrackLoaded | TransitionEvent | CutBurst | BassSwap | LoopEvent | BeatFxEvent | ColorFxEvent

@@ -78,6 +78,11 @@ class DetectionConfig:
     on_beat_tolerance_ms: float = 60.0
     bass_swap_bar_tolerance_beats: float = 0.5
     default_bpm: float = 120.0
+    # Loops (deducidos de la posición) y efectos de la controladora
+    loop_position_tolerance_s: float = 0.08   # mismo punto de inicio/fin del loop en cada vuelta
+    loop_max_period_s: float = 70.0           # una vuelta más larga no se toma como loop
+    color_fx_threshold: float = 0.06          # knob COLOR a más de esto del centro = efecto puesto
+    fx_min_duration_s: float = 0.25           # efectos más cortos no se guardan (toques)
 
 
 @dataclass

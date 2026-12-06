@@ -5,6 +5,8 @@ Uso (Windows, con Rekordbox abierto):
     python -m tools.offset_detect --fields bpm fader --decks 1
     python -m tools.offset_detect --validate data/offsets/7.2.20.json
     python -m tools.offset_detect --recheck      # tras reiniciar Rekordbox: deja solo cadenas estables
+    python -m tools.offset_detect --fields fx     # TRIM, COLOR y Beat FX de la controladora (DDJ-FLX4)
+    python -m tools.offset_detect --watch 0x58b3300 0x58b3500 --watch-type u8   # vigilar una zona
 
 El asistente pide UNA acción cada vez y espera a que pulses Enter. Solo LEE la
 memoria de Rekordbox: nunca escribe en ella.
@@ -16,7 +18,20 @@ Pasos por deck:
   fader       fader arriba / abajo / a medias
   eq_low      EQ de graves al mínimo / máximo / centro
   is_master   cambiar el deck MASTER
+  gain        TRIM (ganancia) al mínimo / máximo / centro          (opcional)
+  color_fx    knob COLOR a la izquierda / derecha / centro           (opcional)
 Globales: crossfader (izquierda / derecha / centro).
+Globales opcionales (efectos de la controladora):
+  color_fx_type   botones de SOUND COLOR FX: pulsar 3 distintos y escribir su nombre → `labels`
+  beat_fx_on      Beat FX ON / OFF varias veces (u8 0/1)
+  beat_fx_type    elegir Delay, Echo, Reverb… → `labels` (valor → nombre)
+  beat_fx_beat    elegir el beat 1/2, 1, 2 → `labels` (o el beat en coma flotante, sin `labels`)
+  beat_fx_channel elegir el canal 1, 2, MASTER → `labels`
+  beat_fx_level   knob LEVEL/DEPTH al mínimo / máximo / centro
+Los opcionales no entran en la ejecución por defecto: se piden con --fields (grupos: `fx` = todos,
+`beat_fx` = los beat_fx_*, `sound_color_fx` = color_fx + color_fx_type).
+En los enumerados, al final se pueden nombrar más opciones (otro efecto, otro beat…): el asistente
+lee el valor y lo añade a `labels`.
 Al final se buscan cadenas de punteros estáticas para cada dirección y se
 validan con una acción más.
 """
@@ -32,7 +47,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .memscan import Candidates, Memory, approx, find_strings, finite, first_scan, read_values, refine
+from .memscan import (Candidates, Memory, approx, changed_scan, find_strings, finite, first_scan, read_values,
+                      refine, snapshot)
 from .pointerscan import PointerMap, find_chains, resolve, to_hex
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -247,6 +263,253 @@ def scan_master(console: Console, mem: Memory, decks: int) -> tuple[dict[int, li
     return per_deck, idx
 
 
+def _ordered(mem: Memory, cands: list[Candidates]):
+    """(estática, Candidates, índice, dirección): primero las globales del módulo, sin duplicados.
+
+    Un i32 en la misma dirección que un u8 candidato es el mismo dato (se prefiere u8: no depende
+    de los bytes vecinos); un f32 en la mitad alta de un f64 candidato, también.
+    """
+    def is_static(a: int) -> bool:
+        return mem.module_base <= a < mem.module_base + mem.module_size
+
+    by_type = {dt: {int(a) for c in cands if c.dtype == dt for a in c.addresses.tolist()}
+               for dt in ("u8", "f64")}
+    rank = {"u8": 0, "bool": 0, "i32": 1, "f32": 2, "f64": 3}
+    items = []
+    for c in cands:
+        for i, a in enumerate(c.addresses.tolist()):
+            a = int(a)
+            if c.dtype == "i32" and a in by_type["u8"]:
+                continue
+            if c.dtype == "f32" and (a - 4) in by_type["f64"]:
+                continue
+            items.append((is_static(a), c, i, a))
+    items.sort(key=lambda x: (not x[0], rank.get(x[1].dtype, 9)))
+    return items
+
+
+def scan_flag(console: Console, mem: Memory, on_text: str, off_text: str,
+              max_rounds: int = 4) -> list[Candidates]:
+    """Botones ON/OFF (u8 0/1): ON → OFF → ON… hasta dejar pocos candidatos."""
+    console.action(on_text)
+    snap = snapshot(mem)
+    console.action(off_text)
+    cands = [changed_scan(mem, snap, "u8", lambda a, b: (a == 1) & (b == 0))]
+    del snap
+    console.say("    " + _summary(cands[0]))
+    for _ in range(max_rounds):
+        for text, want in ((on_text, 1), (off_text, 0)):
+            console.action(text)
+            cands = [refine(mem, c, lambda v, s, w=want: v == w) for c in cands]
+        console.say("    " + _summary(cands[0]))
+        if sum(len(c) for c in cands) <= 5:
+            break
+    return cands
+
+
+def _flag_picks(console: Console, mem: Memory, cands: list[Candidates], label: str,
+                limit: int = 10) -> list[tuple[int, str, dict]]:
+    out = []
+    for static, _c, _i, a in _ordered(mem, cands):
+        console.say(f"    candidato {label} 0x{a:X} (u8 0/1)" + (" [GLOBAL, estable]" if static else ""))
+        out.append((a, "bool", {}))
+    if not out:
+        console.say(f"    ✗ No se encontró {label}.")
+    elif len(out) > limit:
+        console.say(f"    (hay {len(out)} candidatos; se usan los {limit} primeros)")
+    return out[:limit]
+
+
+def parse_beat(name: str) -> float | None:
+    """`1/2` → 0.5 ; `3/4` → 0.75 ; `2` → 2.0 ; `MASTER` → None."""
+    raw = name.strip().replace(",", ".")
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", raw)
+    try:
+        if m:
+            return float(m.group(1)) / float(m.group(2))
+        return float(raw)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+# Controles con varias opciones (tipo de efecto, beat, canal). `options` = nombres que se piden en
+# orden (None: el usuario elige y escribe el nombre); `float`: el valor puede ser el beat en coma
+# flotante (0.5, 1, 2…) en vez de un índice.
+ENUM_SPECS: dict[str, dict] = {
+    "color_fx_type": {
+        "title": "SOUND COLOR FX (tipo)",
+        "label": "tipo de Sound Color FX",
+        "options": None,
+        "ask": "Pulsa en la controladora un botón de SOUND COLOR FX DISTINTO al anterior y escribe "
+               "su nombre tal como aparece en el botón o en Rekordbox (p. ej. FILTER) ({i}/{n})",
+        "select": "Vuelve a pulsar el botón de SOUND COLOR FX «{name}»",
+        "more": "Pulsa otro botón de SOUND COLOR FX y escribe su nombre (Enter para terminar)",
+    },
+    "beat_fx_type": {
+        "title": "BEAT FX (efecto)",
+        "label": "tipo de Beat FX",
+        "options": ["Delay", "Echo", "Reverb"],
+        "select": "Elige el Beat FX «{name}» (con BEAT FX SELECT de la controladora o en la lista "
+                  "de Beat FX de Rekordbox)",
+        "more": "Elige otro efecto en Rekordbox y escribe su nombre (Enter para terminar)",
+    },
+    "beat_fx_beat": {
+        "title": "BEAT FX (beat)",
+        "label": "beat del Beat FX",
+        "options": ["1/2", "1", "2"],
+        "float": True,
+        "select": "Elige el beat «{name}» del Beat FX (botones BEAT ◀ / ▶ de la controladora)",
+        "more": "Elige otro beat del Beat FX y escríbelo tal como aparece, p. ej. 3/4 o 4 "
+                "(Enter para terminar)",
+    },
+    "beat_fx_channel": {
+        "title": "BEAT FX (canal)",
+        "label": "canal del Beat FX",
+        "options": ["1", "2", "MASTER"],
+        "select": "Elige el canal «{name}» con BEAT FX CH SELECT (el canal al que se aplica el Beat FX)",
+        "more": "Elige otro canal del Beat FX y escribe su nombre (Enter para terminar)",
+    },
+}
+ENUM_RANGES = {"u8": (0, 255), "i32": (-1, 1023)}
+
+
+def _ask_name(console: Console, text: str, taken: list[str]) -> str:
+    while True:
+        name = console.ask(text)
+        if name and name.lower() not in (t.lower() for t in taken):
+            return name
+        console.say("    Escribe un nombre distinto de los anteriores.")
+
+
+def scan_enum(console: Console, mem: Memory, spec: dict, n_options: int = 3,
+              max_rounds: int = 3) -> tuple[list[Candidates], list[str]]:
+    """Controles con varias opciones: el usuario elige A, B, C y luego A, B, C otra vez…
+
+    Se buscan enteros (u8, i32; y f32/f64 si `spec["float"]`) que valen lo mismo cada vez que se
+    elige la misma opción y distinto con opciones distintas. Devuelve los candidatos (con el valor
+    de cada opción guardado en `saved["opt<i>"]`) y los nombres de las opciones.
+    """
+    fixed = spec.get("options")
+    n = len(fixed) if fixed else n_options
+    names: list[str] = []
+
+    def select_first(i: int) -> None:
+        if fixed:
+            console.action(spec["select"].format(name=fixed[i]))
+            names.append(fixed[i])
+        else:
+            names.append(_ask_name(console, spec["ask"].format(i=i + 1, n=n), names))
+
+    select_first(0)
+    snap = snapshot(mem)
+    select_first(1)
+    dtypes = ["u8", "i32"] + (["f32", "f64"] if spec.get("float") else [])
+    cands = []
+    for dt in dtypes:
+        if dt in ENUM_RANGES:
+            lo, hi = ENUM_RANGES[dt]
+            keep = lambda a, b, lo=lo, hi=hi: (a >= lo) & (a <= hi) & (b >= lo) & (b <= hi)  # noqa: E731
+        else:
+            keep = lambda a, b: finite(a) & finite(b) & (a > 0) & (a <= 64) & (b > 0) & (b <= 64)  # noqa: E731
+        cands.append(changed_scan(mem, snap, dt, keep, save_old="opt0", save_new="opt1"))
+    del snap
+    # Valores en coma flotante: deben ser el beat escrito (1/2 → 0.5).
+    beats = [parse_beat(x) for x in names]
+    cands = [_float_matches(c, beats) for c in cands]
+    console.say("    " + ", ".join(_summary(c) for c in cands))
+    for i in range(2, n):
+        select_first(i)
+        beats.append(parse_beat(names[i]))
+
+        def distinct(v, s, i=i):
+            m = np.ones(v.shape, bool)
+            for k in range(i):
+                m &= v != s[f"opt{k}"]
+            return m
+        cands = [refine(mem, c, distinct, save_as=f"opt{i}") for c in cands]
+        cands = [_float_matches(c, beats) for c in cands]
+        console.say("    " + ", ".join(_summary(c) for c in cands))
+    for _ in range(max_rounds):
+        for i, name in enumerate(names):
+            console.action(spec["select"].format(name=name))
+            cands = [refine(mem, c, lambda v, s, i=i: v == s[f"opt{i}"]) for c in cands]
+        console.say("    " + ", ".join(_summary(c) for c in cands))
+        if sum(len(c) for c in cands) <= 5:
+            break
+    return cands, names
+
+
+def _float_matches(c: Candidates, beats: list[float | None]) -> Candidates:
+    """Para candidatos f32/f64: se queda con los que valen el beat escrito en cada opción."""
+    if c.dtype not in ("f32", "f64") or not len(c):
+        return c
+    mask = np.ones(len(c), bool)
+    for i, b in enumerate(beats):
+        key = f"opt{i}"
+        if key not in c.saved:
+            continue
+        if b is None:
+            return Candidates(c.dtype, c.addresses[:0], {k: v[:0] for k, v in c.saved.items()})
+        mask &= np.abs(c.saved[key].astype(np.float64) - b) <= 1e-3
+    return Candidates(c.dtype, c.addresses[mask], {k: v[mask] for k, v in c.saved.items()})
+
+
+def _enum_picks(console: Console, mem: Memory, cands: list[Candidates], names: list[str], label: str,
+                limit: int = 10) -> list[tuple[int, str, dict]]:
+    """Candidatos de un control enumerado con sus `labels` (valor → nombre de la opción).
+
+    Primero los enteros (índice → `labels`); un valor en coma flotante (beat) va sin `labels`.
+    """
+    items = _ordered(mem, cands)
+    items.sort(key=lambda x: (x[1].dtype in ("f32", "f64"), not x[0]))
+    out = []
+    for static, c, i, a in items:
+        values = [c.saved[f"opt{k}"][i].item() for k in range(len(names))]
+        shown = ", ".join(f"{n}={v:g}" if isinstance(v, float) else f"{n}={v}" for n, v in zip(names, values))
+        console.say(f"    candidato {label} 0x{a:X} ({c.dtype})" + (" [GLOBAL, estable]" if static else "")
+                    + f": {shown}")
+        if c.dtype in ("f32", "f64"):
+            out.append((a, c.dtype, {}))
+        else:
+            out.append((a, c.dtype, {"labels": {str(int(v)): n for v, n in zip(values, names)}}))
+    if not out:
+        console.say(f"    ✗ No se encontró {label}.")
+    elif len(out) > limit:
+        console.say(f"    (hay {len(out)} candidatos; se usan los {limit} primeros)")
+    return out[:limit]
+
+
+def read_scalar(mem: Memory, address: int, dtype: str):
+    """Valor actual de una dirección (entero o float), o None si no se puede leer."""
+    from .memscan import DTYPES
+    dt = DTYPES["u8" if dtype == "bool" else dtype]
+    data = mem.read(address, dt.itemsize)
+    if data is None:
+        return None
+    return np.frombuffer(data, dtype=dt)[0].item()
+
+
+def label_more(console: Console, mem: Memory, picks: list[tuple[int, str, dict]], text: str) -> None:
+    """Nombra más opciones: el usuario elige otra y escribe su nombre; se lee el valor de cada
+    candidato y se añade a sus `labels`. Enter vacío termina."""
+    picks = [p for p in picks if "labels" in p[2]]
+    if not picks:
+        return
+    while True:
+        name = console.ask(text)
+        if not name:
+            return
+        for k, (addr, dt, extra) in enumerate(picks):
+            v = read_scalar(mem, addr, dt)
+            if v is None:
+                continue
+            key = str(int(v))
+            old = extra["labels"].get(key)
+            extra["labels"][key] = name
+            if k == 0:
+                console.say(f"    valor {key} → «{name}»" + (f" (antes «{old}»)" if old and old != name else ""))
+
+
 def scan_track_path(console: Console, mem: Memory, deck: int, decks: int) -> list[int]:
     """Posiciones (slots) que contienen un puntero a la ruta ANLZ del tema del deck."""
     console.action(f"Carga un tema en el deck {deck}")
@@ -409,6 +672,50 @@ def validate_file(console: Console, mem: Memory, path: Path) -> None:
 SEARCH = {"max_depth": 6, "max_offset": 0x1000, "max_results": 5000, "max_nodes": 20000}
 
 ALL_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low", "is_master", "crossfader"]
+# Opcionales (efectos de la controladora): solo con --fields, para no alargar la ejecución por defecto.
+FX_FIELDS = ["gain", "color_fx", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
+             "beat_fx_channel", "beat_fx_level"]
+FIELD_GROUPS = {
+    "fx": FX_FIELDS,
+    "beat_fx": [f for f in FX_FIELDS if f.startswith("beat_fx_")],
+    "sound_color_fx": ["color_fx", "color_fx_type"],
+}
+
+# Controles continuos opcionales: (mínimo, máximo, centro, nombre). `{d}` = deck.
+RANGE_SCANS = {
+    "gain": ("Gira el TRIM (ganancia) del deck {d} al mínimo (del todo a la izquierda)",
+             "Gira el TRIM (ganancia) del deck {d} al máximo (del todo a la derecha)",
+             "Pon el TRIM (ganancia) del deck {d} en el centro", "TRIM"),
+    "color_fx": ("Gira el knob COLOR del deck {d} del todo a la izquierda",
+                 "Gira el knob COLOR del deck {d} del todo a la derecha",
+                 "Pon el knob COLOR del deck {d} en el centro (efecto apagado)", "knob COLOR"),
+    "beat_fx_level": ("Gira el knob LEVEL/DEPTH del Beat FX al mínimo (del todo a la izquierda)",
+                      "Gira el knob LEVEL/DEPTH del Beat FX al máximo (del todo a la derecha)",
+                      "Pon el knob LEVEL/DEPTH del Beat FX en el centro", "LEVEL/DEPTH del Beat FX"),
+}
+FLAG_TEXTS = {
+    "beat_fx_on": ("Enciende el Beat FX (botón BEAT FX ON/OFF: que parpadee/se ilumine)",
+                   "Apaga el Beat FX (botón BEAT FX ON/OFF)"),
+}
+
+
+def expand_fields(fields: list[str]) -> list[str]:
+    """Sustituye los grupos (`fx`, `beat_fx`, `sound_color_fx`) por sus campos, sin repetir."""
+    out: list[str] = []
+    for f in fields:
+        for x in FIELD_GROUPS.get(f, [f]):
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def _scan_enum_field(console: Console, mem: Memory, field: str) -> list[Found]:
+    spec = ENUM_SPECS[field]
+    console.say(f"\n===== {spec['title']} =====\nNo toques otros controles mientras tanto.")
+    cands, names = scan_enum(console, mem, spec)
+    picks = _enum_picks(console, mem, cands, names, spec["label"])
+    label_more(console, mem, picks, spec["more"])
+    return [Found(field, None, addr, dt, ex) for addr, dt, ex in picks]
 
 
 def run(mem: Memory, version: str, decks: list[int], fields: list[str], console: Console,
@@ -445,6 +752,13 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                 f"Pon el EQ de graves (LOW) del deck {deck} en el centro")
             for addr, dt, ex in _range_picks(console, cands, "EQ de graves", mem=mem):
                 found.append(Found("eq_low", deck, addr, dt, ex))
+        for field in ("gain", "color_fx"):
+            if field in fields:
+                lo_t, hi_t, mid_t, label = RANGE_SCANS[field]
+                cands, _extra = scan_range_control(console, mem, field, lo_t.format(d=deck),
+                                                   hi_t.format(d=deck), mid_t.format(d=deck))
+                for addr, dt, ex in _range_picks(console, cands, label, mem=mem):
+                    found.append(Found(field, deck, addr, dt, ex))
     if "is_master" in fields and len(decks) > 1:
         console.say("\n===== DECK MASTER =====")
         per_deck, idx = scan_master(console, mem, max(decks))
@@ -472,6 +786,22 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             "Lleva el crossfader del todo a la DERECHA (lado B)", "Pon el crossfader en el centro")
         for addr, dt, ex in _range_picks(console, cands, "crossfader", mem=mem):
             found.append(Found("crossfader", None, addr, dt, ex))
+    if "color_fx_type" in fields:
+        found += _scan_enum_field(console, mem, "color_fx_type")
+    if "beat_fx_on" in fields:
+        console.say("\n===== BEAT FX (ON/OFF) =====")
+        on_t, off_t = FLAG_TEXTS["beat_fx_on"]
+        for addr, dt, ex in _flag_picks(console, mem, scan_flag(console, mem, on_t, off_t), "Beat FX ON"):
+            found.append(Found("beat_fx_on", None, addr, dt, ex))
+    for field in ("beat_fx_type", "beat_fx_beat", "beat_fx_channel"):
+        if field in fields:
+            found += _scan_enum_field(console, mem, field)
+    if "beat_fx_level" in fields:
+        console.say("\n===== BEAT FX (LEVEL/DEPTH) =====")
+        lo_t, hi_t, mid_t, label = RANGE_SCANS["beat_fx_level"]
+        cands, _extra = scan_range_control(console, mem, "beat_fx_level", lo_t, hi_t, mid_t)
+        for addr, dt, ex in _range_picks(console, cands, label, mem=mem):
+            found.append(Found("beat_fx_level", None, addr, dt, ex))
 
     console.say("\n===== CADENAS DE PUNTEROS =====\n(puede tardar un poco)")
     pmap = PointerMap.build(mem)
@@ -491,7 +821,7 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                 all_chains = common
             elif not common:
                 console.say("      ninguna coincide con la sesión anterior: se sustituyen las candidatas.")
-        if f.field in ("fader", "eq_low", "crossfader"):
+        if f.field in ("fader", "eq_low", "crossfader") or f.field in RANGE_SCANS:
             describe_object(console, mem, pmap, f.address)
         if all_chains:
             key = cand_key(f.field, f.deck)
@@ -570,6 +900,7 @@ RANGE_TEXTS = {
     "fader": ("Sube el fader de canal del deck {d} del todo", "Baja el fader de canal del deck {d} del todo"),
     "eq_low": ("Gira el EQ de graves (LOW) del deck {d} al máximo", "Gira el EQ de graves (LOW) del deck {d} al mínimo"),
     "crossfader": ("Lleva el crossfader del todo a la DERECHA (lado B)", "Lleva el crossfader del todo a la IZQUIERDA (lado A)"),
+    **{f: (hi, lo) for f, (lo, hi, _mid, _label) in RANGE_SCANS.items()},
 }
 
 
@@ -639,6 +970,14 @@ def recheck_one(console: Console, mem: Memory, cand: dict) -> list[list[str]]:
         console.action(f"Vuelve a cargar en el deck {d} el PRIMER tema que cargaste en este paso")
         chains = [c for c in chains if read(c) == before[tuple(c)]]
         console.say(f"    quedan {len(chains)}")
+    elif field in FLAG_TEXTS:
+        on_t, off_t = FLAG_TEXTS[field]
+        for text, want in ((on_t, 1), (off_t, 0), (on_t, 1), (off_t, 0)):
+            console.action(text)
+            chains = _filter(chains, read, lambda v, w=want: _num(v) is not None and int(_num(v)) == w)
+        console.say(f"    quedan {len(chains)}")
+    elif field in ENUM_SPECS:
+        chains = _recheck_enum(console, cand, chains, read)
     elif field in ("is_master", "master_deck"):
         n_decks = 2
         for target in (1, 2, 1):
@@ -649,6 +988,41 @@ def recheck_one(console: Console, mem: Memory, cand: dict) -> list[list[str]]:
                 want = target - 1
             chains = _filter(chains, read, lambda v, w=want: _num(v) is not None and int(_num(v)) == w)
         console.say(f"    quedan {len(chains)} (con {n_decks} decks)")
+    return chains
+
+
+def _recheck_enum(console: Console, cand: dict, chains: list[list[str]], read) -> list[list[str]]:
+    """Elige unas opciones ya nombradas en `labels` (o los beats, si el valor es flotante) y se
+    queda con las cadenas que leen el valor de cada una."""
+    spec = ENUM_SPECS[cand["field"]]
+    names: list[str] = []
+    for c in chains:
+        for n in meta_of(cand, c)["extra"].get("labels", {}).values():
+            if n not in names:
+                names.append(n)
+    if len(names) < 2:
+        names = list(spec.get("options") or [])
+    if len(names) < 2:
+        console.say("    ✗ no hay opciones con nombre para comprobar; vuelve a ejecutar el asistente.")
+        return []
+    names = names[:3]
+    for name in names + names[:1]:
+        console.action(spec["select"].format(name=name))
+        keep = []
+        for c in chains:
+            v = _num(read(c))
+            labels = meta_of(cand, c)["extra"].get("labels")
+            if v is None:
+                continue
+            if labels:
+                ok = labels.get(str(int(v))) == name
+            else:
+                b = parse_beat(name)
+                ok = b is not None and abs(v - b) <= 1e-3
+            if ok:
+                keep.append(c)
+        chains = keep
+        console.say(f"    quedan {len(chains)}")
     return chains
 
 
@@ -689,7 +1063,9 @@ def watch(console: Console, mem: Memory, start_rva: int, end_rva: int, dtype: st
     """Muestra en directo qué valores de una zona del módulo cambian (para localizar controles
     vecinos: crossfader, EQ, trim…). Ctrl+C para salir."""
     import time
-    dt = np.dtype("<f8") if dtype == "f64" else np.dtype("<f4")
+    from .memscan import DTYPES
+    dt = DTYPES[dtype]
+    is_float = dt.kind == "f"
     size = end_rva - start_rva
     base = mem.module_base + start_rva
     prev = None
@@ -704,10 +1080,11 @@ def watch(console: Console, mem: Memory, start_rva: int, end_rva: int, dtype: st
                 return
             arr = np.frombuffer(data[: size - size % dt.itemsize], dtype=dt)
             if prev is not None:
-                changed = np.nonzero((arr != prev) & np.isfinite(arr))[0]
+                changed = np.nonzero((arr != prev) & (np.isfinite(arr) if is_float else True))[0]
                 for i in changed[:12]:
-                    console.say(f"  módulo+0x{start_rva + int(i) * dt.itemsize:X}: "
-                                f"{float(prev[i]):.4g} → {float(arr[i]):.4g}")
+                    a, b = (f"{float(prev[i]):.4g}", f"{float(arr[i]):.4g}") if is_float \
+                        else (str(int(prev[i])), str(int(arr[i])))
+                    console.say(f"  módulo+0x{start_rva + int(i) * dt.itemsize:X}: {a} → {b}")
             prev = arr.copy()
             n += 1
             time.sleep(interval)
@@ -759,7 +1136,10 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Genera offsets para tu versión de Rekordbox (solo lectura)")
     p.add_argument("--process", default="rekordbox.exe")
     p.add_argument("--decks", type=int, nargs="+", default=[1, 2])
-    p.add_argument("--fields", nargs="+", default=ALL_FIELDS, choices=ALL_FIELDS)
+    p.add_argument("--fields", nargs="+", default=ALL_FIELDS,
+                   choices=ALL_FIELDS + FX_FIELDS + list(FIELD_GROUPS),
+                   help="Campos a buscar (por defecto los básicos). Opcionales: " + ", ".join(FX_FIELDS)
+                        + ". Grupos: fx (todos los opcionales), beat_fx, sound_color_fx")
     p.add_argument("--out-dir", default=str(ROOT / "data" / "offsets"))
     p.add_argument("--validate", help="Valida un archivo de offsets con la memoria actual")
     p.add_argument("--depth", type=int, default=SEARCH["max_depth"],
@@ -771,7 +1151,8 @@ def main(argv: list[str] | None = None) -> int:
                         "archivo de offsets (p. ej. --anchor bpm). Mucho más fiable tras reiniciar.")
     p.add_argument("--watch", nargs=2, metavar=("DESDE", "HASTA"), type=lambda x: int(x, 0),
                    help="Muestra en directo los valores que cambian entre módulo+DESDE y módulo+HASTA")
-    p.add_argument("--watch-type", choices=["f64", "f32"], default="f64")
+    p.add_argument("--watch-type", choices=["f64", "f32", "u8", "i32"], default="f64",
+                   help="Tipo de los valores vigilados; u8/i32 para enumerados (tipo de efecto, beat…)")
     p.add_argument("--compare-decks", metavar="CAMPO",
                    help="Muestra las cadenas candidatas del deck 1 y 2 que solo difieren en el índice "
                         "del deck (no necesita Rekordbox)")
@@ -779,6 +1160,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Tras reiniciar Rekordbox: filtra las cadenas candidatas y se queda con las estables")
     args = p.parse_args(argv)
     SEARCH["max_depth"], SEARCH["max_offset"] = args.depth, args.max_offset
+    fields = expand_fields(args.fields)
     console = Console()
     if args.compare_decks:
         tables = sorted(Path(args.out_dir).glob("*.candidates.json"))
@@ -806,8 +1188,8 @@ def main(argv: list[str] | None = None) -> int:
         validate_file(console, mem, Path(args.validate))
         return 0
     if args.recheck:
-        only = None if args.fields == ALL_FIELDS else args.fields
+        only = None if args.fields == ALL_FIELDS else fields
         recheck(console, mem, version, Path(args.out_dir), only, args.decks)
         return 0
-    run(mem, version, args.decks, args.fields, console, Path(args.out_dir))
+    run(mem, version, args.decks, fields, console, Path(args.out_dir))
     return 0

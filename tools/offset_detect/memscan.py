@@ -265,3 +265,47 @@ def _string_at(data: bytes, start: int, utf16: bool, max_len: int = 1024) -> str
         return data[start:end].decode("utf-16-le" if utf16 else "utf-8")
     except UnicodeDecodeError:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Escaneo por "valor cambiado" (para controles enumerados y botones ON/OFF)
+# ---------------------------------------------------------------------------
+def snapshot(mem: Memory) -> list[tuple[int, bytes]]:
+    """Copia (en el PC, solo lectura) de toda la memoria escribible: ocupa lo mismo que esa memoria.
+
+    Más barato que un `first_scan` sin filtro posible (p. ej. "un entero pequeño"), que guardaría
+    8 bytes de dirección por cada byte candidato.
+    """
+    out = []
+    for base, size in mem.regions():
+        data = mem.read(base, size)
+        if data is not None:
+            out.append((base, data))
+    return out
+
+
+def changed_scan(mem: Memory, snap: list[tuple[int, bytes]], dtype: str,
+                 keep: Callable[[np.ndarray, np.ndarray], np.ndarray],
+                 save_old: str = "old", save_new: str = "new") -> Candidates:
+    """Direcciones cuyo valor ha cambiado desde `snap` y cumplen `keep(antes, ahora)`."""
+    dt = DTYPES[dtype]
+    addrs, olds, news = [], [], []
+    for base, old in snap:
+        new = mem.read(base, len(old))
+        if new is None:
+            continue
+        usable = (len(old) // dt.itemsize) * dt.itemsize
+        if usable == 0:
+            continue
+        a = np.frombuffer(old[:usable], dtype=dt)
+        b = np.frombuffer(new[:usable], dtype=dt)
+        with np.errstate(invalid="ignore", over="ignore"):
+            idx = np.nonzero((a != b) & keep(a, b))[0]
+        addrs.append(base + idx.astype(np.uint64) * dt.itemsize)
+        olds.append(a[idx])
+        news.append(b[idx])
+    a = np.concatenate(addrs).astype(np.uint64) if addrs else np.zeros(0, np.uint64)
+    order = np.argsort(a, kind="stable")
+    o = np.concatenate(olds) if olds else np.zeros(0, dt)
+    n = np.concatenate(news) if news else np.zeros(0, dt)
+    return Candidates(dtype, a[order], {save_old: o[order], save_new: n[order]})

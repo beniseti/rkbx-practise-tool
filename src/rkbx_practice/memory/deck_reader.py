@@ -14,8 +14,24 @@ log = logging.getLogger(__name__)
 _DECK_ATTR = {
     "track_path": "track_path", "track_id": "track_id", "bpm": "bpm",
     "position": "position_s", "is_master": "is_master", "fader": "fader", "eq_low": "eq_low",
-    "eq_mid": "eq_mid", "eq_high": "eq_high",
+    "eq_mid": "eq_mid", "eq_high": "eq_high", "gain": "gain", "color_fx": "color_fx",
 }
+# Globales de efectos (opcionales) → campo de MixerState
+_FX_GLOBALS = ("color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat", "beat_fx_level",
+               "beat_fx_channel")
+
+
+def _fx_value(name: str, spec, raw):
+    if raw is None:
+        return None
+    if name == "beat_fx_on":
+        return bool(raw)
+    if spec.labels or name in ("color_fx_type", "beat_fx_type", "beat_fx_channel"):
+        return spec.label(raw)
+    if name == "beat_fx_beat":              # sin nombres: número de beats
+        v = float(raw)
+        return f"{v:g}"
+    return float(raw)
 
 
 @dataclass
@@ -67,12 +83,21 @@ class DeckReader:
                 values["bpm"] = None
             decks.append(DeckState(**values))
 
-        crossfader = None
+        mixer: dict = {}
         cspec = self.table.globals.get("crossfader")
         if self.crossfader_enabled and cspec is not None:
             try:
-                crossfader = read_field(self.mem, cspec)
+                mixer["crossfader"] = read_field(self.mem, cspec)
                 ok += 1
             except MemoryReadError as exc:
                 errors.append(f"crossfader: {exc}")
-        return ReadResult(tuple(decks), MixerState(crossfader=crossfader), errors, ok)
+        for name in _FX_GLOBALS:
+            spec = self.table.globals.get(name)
+            if spec is None:
+                continue
+            try:
+                mixer[name] = _fx_value(name, spec, read_field(self.mem, spec))
+                ok += 1
+            except (MemoryReadError, ValueError, TypeError) as exc:
+                errors.append(f"{name}: {exc}")
+        return ReadResult(tuple(decks), MixerState(**mixer), errors, ok)

@@ -22,7 +22,6 @@
   "Teclas: espacio · ← → · N / P · + / − zoom": "Keys: space · ← → · N / P · + / − zoom",
   "EQ: 0 % = cortado del todo · 50 % = centro (sin tocar) · 100 % = subido al máximo.\n      En las líneas: ": "EQ: 0 % = fully cut · 50 % = centre (untouched) · 100 % = fully boosted.\n      In the lanes: ",
   "<th>Tiempo</th><th>Qué</th><th>Detalle</th>": "<th>Time</th><th>What</th><th>Detail</th>",
-
   "\" · sin audio\"": "\" · no audio\"",
   "} temas · ${S.transitions.length} transiciones · `": "} tracks · ${S.transitions.length} transitions · `",
   "} ráfagas de cortes · ${": "} cut bursts · ${",
@@ -34,7 +33,7 @@
   "` · desfase medio ${": "` · average offset ${",
   "'<span class=\"ok\">sí</span>'": "'<span class=\"ok\">yes</span>'",
   "`separación ${s.gap_beats.toFixed(1)} beats · compás ${yn(s.on_bar)} · frase ${yn(s.on_phrase)}`": "`gap ${s.gap_beats.toFixed(1)} beats · on bar ${yn(s.on_bar)} · on phrase ${yn(s.on_phrase)}`",
-  "{load: \"Tema\", transition: \"Transición\", cut: \"Fader cut\", swap: \"Bass swap\"}": "{load: \"Track\", transition: \"Transition\", cut: \"Fader cut\", swap: \"Bass swap\"}",
+  "{load: \"Tema\", transition: \"Transición\", cut: \"Fader cut\", swap: \"Bass swap\", loop: \"Loop\", beatfx: \"Beat FX\", colorfx: \"Color FX\"}": "{load: \"Track\", transition: \"Transition\", cut: \"Fader cut\", swap: \"Bass swap\", loop: \"Loop\", beatfx: \"Beat FX\", colorfx: \"Color FX\"}",
   "\"antes del audio\"": "\"before the audio\"",
   "`Mezclando <b>": "`Mixing <b>",
   "`Sonando: <b>": "`Playing: <b>",
@@ -45,5 +44,14 @@
   "'<span class=\"hint\">Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.</span>'": "'<span class=\"hint\">This session has no fader and EQ log: the mixer cannot be shown.</span>'",
   "<span class=\"air\">● SUENA</span>": "<span class=\"air\">● PLAYING</span>",
   "\"cortado\" : v < 0.4 ? \"bajado\" : v > 0.6 ? \"subido\" : \"al centro\"": "\"cut\" : v < 0.4 ? \"lowered\" : v > 0.6 ? \"raised\" : \"at centre\"",
+  "`${l.repeats} repeticiones`": "`${l.repeats} repeats`",
+  "`nivel máx. ${pct(f.level_max)}`": "`max level ${pct(f.level_max)}`",
+  "\"lado graves\" : s === \"high\" ? \"lado agudos\"": "\"low side\" : s === \"high\" ? \"high side\"",
+  "\"master\" : `canal ${c}`": "\"master\" : `channel ${c}`",
+  "`giro máximo desde el centro ${pct(c.depth_max)}`": "`furthest turn from centre ${pct(c.depth_max)}`",
+  "\" graves\" : v > 0.53 ? \" agudos\" : \" apagado\"": "\" lows\" : v > 0.53 ? \" highs\" : \" off\"",
+  "</b> (ganancia; 50 % = centro, línea discontinua).'": "</b> (gain; 50 % = centre, dashed line).'",
+  "</b> (50 % = apagado; a la izquierda graves, a la derecha agudos).'": "</b> (50 % = off; left = lows, right = highs).'",
+  "' Franjas: <b style=\"color:var(--loop)\">": "' Bands: <b style=\"color:var(--loop)\">",
   "\"No se pudo cargar: \"": "\"Could not load: \""
 }

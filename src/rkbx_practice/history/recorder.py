@@ -13,7 +13,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ..config import SessionConfig
-from ..events import BassSwap, CutBurst, LiveEvent, TrackLoaded, TransitionEvent
+from ..events import (BassSwap, BeatFxEvent, ColorFxEvent, CutBurst, LiveEvent, LoopEvent,
+                      TrackLoaded, TransitionEvent)
 from ..library.memory_library import InMemoryLibrary
 from ..session.compatibility import transition
 from .mixer_log import MixerLog
@@ -77,6 +78,9 @@ class SessionRecorder:
                 "transitions": [],
                 "fader_cuts": [],
                 "bass_swaps": [],
+                "loops": [],
+                "beat_fx": [],
+                "color_fx": [],
                 "audio": None,
             }
         return self.stem
@@ -130,7 +134,8 @@ class SessionRecorder:
         with self._lock:
             if self._data is None:
                 return {}
-            return {k: len(self._data[k]) for k in ("tracks", "transitions", "fader_cuts", "bass_swaps")}
+            return {k: len(self._data[k]) for k in ("tracks", "transitions", "fader_cuts", "bass_swaps",
+                                                    "loops", "beat_fx", "color_fx")}
 
     # ------------------------------------------------------------------
     def _track_info(self, track_id: str | None) -> dict:
@@ -193,6 +198,25 @@ class SessionRecorder:
                 "from_track_id": ev.from_track_id, "to_track_id": ev.to_track_id,
                 "gap_beats": round(ev.gap_beats, 2), "on_bar": ev.on_bar, "on_phrase": ev.on_phrase,
             })
+        elif isinstance(ev, LoopEvent):
+            d["loops"].append({
+                "start": _iso(ev.start), "end": _iso(ev.end), "duration_s": round(ev.duration_s, 3),
+                "deck": ev.deck, "track_id": ev.track_id, "beats": ev.beats,
+                "lengths": list(ev.lengths), "repeats": ev.repeats,
+            })
+        elif isinstance(ev, BeatFxEvent):
+            d["beat_fx"].append({
+                "start": _iso(ev.start), "end": _iso(ev.end), "duration_s": round(ev.duration_s, 3),
+                "fx": ev.fx, "beats": list(ev.beats), "channel": ev.channel, "deck": ev.deck,
+                "track_id": ev.track_id,
+                "level_max": None if ev.level_max is None else round(ev.level_max, 3),
+            })
+        elif isinstance(ev, ColorFxEvent):
+            d["color_fx"].append({
+                "start": _iso(ev.start), "end": _iso(ev.end), "duration_s": round(ev.duration_s, 3),
+                "deck": ev.deck, "track_id": ev.track_id, "fx": ev.fx, "side": ev.side,
+                "depth_max": ev.depth_max,
+            })
 
     def _save(self, data: dict, stem: str | None = None) -> Path:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -211,6 +235,8 @@ def _cut_after(data: dict, end_iso: str) -> None:
     data["transitions"] = [t for t in data["transitions"] if t["start"] <= end_iso]
     data["fader_cuts"] = [c for c in data["fader_cuts"] if c["at"] <= end_iso]
     data["bass_swaps"] = [b for b in data["bass_swaps"] if b["at"] <= end_iso]
+    for key in ("loops", "beat_fx", "color_fx"):
+        data[key] = [x for x in data.get(key, []) if x["start"] <= end_iso]
 
 
 def list_sessions(history_dir: str | Path) -> list[Path]:
@@ -270,4 +296,40 @@ def summarize(data: dict) -> str:
         lines.append(f"  {sw['at'][11:19]}  {sw['from_deck']}→{sw['to_deck']}  "
                      f"separación {sw['gap_beats']:.1f} beats  compás: {yn[sw.get('on_bar')]}  "
                      f"frase: {yn[sw.get('on_phrase')]}")
+    loops = data.get("loops", [])
+    if loops:
+        lines.append(f"Loops: {len(loops)}")
+        for lp in loops:
+            lens = " → ".join(_fmt_beats(b) for b in lp.get("lengths") or [lp.get("beats")])
+            lines.append(f"  {lp['start'][11:19]}  deck {lp['deck']}  {lens} beats  "
+                         f"{lp.get('repeats', '?')} vueltas  {lp['duration_s']:.1f} s")
+    bfx = data.get("beat_fx", [])
+    if bfx:
+        lines.append(f"Beat FX: {len(bfx)}")
+        for fx in bfx:
+            beats = ", ".join(fx.get("beats") or []) or "?"
+            lvl = f"  nivel máx. {round(fx['level_max'] * 100)} %" if fx.get("level_max") is not None else ""
+            lines.append(f"  {fx['start'][11:19]}  {fx.get('fx') or '?'}  beat {beats}  "
+                         f"canal {fx.get('channel') or '?'}  {fx['duration_s']:.1f} s{lvl}")
+    cfx = data.get("color_fx", [])
+    if cfx:
+        lines.append(f"Color FX: {len(cfx)}")
+        side = {"low": "izquierda", "high": "derecha"}
+        for fx in cfx:
+            lines.append(f"  {fx['start'][11:19]}  deck {fx['deck']}  {fx.get('fx') or '?'}  "
+                         f"{side.get(fx.get('side'), '?')} {round(fx.get('depth_max', 0) * 100)} %  "
+                         f"{fx['duration_s']:.1f} s")
     return "\n".join(lines)
+
+
+def _fmt_beats(b) -> str:
+    """0.5 → 1/2, 0.25 → 1/4, 4.0 → 4."""
+    try:
+        b = float(b)
+    except (TypeError, ValueError):
+        return "?"
+    if 0 < b < 1:
+        inv = 1 / b
+        if abs(inv - round(inv)) < 1e-6:
+            return f"1/{int(round(inv))}"
+    return f"{b:g}"

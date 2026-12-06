@@ -30,6 +30,13 @@ valor en `addr`. Si un puntero intermedio es 0, el campo no está disponible
 Tipos: `f32`, `f64`, `i32`, `u32`, `u8`, `bool`, `utf8`, `utf16` (cadena en línea)
 y `ptr_utf8`, `ptr_utf16` (la dirección final contiene un puntero a la cadena).
 Normalización opcional: `map: [min, max]` → 0..1 (con recorte), `invert`, `scale`.
+Campos enumerados (tipo de efecto, beat, canal): `labels: {"0": "Echo", "1": "Delay"}`; un valor
+sin nombre se muestra como `#<valor>`.
+
+Campos opcionales para la revisión de mezclas: por deck `gain` (TRIM) y `color_fx` (knob COLOR),
+0..1 con 0.5 = centro; globales `color_fx_type`, `beat_fx_on`, `beat_fx_type`, `beat_fx_beat`,
+`beat_fx_level` (0..1) y `beat_fx_channel`. Los loops no necesitan offsets: se deducen de la
+posición (`detection/loops.py`).
 Archivos cuyo nombre empieza por `_` (plantillas) o termina en `.candidates.json` (datos de
 trabajo del asistente) se ignoran.
 """
@@ -47,8 +54,12 @@ log = logging.getLogger(__name__)
 NUMERIC_TYPES = {"f32", "f64", "i32", "u32", "u8", "bool"}
 STRING_TYPES = {"utf8", "utf16", "ptr_utf8", "ptr_utf16"}
 DECK_FIELDS = {"track_path", "track_id", "bpm", "position", "is_master", "fader", "eq_low",
-               "eq_mid", "eq_high"}   # eq_mid / eq_high opcionales (revisión de mezclas)
-GLOBAL_FIELDS = {"crossfader", "master_deck"}
+               "eq_mid", "eq_high",   # eq_mid / eq_high opcionales (revisión de mezclas)
+               "gain", "color_fx"}    # opcionales: TRIM y knob COLOR (0..1, 0.5 = centro)
+# Opcionales: efectos de la controladora (DDJ-FLX4). Los de tipo enumerado (`color_fx_type`,
+# `beat_fx_type`, `beat_fx_beat`, `beat_fx_channel`) llevan `labels` (valor → nombre).
+GLOBAL_FIELDS = {"crossfader", "master_deck", "color_fx_type", "beat_fx_on", "beat_fx_type",
+                 "beat_fx_beat", "beat_fx_level", "beat_fx_channel"}
 
 
 class OffsetsError(ValueError):
@@ -84,6 +95,7 @@ class FieldSpec:
     map_range: tuple[float, float] | None = None
     invert: bool = False
     index_base: int = 0
+    labels: tuple[tuple[str, str], ...] = ()   # valor entero (texto) → nombre (efectos, beats…)
 
     @classmethod
     def from_dict(cls, name: str, data: dict) -> "FieldSpec":
@@ -105,7 +117,18 @@ class FieldSpec:
             map_range=mp,
             invert=bool(data.get("invert", False)),
             index_base=int(data.get("index_base", 0)),
+            labels=tuple((str(k), str(v)) for k, v in (data.get("labels") or {}).items()),
         )
+
+    def label(self, raw) -> str | None:
+        """Nombre de un valor enumerado (``labels``); sin nombre conocido → ``#<valor>``."""
+        if raw is None:
+            return None
+        try:
+            key = str(int(round(float(raw))))
+        except (TypeError, ValueError):
+            return str(raw)
+        return dict(self.labels).get(key, f"#{key}")
 
     def normalize(self, raw: float) -> float:
         v = raw * self.scale

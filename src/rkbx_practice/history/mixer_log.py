@@ -6,7 +6,8 @@ unos MB en una sesión larga).
 
 Para no guardar 50 muestras por segundo sin necesidad, se guarda una muestra solo si algún valor
 cambia (más de `eps`) o han pasado `keepalive_s`, y como mucho una cada `min_interval_s`.
-Formato: `columns` = ["t", "d1_fader", "d1_high", "d1_mid", "d1_low", "d1_playing", "d2_fader", …],
+Formato: `columns` = ["t", "d1_fader", "d1_high", "d1_mid", "d1_low", "d1_playing", "d1_gain",
+"d1_color", "d2_fader", …, "fx_on", "fx_level"] (versión 2: TRIM, knob COLOR y Beat FX),
 `samples` = filas con `t` en segundos desde el inicio de la sesión; null = sin dato.
 """
 
@@ -14,8 +15,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-FIELDS = ("fader", "eq_high", "eq_mid", "eq_low", "playing")
-SHORT = {"fader": "fader", "eq_high": "high", "eq_mid": "mid", "eq_low": "low", "playing": "playing"}
+FIELDS = ("fader", "eq_high", "eq_mid", "eq_low", "playing", "gain", "color_fx")
+SHORT = {"fader": "fader", "eq_high": "high", "eq_mid": "mid", "eq_low": "low", "playing": "playing",
+         "gain": "gain", "color_fx": "color"}
+# Globales (después de los decks): Beat FX encendido (0/1) y su nivel
+GLOBALS = (("fx_on", "beat_fx_on"), ("fx_level", "beat_fx_level"))
 
 
 class MixerLog:
@@ -32,7 +36,8 @@ class MixerLog:
 
     @property
     def columns(self) -> list[str]:
-        return ["t"] + [f"d{n}_{SHORT[f]}" for n in range(1, self.decks + 1) for f in FIELDS]
+        return (["t"] + [f"d{n}_{SHORT[f]}" for n in range(1, self.decks + 1) for f in FIELDS]
+                + [name for name, _ in GLOBALS])
 
     def _row(self, snapshot) -> list:
         row = []
@@ -44,6 +49,10 @@ class MixerLog:
                     row.append(None if v is None else int(bool(v)))
                 else:
                     row.append(None if v is None else round(float(v), 3))
+        mixer = getattr(snapshot, "mixer", None)
+        for _, attr in GLOBALS:
+            v = getattr(mixer, attr, None)
+            row.append(None if v is None else (int(bool(v)) if attr == "beat_fx_on" else round(float(v), 3)))
         return row
 
     def _changed(self, row: list) -> bool:
@@ -70,5 +79,5 @@ class MixerLog:
         self.samples = [s for s in self.samples if s[0] <= t_end]
 
     def to_dict(self) -> dict:
-        return {"format_version": 1, "started_at": self.started.isoformat(timespec="milliseconds"),
+        return {"format_version": 2, "started_at": self.started.isoformat(timespec="milliseconds"),
                 "decks": self.decks, "columns": self.columns, "samples": self.samples}

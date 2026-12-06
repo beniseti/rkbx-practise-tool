@@ -3,6 +3,9 @@
 Sirve para ver la ventana y la CLI funcionando sin Rekordbox (o sin offsets) y
 para tests de integración. Cada `track_s` segundos carga la sugerencia en el
 deck libre y hace una transición de `blend_s` segundos con un bass swap a mitad.
+
+En cada tema, si hay sitio antes de la transición, también simula un loop de 4 beats (3 vueltas),
+(o de 2 si el tema es lento), un Beat FX (Echo, 1/2 → 1 beat, en el canal que suena) y un barrido del knob COLOR (Filter).
 """
 
 from __future__ import annotations
@@ -68,6 +71,8 @@ class DemoSource:
         if phase >= blend_start and self._decks[nxt]["started"] is None and self._decks[nxt]["track"]:
             self._decks[nxt]["started"] = t
 
+        fx = self._effects(cur, phase, blend_start)
+
         x = min(1.0, max(0.0, (phase - blend_start) / self.blend_s))
         faders = {cur: 1.0 - max(0.0, x - 0.5) * 2.0, nxt: min(1.0, x * 2.0)}
         eq = {cur: 0.75 if x < 0.5 else 0.0, nxt: 0.0 if x < 0.5 else 0.75}
@@ -77,6 +82,8 @@ class DemoSource:
             track: Track | None = d["track"]
             playing = d["started"] is not None and track is not None
             pos = (t - d["started"]) if playing else 0.0
+            if playing and n == cur:
+                pos = self._loop_position(pos, t - phase - d["started"], track.bpm)
             decks.append(DeckState(
                 deck=n,
                 track_path=("C:/rekordbox/share" + track.analysis_path) if track and track.analysis_path else None,
@@ -88,8 +95,46 @@ class DemoSource:
                 eq_low=eq.get(n, 0.75),
                 eq_mid=0.5,
                 eq_high=0.5,
+                gain=0.55 if n == 1 else 0.48,
+                color_fx=fx["color"] if n == cur else 0.5,
             ))
-        return ReadResult(tuple(decks), MixerState(crossfader=0.5), [], 1)
+        mixer = MixerState(crossfader=0.5, color_fx_type="Filter", beat_fx_on=fx["on"],
+                           beat_fx_type="Echo", beat_fx_beat=fx["beat"], beat_fx_level=0.7,
+                           beat_fx_channel=str(cur))
+        return ReadResult(tuple(decks), mixer, [], 1)
+
+    # -- loops y efectos simulados ------------------------------------------
+    def _loop_window(self, bpm: float | None) -> tuple[float, float, int] | None:
+        """(inicio en la fase del ciclo, longitud de una vuelta en s, vueltas) o None si no cabe."""
+        start, repeats = 0.25 * self.track_s, 3
+        for beats in (4, 2):                     # 4 beats; si no cabe (tema lento), 2
+            loop_s = beats * 60.0 / (bpm or 120.0)
+            if start + repeats * loop_s <= 0.45 * self.track_s:
+                return start, loop_s, repeats
+        return None
+
+    def _loop_position(self, pos: float, cycle_start_pos: float, bpm: float | None) -> float:
+        """Posición con un loop de 4 beats: vuelve al inicio del loop 2 veces (3 vueltas)."""
+        w = self._loop_window(bpm)
+        if w is None:
+            return pos
+        start, loop_s, repeats = w
+        a = cycle_start_pos + start          # posición del tema al entrar en el loop
+        if a < 0 or pos < a:
+            return pos
+        if pos < a + repeats * loop_s:
+            return a + (pos - a) % loop_s
+        return pos - (repeats - 1) * loop_s
+
+    def _effects(self, cur: int, phase: float, blend_start: float) -> dict:
+        p = phase / self.track_s
+        on = 0.5 <= p < 0.6 and phase < blend_start
+        beat = None if not on else ("1/2" if p < 0.55 else "1")
+        color = 0.5
+        if 0.62 <= p < 0.7 and phase < blend_start:
+            k = (p - 0.62) / 0.08                    # 0 → 1: el knob baja hasta 0.15 y vuelve
+            color = 0.5 - 0.35 * (1 - abs(2 * k - 1))
+        return {"on": on, "beat": beat, "color": color}
 
     def is_alive(self) -> bool:
         return True

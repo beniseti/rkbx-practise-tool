@@ -203,7 +203,20 @@ python -m tools.offset_detect                    # guía paso a paso (una acció
 python -m tools.offset_detect --fields fader eq_low --decks 1 2
 python -m tools.offset_detect --recheck      # tras reiniciar Rekordbox: deja solo cadenas estables
 python -m tools.offset_detect --validate data/offsets/7.2.20.json
+python -m tools.offset_detect --fields fx --decks 1 2           # TRIM, COLOR y Beat FX (opcionales)
+python -m tools.offset_detect --watch 0x58b3300 0x58b3500 --watch-type u8   # ver qué cambia en una zona
 ```
+
+Campos opcionales de la controladora (DDJ-FLX4), solo con `--fields` (la ejecución por defecto
+no cambia): por deck `gain` (TRIM) y `color_fx` (knob COLOR) —mínimo / máximo / centro, como el
+EQ—; globales `color_fx_type` (pulsas 3 botones de SOUND COLOR FX distintos y escribes su nombre),
+`beat_fx_on` (ON / OFF varias veces), `beat_fx_type` (eliges Delay, Echo, Reverb), `beat_fx_beat`
+(1/2, 1, 2), `beat_fx_channel` (1, 2, MASTER) y `beat_fx_level` (LEVEL/DEPTH). Grupos: `fx` (todos),
+`beat_fx` (los `beat_fx_*`) y `sound_color_fx` (`color_fx` + `color_fx_type`). En los de opciones
+el asistente guarda `labels` (valor → nombre de lo que elegiste) y al final pregunta si quieres
+nombrar más («Elige otro efecto en Rekordbox y escribe su nombre»; Enter para terminar). No toques
+otros controles mientras busca uno. `--recheck` también comprueba estos campos tras reiniciar
+Rekordbox. `--watch-type` admite `f64`, `f32`, `u8` e `i32` (los enumerados suelen ser enteros).
 
 La herramienta solo lee memoria. Ver `data/offsets/README.md`.
 
