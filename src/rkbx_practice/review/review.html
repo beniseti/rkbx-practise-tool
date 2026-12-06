@@ -66,7 +66,7 @@
   .deckbox.off { opacity: .45; }
   .deckbox h3 { margin: 0 0 6px; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
   .deckbox h3 span { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meter { display: grid; grid-template-columns: 44px 1fr 74px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
+  .meter { display: grid; grid-template-columns: 44px 1fr 96px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
   .bar { position: relative; height: 10px; background: var(--deep); border-radius: 5px; overflow: hidden; }
   .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
   .bar.eq::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #6c757d; }
@@ -243,7 +243,7 @@ function fb(b) {
   }
   return String(+b.toFixed(3)).replace(".", DEC());
 }
-const beatVal = (x) => { const m = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(String(x)); return m ? m[1] / m[2] : parseFloat(x); };
+const beatVal = (x) => { const m = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(String(x)); return m ? m[1] / m[2] : parseFloat(String(x).replace(",", ".")); };
 // «1/2 beat», «1 → 2 beats»
 function beatsText(list) {
   list = (list || []).filter((x) => x != null && x !== "");
@@ -332,7 +332,7 @@ function parseMixer(m) {
   const off = (ms(m.started_at) - t0) / 1000;
   const idx = {};
   m.columns.forEach((c, i) => idx[c] = i);
-  const has = {gain: false, color: false, fx: idx.fx_on != null || idx.fx_level != null};
+  const has = {gain: false, color: false, fx: false};   // solo columnas con algún dato (sin offsets quedan en null)
   const col = (r, c) => idx[c] == null || r[idx[c]] === undefined ? null : r[idx[c]];
   const rows = m.samples.map((r) => {
     const d = [];
@@ -343,7 +343,9 @@ function parseMixer(m) {
       if (x.color != null) has.color = true;
       d.push(x);
     }
-    return {t: r[0] + off, d, fx: {on: col(r, "fx_on"), level: col(r, "fx_level")}};
+    const fx = {on: col(r, "fx_on"), level: col(r, "fx_level")};
+    if (fx.on != null || fx.level != null) has.fx = true;
+    return {t: r[0] + off, d, fx};
   });
   // Segundos en play acumulados por deck (para que los platos giren igual al saltar a cualquier punto)
   const acc = Array(m.decks).fill(0);
@@ -432,7 +434,7 @@ function buildEvents() {
     const [a, b] = span(l);
     const lens = (l.lengths || []).length > 1 ? l.lengths.map(fb).join(" → ") : fb(l.beats ?? (l.lengths || [])[0]);
     events.push({kind: "loop", t: a, end: b, deck: l.deck, d: l, short: `🔁 ${lens}`,
-      label: `🔁 Loop ${lens} beats · deck ${l.deck ?? "?"} · ${secs(l.duration_s)}`,
+      label: `🔁 Loop ${lens} ${Math.max(l.beats ?? 0, ...(l.lengths || [])) > 1 ? "beats" : "beat"} · deck ${l.deck ?? "?"} · ${secs(l.duration_s)}`,
       detail: join(trackTxt(trackFor(l.track_id, l.deck, a)), l.repeats != null ? `${l.repeats} repeticiones` : "")});
   }
   for (const f of S.beat_fx || []) {
@@ -668,7 +670,7 @@ const colorNote = (v) => v == null ? "" : v < 0.47 ? " graves" : v > 0.53 ? " ag
 function deckStatus(deck, t) {
   const out = [];
   for (const e of spansAt("loop", t)) if (e.deck === deck)
-    out.push(`<span style="color:var(--loop)">🔁 Loop ${fb(e.d.beats)} beats</span>`);
+    out.push(`<span style="color:var(--loop)">🔁 Loop ${esc(beatsText([fb(e.d.beats)]))}</span>`);
   for (const e of spansAt("beatfx", t)) if (e.deck == null || e.deck === deck)
     out.push(`<span style="color:var(--beatfx)">✨ ${esc([fxName(e.d.fx), beatsText(e.d.beats), chanText(e.d.channel)].filter(Boolean).join(" · "))}</span>`);
   for (const e of spansAt("colorfx", t)) if (e.deck === deck)
@@ -889,7 +891,7 @@ function updateMixer(t) {
     const bt = fe ? (fe.d.beats || []).filter(Boolean) : [];
     fxp.classList.toggle("on", on);
     fxp.querySelector(".fxn").textContent = fe ? fxName(fe.d.fx) : "–";
-    fxp.querySelector(".fxb").textContent = bt.length ? bt[bt.length - 1] : "–";
+    fxp.querySelector(".fxb").textContent = bt.length ? beatsText([bt[bt.length - 1]]) : "–";
     fxp.querySelector(".fxc").textContent = fe ? chanShort(fe.d.channel) : "–";
     setKnob(fxp.querySelector(".knob"), lvl, true);
   }
