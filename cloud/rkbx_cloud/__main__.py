@@ -5,6 +5,7 @@
     python -m rkbx_cloud cleanup                # limpieza (para cron, si CLEANUP_INTERVAL_H=0)
     python -m rkbx_cloud set-plan CORREO normal|pro|free|auto
     python -m rkbx_cloud reset-password CORREO  # sin correo configurado
+    python -m rkbx_cloud set-admin CORREO [--off] # puede elegir la demo pública en «Mi cuenta»
 """
 
 from __future__ import annotations
@@ -36,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("plan", choices=["free", "normal", "pro", "auto"])
     sp = sub.add_parser("reset-password")
     sp.add_argument("email")
+    sp = sub.add_parser("set-admin")
+    sp.add_argument("email")
+    sp.add_argument("--off", action="store_true")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = Settings.from_env()
@@ -80,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
             service.refresh_limit_state(s, db, user)
             db.commit()
             print(f"{user.email}: plan {service.effective_plan(s, user)}")
+            return 0
+        if args.cmd == "set-admin":
+            user.is_admin = not args.off
+            db.commit()
+            print(f"{user.email}: {'administrador' if user.is_admin else 'sin permisos de administrador'}")
             return 0
         if args.cmd == "reset-password":
             from .security import MIN_PASSWORD, hash_password

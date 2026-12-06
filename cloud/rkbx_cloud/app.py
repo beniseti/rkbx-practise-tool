@@ -214,10 +214,11 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\n",
                         media_type="text/plain")
 
-    def review_page(banner: str) -> HTMLResponse:
+    def review_page(banner: str, index: bool = False) -> HTMLResponse:
         html = Path(s.review_html).read_text(encoding="utf-8")
-        html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
-        html = re.sub(r"(<body[^>]*>)", r"\1" + banner, html, count=1)
+        if not index:
+            html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
+        html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + banner, html, count=1)
         return HTMLResponse(html)
 
     # ------------------------------------------------------------ API: cuenta
@@ -597,6 +598,81 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             raise ServiceError(404, "No existe")
         with Session_() as db:
             return serve_asset(own_session(db, auth(request, db), cs_id), kind)
+
+    # ------------------------------------------------------------ demo pública (/demo)
+    @app.get("/api/v1/demo")
+    def demo_info():
+        with Session_() as db:
+            cs = service.demo_session(db)
+            return {"available": cs is not None, "url": "/demo/" if cs is not None else None}
+
+    @app.post("/api/v1/sessions/{cs_id}/demo")
+    def set_demo(request: Request, cs_id: str):
+        """Un administrador elige una de sus sesiones como demo pública."""
+        with Session_() as db:
+            user = auth(request, db)
+            if not user.is_admin:
+                raise ServiceError(403, "Solo un administrador puede elegir la demo pública")
+            cs = own_session(db, user, cs_id)
+            service.set_demo_session(db, cs.id)
+            return {"ok": True, "url": f"{s.base_url}/demo/"}
+
+    @app.delete("/api/v1/demo")
+    def unset_demo(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            if not user.is_admin:
+                raise ServiceError(403, "Solo un administrador puede quitar la demo pública")
+            service.set_demo_session(db, None)
+            return {"ok": True}
+
+    def the_demo(request: Request, db) -> CloudSession:
+        limit(request, "demo", 300, 60)
+        cs = service.demo_session(db)
+        if cs is None:
+            raise ServiceError(404, "Todavía no hay sesión de demostración")
+        return cs
+
+    @app.get("/demo")
+    def demo_redirect():
+        return RedirectResponse("/demo/", status_code=301)
+
+    @app.get("/demo/", response_class=HTMLResponse)
+    def demo_page(request: Request):
+        with Session_() as db:
+            if service.demo_session(db) is None:
+                return RedirectResponse("/", status_code=303)
+        brand = escape(s.brand_name)
+        return review_page(
+            '<div style="padding:10px 16px;background:#1b1e24;border-bottom:1px solid #2f343d;display:flex;'
+            'flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between">'
+            f'<a href="/" style="color:#ff8a1f;font-weight:600">← {brand}</a>'
+            '<span style="color:#8c94a1">Sesión de ejemplo grabada con la app, con música sin copyright. '
+            'Pulsa ▶ Play y prueba la vista <b style="color:#e6e8eb">Real</b>.</span>'
+            '<a href="/entrar?registro=1" style="color:#ff8a1f">Crear cuenta gratis</a></div>', index=True)
+
+    @app.get("/demo/api/sessions")
+    def demo_list(request: Request):
+        with Session_() as db:
+            return JSONResponse([service.review_list_item(the_demo(request, db))])
+
+    @app.get("/demo/api/session/{cs_id}")
+    def demo_session_json(request: Request, cs_id: str):
+        with Session_() as db:
+            cs = the_demo(request, db)
+            if cs_id != cs.id:
+                raise ServiceError(404, "No existe")
+            return JSONResponse(service.session_json_for_review(cs))
+
+    @app.get("/demo/{kind}/{cs_id}")
+    def demo_asset(request: Request, kind: str, cs_id: str):
+        if kind not in ("audio", "peaks", "mixer"):
+            raise ServiceError(404, "No existe")
+        with Session_() as db:
+            cs = the_demo(request, db)
+            if cs_id != cs.id:
+                raise ServiceError(404, "No existe")
+            return serve_asset(cs, kind)
 
     # ------------------------------------------------------------ enlaces compartidos
     def view_cookie(link: ShareLink) -> str:

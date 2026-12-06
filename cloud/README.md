@@ -53,6 +53,14 @@ falta), y entrar / crear cuenta en `/entrar`. La demo de sesiones usa `web/demo_
 generado con el motor de sesiones de la app y su biblioteca de ejemplo:
 `python cloud/tools/make_landing_demo.py` (desde la raíz; hay que rehacerlo si cambia el motor).
 
+## Demo pública
+
+`/demo/` enseña una sesión de ejemplo a cualquiera (sin cuenta). Un administrador
+(`python -m rkbx_cloud set-admin CORREO`) la sube como cualquier otra y pulsa «★ Usar como demo»
+en «Mi cuenta». Usa solo música sin copyright. La landing enseña «▶ Ver demo en directo» cuando
+hay una elegida. Todas las revisiones tienen vista **Lineal** (carriles) o **Real** (mesa con
+knobs y faders que se mueven al escuchar).
+
 ## Probar en local
 
 ```bash
@@ -94,6 +102,7 @@ python -m rkbx_cloud prices                    # coste máximo de cada plan fren
 python -m rkbx_cloud cleanup                   # limpieza (el servidor ya la hace cada 6 h)
 python -m rkbx_cloud set-plan CORREO pro       # plan a mano (free|normal|pro; auto = el de Paddle)
 python -m rkbx_cloud reset-password CORREO     # sin correo configurado
+python -m rkbx_cloud set-admin CORREO          # puede elegir la demo pública (--off para quitarlo)
 ```
 
 ## Configuración

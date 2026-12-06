@@ -26,7 +26,7 @@
   button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600;
                    min-width: 92px; }
   #info { color: var(--muted); }
-  main { padding: 12px 16px; display: grid; gap: 12px; }
+  main { padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
   canvas { width: 100%; display: block; border-radius: 4px; background: #0c0e11; cursor: pointer; }
   #overview { height: 84px; }
@@ -63,7 +63,31 @@
   .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
   #clash { margin-top: 8px; font-size: 13px; min-height: 18px; }
   .warn { color: #ffd43b; }
-  @media (max-width: 640px) { header, main { padding: 10px 16px; } #detail { height: 150px; } }
+  /* vista Lineal / Real */
+  .views { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 3px; }
+  .views button { border: 0; padding: 5px 12px; border-radius: 6px; background: transparent; }
+  .views button[aria-pressed="true"] { background: var(--accent); color: #111; font-weight: 600; }
+  /* modo real: mesa de mezclas que se mueve con la sesión */
+  #mixer { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 16px;
+           background: radial-gradient(ellipse at top, #1d2028, #0f1115); border: 1px solid var(--line); border-radius: 12px; }
+  .strip { flex: 0 1 150px; min-width: 0; background: #15181e; border: 1px solid #2a2e37; border-radius: 10px; padding: 10px 8px 12px;
+           display: flex; flex-direction: column; align-items: center; gap: 6px; transition: box-shadow .2s, border-color .2s; }
+  .strip.on { border-color: var(--accent); box-shadow: 0 0 18px rgba(255,138,31,.25); }
+  .strip .ch { font-weight: 700; font-size: 13px; letter-spacing: .08em; }
+  .strip .tr { font-size: 11px; color: var(--muted); width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 15px; }
+  .knob { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: var(--muted); }
+  .knob svg { width: 64px; height: 64px; display: block; }
+  .knob .v { font-variant-numeric: tabular-nums; }
+  .fadersec { display: flex; gap: 10px; align-items: stretch; height: 150px; margin-top: 4px; }
+  .fadersec svg { height: 150px; width: 44px; display: block; }
+  .meterv { width: 10px; background: #0c0e11; border-radius: 3px; position: relative; overflow: hidden; }
+  .meterv i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, #40c057 0%, #40c057 60%, #ffd43b 80%, #fa5252 100%); }
+  .strip .fv { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .strip .air { font-size: 10px; letter-spacing: .1em; color: #555b66; }
+  .strip.on .air { color: var(--accent); }
+  .strip.clash { border-color: #ffd43b; box-shadow: 0 0 18px rgba(255,212,59,.3); }
+  @media (max-width: 640px) { header, main { padding: 10px 16px; } #detail { height: 150px; }
+    #mixer { gap: 8px; padding: 10px 6px; } .knob svg { width: 54px; height: 54px; } }
 </style>
 </head>
 <body>
@@ -71,6 +95,10 @@
   <h1>Sesiones grabadas</h1>
   <select id="sessions" aria-label="Sesión"></select>
   <span id="info"></span>
+  <span class="views" role="group" aria-label="Vista del mezclador" id="views">
+    <button type="button" data-view="linear" aria-pressed="true" title="Faders y EQ como líneas en el tiempo">Lineal</button>
+    <button type="button" data-view="real" aria-pressed="false" title="Mesa de mezclas: knobs y faders que se mueven al escuchar">Real</button>
+  </span>
 </header>
 <main>
   <div id="empty" class="card" hidden>Todavía no hay sesiones grabadas. Pulsa «Iniciar grabación» en la app.</div>
@@ -79,6 +107,7 @@
     <div style="height:8px"></div>
     <canvas id="detail" title="Zoom: clic para ir · rueda para acercar/alejar"></canvas>
     <canvas id="eqlanes" title="Faders y EQ de cada deck en el zoom: línea gris discontinua = EQ al centro"></canvas>
+    <div id="mixer" hidden aria-label="Mesa de mezclas en este punto"></div>
     <div id="noaudio" hidden>Esta sesión no tiene audio grabado: solo se pueden ver las marcas.</div>
     <div class="controls">
       <button id="prevMix" title="Mezcla anterior (P)">⏮ Mezcla</button>
@@ -181,7 +210,8 @@ async function loadSession(id) {
     const r = await fetch(`mixer/${encodeURIComponent(id)}`);
     if (r.ok) MIX = parseMixer(await r.json());
   }
-  $("eqlanes").hidden = !MIX; $("eqhelp").hidden = !MIX;
+  buildMixer();
+  applyView();
   $("noaudio").hidden = !!a.file;
   $("noaudio").textContent = a.file ? "" : `Esta sesión no tiene audio grabado${a.error ? " (" + a.error + ")" : ""}: solo se pueden ver las marcas.`;
   $("info").textContent = `${S.tracks.length} temas · ${S.transitions.length} transiciones · ` +
@@ -390,7 +420,8 @@ function draw() {
   const c = $("overview"), g = c.getContext("2d"), W = c.getBoundingClientRect().width, H = c.getBoundingClientRect().height;
   g.strokeStyle = "rgba(255,255,255,.55)"; g.strokeRect(a / duration * W, 1, Math.max(3, (b - a) / duration * W), H - 2);
   drawRange($("detail"), a, b, true);
-  if (MIX) { drawLanes(a, b, t); renderMixNow(t); }
+  if (MIX && VIEW === "real") updateMixer(t);
+  else if (MIX) { drawLanes(a, b, t); renderMixNow(t); }
   else { $("mixnow").innerHTML = ""; $("clash").textContent = ""; }
   $("time").textContent = `${fmt(t)} / ${fmt(duration)}`;
   $("now").innerHTML = currentTrack(t);
@@ -467,6 +498,126 @@ function renderMixNow(t) {
   }).join("");
   const both = r.d.filter((d) => audible(d) && lowOpen(d)).length >= 2;
   $("clash").innerHTML = both ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
+}
+
+// ----------------------------------------------------------------- vista Lineal / Real
+let VIEW = "linear";
+try { VIEW = localStorage.getItem("rkbx_review_view") === "real" ? "real" : "linear"; } catch (e) { /* sin almacenamiento */ }
+
+function applyView() {
+  for (const b of document.querySelectorAll("#views button")) b.setAttribute("aria-pressed", b.dataset.view === VIEW ? "true" : "false");
+  const lin = VIEW === "linear";
+  $("eqlanes").hidden = !MIX || !lin;
+  $("eqhelp").hidden = !MIX || !lin;
+  $("mixnow").hidden = !lin;
+  $("mixer").hidden = lin;
+  if (!lin && !MIX) $("mixer").innerHTML = '<span class="hint">Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.</span>';
+  draw();
+}
+for (const b of document.querySelectorAll("#views button")) b.onclick = () => {
+  VIEW = b.dataset.view;
+  try { localStorage.setItem("rkbx_review_view", VIEW); } catch (e) { /* sin almacenamiento */ }
+  if (VIEW === "real") buildMixer();
+  applyView();
+};
+
+// Valores en el instante t, interpolando entre muestras cercanas (movimiento suave de knobs y faders)
+function mixInterp(t) {
+  if (!MIX) return null;
+  const rows = MIX.rows;
+  if (t < rows[0].t) return null;
+  let lo = 0, hi = rows.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (rows[mid].t <= t) lo = mid; else hi = mid - 1; }
+  const a = rows[lo], b = rows[lo + 1];
+  if (!b || b.t - a.t > 0.5) return a;               // hueco largo: el valor se mantiene
+  const f = (t - a.t) / (b.t - a.t);
+  const lerp = (x, y) => (x == null || y == null) ? x : x + (y - x) * f;
+  return {t, d: a.d.map((d, k) => ({fader: lerp(d.fader, b.d[k].fader), high: lerp(d.high, b.d[k].high),
+    mid: lerp(d.mid, b.d[k].mid), low: lerp(d.low, b.d[k].low), playing: d.playing}))};
+}
+
+const KNOB_MIN = -135, KNOB_MAX = 135;   // grados: 0 % a la izquierda, 50 % arriba, 100 % a la derecha
+function polar(cx, cy, r, deg) { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
+function arc(cx, cy, r, d0, d1) {
+  if (Math.abs(d1 - d0) < 0.5) return "";
+  const [x0, y0] = polar(cx, cy, r, Math.min(d0, d1)), [x1, y1] = polar(cx, cy, r, Math.max(d0, d1));
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${Math.abs(d1 - d0) > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function knobSvg(color) {
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <path d="${arc(32, 32, 27, KNOB_MIN, KNOB_MAX)}" fill="none" stroke="#2a2e37" stroke-width="4" stroke-linecap="round"/>
+    <path class="val" d="" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" style="filter:drop-shadow(0 0 3px ${color})"/>
+    <line x1="32" y1="3" x2="32" y2="7" stroke="#6c757d" stroke-width="2"/>
+    <circle cx="32" cy="32" r="20" fill="#24282f" stroke="#353a44" stroke-width="2"/>
+    <circle cx="32" cy="32" r="15" fill="#1a1d23"/>
+    <g class="ptr"><line x1="32" y1="31" x2="32" y2="14" stroke="#e6e8eb" stroke-width="3" stroke-linecap="round"/></g>
+  </svg>`;
+}
+function faderSvg() {
+  // recorrido 0..1 de y=135 (abajo) a y=15 (arriba)
+  const ticks = [0, .25, .5, .75, 1].map((v) => `<line x1="2" x2="10" y1="${135 - v * 120}" y2="${135 - v * 120}" stroke="#3a3f4a"/>`).join("");
+  return `<svg viewBox="0 0 44 150" aria-hidden="true">${ticks}
+    <rect x="19" y="12" width="6" height="126" rx="3" fill="#0c0e11" stroke="#2a2e37"/>
+    <rect class="fill" x="20" y="135" width="4" height="0" rx="2" fill="var(--accent)" opacity=".55"/>
+    <g class="cap"><rect x="9" y="-8" width="26" height="16" rx="3" fill="#d5d8dd" stroke="#8c94a1"/>
+      <line x1="11" x2="33" y1="0" y2="0" stroke="#111317" stroke-width="2"/></g></svg>`;
+}
+
+function buildMixer() {
+  const box = $("mixer");
+  if (!MIX) { box.innerHTML = ""; return; }
+  const knobs = [["high", "HI", css("--eq-high")], ["mid", "MID", css("--eq-mid")], ["low", "LOW", css("--eq-low")]];
+  let html = "";
+  for (let k = 0; k < MIX.decks; k++) {
+    html += `<div class="strip" data-k="${k}"><span class="ch">DECK ${k + 1}</span><span class="tr"></span>` +
+      knobs.map(([key, label, col]) => `<div class="knob" data-key="${key}">${knobSvg(col)}<span>${label} <b class="v">–</b></span></div>`).join("") +
+      `<div class="fadersec"><div class="meterv"><i style="height:0%"></i></div>${faderSvg()}</div>` +
+      `<span class="fv">Fader –</span><span class="air">● SUENA</span></div>`;
+  }
+  box.innerHTML = html;
+}
+
+function levelAt(t) {
+  if (!peaks || !peaks.length) return 0.6;
+  const i = Math.floor(t * peaksPerS);
+  let m = 0;
+  for (let j = Math.max(0, i - 1); j <= Math.min(peaks.length - 1, i + 1); j++) m = Math.max(m, peaks[j]);
+  return m / 255;
+}
+
+function updateMixer(t) {
+  const r = mixInterp(t);
+  const box = $("mixer");
+  if (!box.firstChild || !box.querySelector(".strip")) buildMixer();
+  const level = levelAt(t);
+  const strips = box.querySelectorAll(".strip");
+  const lowOpenCount = r ? r.d.filter((d) => audible(d) && lowOpen(d)).length : 0;
+  strips.forEach((el, k) => {
+    const d = r ? r.d[k] : null;
+    const tr = trackOnDeck(k + 1, t);
+    el.querySelector(".tr").textContent = tr ? name(tr) : "";
+    el.querySelector(".tr").title = tr ? name(tr) : "";
+    for (const kn of el.querySelectorAll(".knob")) {
+      const v = d ? d[kn.dataset.key] : null;
+      const deg = KNOB_MIN + (v == null ? 0.5 : v) * (KNOB_MAX - KNOB_MIN);
+      kn.querySelector(".ptr").setAttribute("transform", `rotate(${deg.toFixed(1)} 32 32)`);
+      kn.querySelector(".val").setAttribute("d", v == null ? "" : arc(32, 32, 27, 0, deg));
+      kn.querySelector(".v").textContent = pct(v);
+      kn.title = v == null ? "" : (v < 0.1 ? "cortado" : v < 0.4 ? "bajado" : v > 0.6 ? "subido" : "al centro");
+    }
+    const f = d && d.fader != null ? Math.max(0, Math.min(1, d.fader)) : 0;
+    const y = 135 - f * 120;
+    el.querySelector(".cap").setAttribute("transform", `translate(0 ${y.toFixed(1)})`);
+    const fill = el.querySelector(".fill");
+    fill.setAttribute("y", y.toFixed(1)); fill.setAttribute("height", (135 - y).toFixed(1));
+    el.querySelector(".fv").textContent = `Fader ${d ? pct(d.fader) : "–"}`;
+    const on = audible(d);
+    el.classList.toggle("on", !!on);
+    el.classList.toggle("clash", lowOpenCount >= 2 && on && lowOpen(d));
+    el.querySelector(".meterv i").style.height = `${on ? Math.round(level * f * 100) : 0}%`;
+  });
+  $("mixnow").innerHTML = "";
+  $("clash").innerHTML = lowOpenCount >= 2 ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
 }
 
 function zoomRange(t) {

@@ -10,7 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import paddle
-from .db import AuthToken, CloudSession, ShareLink, Subscription, User, WebhookEvent, aware, utcnow
+from .db import (AuthToken, CloudSession, ShareLink, SiteSetting, Subscription, User, WebhookEvent, aware,
+                 utcnow)
 from .flac import HEADER_BYTES, parse_header
 from .plans import FREE, ORDER, plan_for_price, plans
 from .security import new_token
@@ -97,6 +98,31 @@ def plans_public(s: Settings) -> list[dict]:
 
 
 # ---------------------------------------------------------------- sesiones
+# ---------------------------------------------------------------- demo pública
+DEMO_KEY = "demo_session"
+
+
+def demo_session(db: Session) -> CloudSession | None:
+    """Sesión que se enseña en /demo (la elige un administrador en «Mi cuenta»)."""
+    row = db.get(SiteSetting, DEMO_KEY)
+    cs = db.get(CloudSession, row.value) if row is not None and row.value else None
+    return cs if cs is not None and cs.status == "ready" else None
+
+
+def set_demo_session(db: Session, cs_id: str | None) -> None:
+    row = db.get(SiteSetting, DEMO_KEY)
+    if row is None:
+        row = SiteSetting(key=DEMO_KEY)
+        db.add(row)
+    row.value = cs_id
+    db.commit()
+
+
+def _demo_id(db: Session) -> str | None:
+    row = db.get(SiteSetting, DEMO_KEY)
+    return row.value if row is not None else None
+
+
 def _session_summary(cs: CloudSession) -> dict:
     return {"id": cs.id, "stem": cs.stem, "status": cs.status, "started_at": cs.started_at,
             "ended_at": cs.ended_at, "source": cs.source, "duration_s": cs.duration_s,
@@ -109,7 +135,8 @@ def list_sessions(db: Session, user: User) -> list[dict]:
     rows = db.scalars(select(CloudSession).where(CloudSession.user_id == user.id,
                                                  CloudSession.status == "ready")
                       .order_by(CloudSession.started_at.desc(), CloudSession.created_at.desc())).all()
-    return [_session_summary(r) for r in rows]
+    demo = _demo_id(db)
+    return [_session_summary(r) | {"is_demo": r.id == demo} for r in rows]
 
 
 def _span_s(data: dict) -> float | None:
@@ -372,7 +399,8 @@ def cleanup(s: Settings, db: Session, storage: Storage, now: datetime | None = N
         ready = db.scalars(select(CloudSession).where(CloudSession.user_id == user.id,
                                                       CloudSession.status == "ready")
                            .order_by(CloudSession.started_at.desc(), CloudSession.created_at.desc())).all()
-        for cs in ready[limit:]:                       # se conservan las más recientes
+        demo = _demo_id(db)
+        for cs in [x for x in ready if x.id != demo][limit:]:   # se conservan las más recientes
             storage.delete_prefix(f"u/{user.id}/{cs.id}/")
             db.delete(cs)
             out["deleted_over_limit"] += 1

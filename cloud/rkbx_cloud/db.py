@@ -88,6 +88,13 @@ class WebhookEvent(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SiteSetting(Base):
+    """Ajustes del sitio que se cambian desde la web (p. ej. la sesión de la demo pública)."""
+    __tablename__ = "site_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str | None] = mapped_column(Text)
+
+
 class CloudSession(Base):
     __tablename__ = "sessions"
     __table_args__ = (UniqueConstraint("user_id", "stem"),)

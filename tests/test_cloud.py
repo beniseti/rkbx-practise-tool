@@ -407,3 +407,33 @@ def test_landing_demo_comes_from_the_session_engine():
     # sin mitad/doble tempo (por defecto en la demo) no hay saltos de 64 a 124 BPM
     default = saved["playlists"]["Warmup"]["4|moderate|0"]["tracks"]
     assert all(t.get("mult", 1.0) == 1.0 for t in default)
+
+
+def test_public_demo(env):
+    """Un administrador elige una de sus sesiones como demo: se ve en /demo sin enlace ni cuenta."""
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    sid = upload(c, auth).json()["id"]
+    assert c.get("/api/v1/demo").json() == {"available": False, "url": None}
+    assert c.get("/demo/", follow_redirects=False).status_code == 303
+    assert c.post(f"/api/v1/sessions/{sid}/demo", headers=H).status_code == 403      # no es admin
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_admin = True
+        db.commit()
+    assert c.post(f"/api/v1/sessions/{sid}/demo", headers=H).status_code == 200
+    assert c.get("/api/v1/sessions").json()["sessions"][0]["is_demo"]
+    guest = TestClient(app)
+    page = guest.get("/demo/")
+    assert page.status_code == 200 and "noindex" not in page.text and 'fetch("api/sessions")' in page.text
+    assert guest.get("/api/v1/demo").json()["available"]
+    assert guest.get("/demo/api/sessions").json()[0]["id"] == sid
+    assert guest.get(f"/demo/api/session/{sid}").json()["mixer_file"] == "mixer"
+    assert guest.get(f"/demo/audio/{sid}", follow_redirects=False).status_code == 302
+    assert guest.get("/demo/api/session/otra").status_code == 404
+    # la demo no se borra aunque sobren sesiones tras bajar de plan
+    with app.state.sessionmaker() as db:
+        assert service.cleanup(s, db, app.state.storage, now=utcnow() + timedelta(days=999))["deleted_over_limit"] == 0
+    c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
+    assert c.delete("/api/v1/demo", headers=H).status_code == 200
+    assert guest.get("/demo/api/sessions").status_code == 404
