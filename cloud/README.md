@@ -117,6 +117,11 @@ systemctl enable --now crond
 dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
+# DNS de IPv4 para los contenedores: en Hetzner, /etc/resolv.conf solo trae servidores IPv6 y los
+# contenedores (sin IPv6) no los alcanzan («Temporary failure in name resolution» al construir)
+mkdir -p /etc/docker
+echo '{"dns": ["185.12.64.1", "185.12.64.2", "1.1.1.1"]}' > /etc/docker/daemon.json
+systemctl restart docker
 # Usuario para desplegar (con sudo y Docker) y SSH solo con clave
 useradd -m -G wheel,docker deploy
 mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/
