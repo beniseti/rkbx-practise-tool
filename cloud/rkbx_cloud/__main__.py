@@ -6,6 +6,11 @@
     python -m rkbx_cloud set-plan CORREO normal|pro|free|auto
     python -m rkbx_cloud reset-password CORREO  # sin correo configurado
     python -m rkbx_cloud set-admin CORREO [--off] # puede elegir la demo pública en «Mi cuenta»
+    python -m rkbx_cloud paddle check           # comprueba la configuración de Paddle con su API
+    python -m rkbx_cloud paddle setup [--write] # crea producto, precios y destino de avisos que falten
+
+    --env-file RUTA (antes de la orden) lee las variables de ese archivo; con `paddle setup --write`
+    se guardan en él los valores nuevos.
 """
 
 from __future__ import annotations
@@ -14,8 +19,6 @@ import argparse
 import getpass
 import logging
 import sys
-
-from sqlalchemy import select
 
 
 def _db(settings):
@@ -26,6 +29,7 @@ def _db(settings):
 def main(argv: list[str] | None = None) -> int:
     from .settings import Settings
     p = argparse.ArgumentParser(prog="rkbx_cloud")
+    p.add_argument("--env-file", help="archivo .env con la configuración (si no, las variables de entorno)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("serve")
     sp.add_argument("--host", default="127.0.0.1")
@@ -40,9 +44,20 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("set-admin")
     sp.add_argument("email")
     sp.add_argument("--off", action="store_true")
+    sp = sub.add_parser("paddle", help="configuración de Paddle (pagos)")
+    sp.add_argument("action", choices=["check", "setup"])
+    sp.add_argument("--write", action="store_true", help="guardar los valores en el --env-file")
+    sp.add_argument("--tax-category", default="standard",
+                    help="categoría de impuesto del producto nuevo (standard por defecto; saas, …)")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if args.env_file:
+        from .paddle_setup import load_env_file
+        load_env_file(args.env_file)
     s = Settings.from_env()
+
+    if args.cmd == "paddle":
+        return _paddle(s, args)
 
     if args.cmd == "serve":
         import uvicorn
@@ -53,7 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "prices":
         from .plans import check_pricing, max_session_gb, monthly_cost_eur, plans
         print(f"Peor caso por sesión: {max_session_gb(s):.2f} GB · almacenamiento "
-              f"{s.storage_cost_eur_gb_month} €/GB/mes · comisión {s.payment_fee_pct} % + {s.payment_fee_fixed_eur} €")
+              f"{s.storage_cost_eur_gb_month} €/GB/mes · IVA incluido (hasta {s.vat_max_pct:g} %) · "
+              f"comisión {s.payment_fee_pct} % + {s.payment_fee_fixed_eur} €")
         for pl in plans(s).values():
             c = monthly_cost_eur(s, pl)
             margin = pl.price_eur - c["total"]
@@ -65,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if problems else 0
 
     s.ensure_secret()
+    from sqlalchemy import select
+
     from .db import User
     Session_ = _db(s)
     with Session_() as db:
@@ -102,6 +120,41 @@ def main(argv: list[str] | None = None) -> int:
             db.commit()
             print("Contraseña cambiada; se han cerrado sus sesiones abiertas.")
             return 0
+    return 0
+
+
+def _paddle(s, args) -> int:
+    from .paddle_setup import run, update_env_file
+    if args.write and not args.env_file:
+        print("--write necesita --env-file (p. ej. python -m rkbx_cloud --env-file cloud/.env paddle setup --write)",
+              file=sys.stderr)
+        return 2
+    r = run(s, create=args.action == "setup", tax_category=args.tax_category)
+    marks = {"ok": "✓", "info": "·", "warn": "!", "err": "✗", "todo": "→"}
+    for level, text in r.lines:
+        if level != "todo":
+            print(f" {marks[level]} {text}")
+    todo = [t for lv, t in r.lines if lv == "todo"]
+    if todo:
+        print("\nA mano en el panel de Paddle:")
+        for t in todo:
+            print(f" → {t}")
+    current = {"PADDLE_ENV": s.paddle_env, "PADDLE_PRICE_NORMAL": s.paddle_price_normal,
+               "PADDLE_PRICE_PRO": s.paddle_price_pro, "PADDLE_WEBHOOK_SECRET": s.paddle_webhook_secret}
+    new = {k: v for k, v in r.env.items() if current.get(k) != v}
+    if args.action == "setup" and new:
+        if args.write:
+            changed = update_env_file(args.env_file, new)
+            print(f"\nGuardado en {args.env_file}: {', '.join(changed)}. Reinicia el servidor para usarlo.")
+        else:
+            print("\nPon esto en .env (y reinicia el servidor):")
+            for k, v in new.items():
+                print(f"{k}={v}")
+    if r.errors:
+        print(f"\n{len(r.errors)} problema(s).")
+        return 1
+    if args.action == "check":
+        print("\nPaddle está bien configurado." if not todo else "\nLa API está bien configurada.")
     return 0
 
 

@@ -91,20 +91,53 @@ Tests (desde la raíz del repositorio): `pytest tests/test_cloud.py tests/test_c
 2. **Cloudflare R2**: crea un bucket (jurisdicción UE) y un token de API con permiso de lectura y
    escritura en ese bucket → `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
    No hace falta CORS (la app sube con PUT fuera del navegador y el reproductor usa `<audio>`).
-3. **Paddle** (empieza en *sandbox*):
-   - Catálogo: un producto con dos precios mensuales (Normal y Pro) → `PADDLE_PRICE_NORMAL`,
-     `PADDLE_PRICE_PRO`. Los importes deben coincidir con `PRICE_NORMAL_EUR` y `PRICE_PRO_EUR`.
-   - Developer tools → Authentication: un *client-side token* (`PADDLE_CLIENT_TOKEN`) y una API key
-     con permiso de suscripciones y de portal del cliente (`PADDLE_API_KEY`).
-   - Notifications: destino `https://TU-DOMINIO/api/paddle/webhook` con los eventos
-     `subscription.*` → su secreto en `PADDLE_WEBHOOK_SECRET`.
-   - Checkout → *Default payment link*: `https://TU-DOMINIO/cuenta` (Paddle tiene que aprobar el dominio).
+3. **Paddle**: ver «Configurar Paddle», abajo (primero en *sandbox*).
 4. Copia `.env.example` a `cloud/.env`, rellénalo y comprueba los precios:
-   `python -m rkbx_cloud prices`.
+   `python -m rkbx_cloud prices` y Paddle: `python -m rkbx_cloud paddle check`.
 5. `docker compose -f cloud/docker-compose.yml --env-file cloud/.env up -d --build`
    (servidor + PostgreSQL + Caddy con HTTPS automático).
 6. Revisa con un abogado `web/terms.html` y `web/privacy.html` (son borradores con huecos entre
    corchetes) antes de abrir el registro.
+
+## Configurar Paddle
+
+Paddle tiene dos cuentas separadas: **sandbox** (pruebas, sin dinero real:
+<https://sandbox-vendors.paddle.com>) y **producción** (<https://vendors.paddle.com>). Claves,
+precios y avisos de una no valen en la otra: se hace todo una vez en cada una.
+
+1. **A mano, en el panel** (Developer tools → Authentication):
+   - *API key* → `PADDLE_API_KEY` (`pdl_sdbx_apikey_…` en sandbox). Permisos: leer y escribir
+     Productos, Precios, Notificaciones y Suscripciones; escribir Sesiones del portal del cliente.
+   - *Client-side token* → `PADDLE_CLIENT_TOKEN` (`test_…` en sandbox, `live_…` en producción).
+   - `PADDLE_ENV=sandbox` (o `production`) y `BASE_URL` con el dominio definitivo en https.
+2. **Lo demás lo crea el servidor** con esa API key (no cambia ni archiva nada que ya exista;
+   se puede repetir):
+
+   ```bash
+   # En el VPS (imprime las líneas que hay que copiar en cloud/.env):
+   docker compose -f cloud/docker-compose.yml --env-file cloud/.env run --rm app python -m rkbx_cloud paddle setup
+   # O en el PC, desde cloud/ (las guarda directamente en .env):
+   python -m rkbx_cloud --env-file .env paddle setup --write
+   ```
+
+   - Producto «MixReplay Cloud» (impuesto `standard`; `--tax-category saas` para otro).
+   - Un precio mensual en euros por plan, con el importe de `PRICE_NORMAL_EUR` / `PRICE_PRO_EUR`,
+     **IVA incluido** (`tax_mode: internal`; la web anuncia el precio final) y cantidad 1 →
+     `PADDLE_PRICE_NORMAL`, `PADDLE_PRICE_PRO`.
+   - Destino de avisos `BASE_URL/api/paddle/webhook` con los eventos `subscription.*` →
+     `PADDLE_WEBHOOK_SECRET`. Necesita un `BASE_URL` https público: con `127.0.0.1` se salta (sin
+     avisos los planes no se activan; repítelo al publicar el servidor).
+3. **A mano otra vez** (la API no lo permite; `paddle setup` lo recuerda al final):
+   - Checkout → Checkout settings → *Default payment link*: `https://TU-DOMINIO/cuenta`.
+   - Solo producción: Checkout → *Website approval* (aprobación del dominio), verificación de la
+     cuenta y datos de cobro.
+4. Reinicia el servidor y comprueba: `python -m rkbx_cloud paddle check` (✓ / ✗ con el motivo).
+   En sandbox paga con la tarjeta de prueba 4242 4242 4242 4242 (CVC 100, fecha futura) y mira
+   que el plan cambia en «Mi cuenta».
+
+**Cambiar un precio:** cambia `PRICE_*_EUR` y repite `paddle setup`. Crea un precio nuevo; el
+antiguo sigue activo en Paddle y quien ya pagaba con él conserva su plan (los precios creados por
+`setup` llevan `custom_data.plan`). Archívalo en el panel si no quieres que se use más.
 
 ## Servidor Rocky Linux 9
 
@@ -177,6 +210,7 @@ python -m rkbx_cloud cleanup                   # limpieza (el servidor ya la hac
 python -m rkbx_cloud set-plan CORREO pro       # plan a mano (free|normal|pro; auto = el de Paddle)
 python -m rkbx_cloud reset-password CORREO     # sin correo configurado
 python -m rkbx_cloud set-admin CORREO          # puede elegir la demo pública (--off para quitarlo)
+python -m rkbx_cloud paddle check              # configuración de Paddle (setup: crea lo que falte)
 ```
 
 ## Configuración
@@ -186,8 +220,9 @@ El correo (SMTP) es opcional y solo sirve para «He olvidado la contraseña».
 
 ## Pendiente de comprobar en real
 
-- Pagos con Paddle *sandbox* (checkout, webhooks, portal y cambio de plan): implementado según su
-  documentación y probado con webhooks firmados de prueba, sin cuenta real.
+- Pagos con Paddle *sandbox* (checkout, webhooks, portal y cambio de plan) y `paddle setup|check`:
+  implementado según su documentación y probado con webhooks firmados y una API de Paddle simulada,
+  sin cuenta real.
 - Cloudflare R2 (URLs prefirmadas generadas con boto3 y probadas sin red), PostgreSQL y la imagen
   Docker (no se pudo construir aquí: sin servicio Docker).
 - Esquema de base de datos creado con `create_all`; para cambios futuros convendrá Alembic.
