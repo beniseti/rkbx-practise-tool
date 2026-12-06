@@ -10,8 +10,9 @@ ejecutables de `rekordbox.exe` las instrucciones x64 que la usan:
 - con la RVA como desplazamiento (tablas indexadas con la base de la imagen en un registro):
   ``F2 0F 10 84 C1 d32`` (movsd xmm0, [rcx+rax*8+RVA]) → firma ``rva32``.
 
-Se aceptan las que apuntan a la dirección exacta o a poco antes (tabla: base + elemento → ``add``),
-prefiriendo las exactas. Con los bytes de alrededor se hace un patrón (el desplazamiento y otros
+Se aceptan las que apuntan a la dirección exacta o a poco antes (tabla: base + elemento → ``add``,
+alineado al tamaño del valor), prefiriendo las RIP-relativas (las ``rva32`` pueden salir de datos
+mezclados con el código) y, entre ellas, las exactas. Con los bytes de alrededor se hace un patrón (el desplazamiento y otros
 ``call``/``jmp`` rel32 y disp32 RIP de alrededor como comodines) que crece hasta que todas sus
 apariciones en las secciones ejecutables llevan a la misma dirección. Se guardan varias
 alternativas por campo. Solo LEE memoria (numpy solo aquí, no en la app).
@@ -35,7 +36,9 @@ WINDOW = 0x100            # una referencia vale si apunta como mucho WINDOW byte
 MAX_BEFORE = 40           # bytes de contexto máximos antes / después de la instrucción
 MAX_AFTER = 40
 GROW = 4
-MAX_TRIES = 16            # referencias probadas por campo
+MAX_TRIES = 10            # referencias probadas por campo
+MIN_FIXED = 8             # bytes fijos mínimos de un patrón (menos = puede aparecer por casualidad)
+TYPE_SIZE = {"f64": 8, "f32": 4, "i32": 4, "u32": 4}
 MAX_CANDIDATES = 200000   # apariciones del núcleo que se siguen al crecer el patrón
 SCAN_CHUNK = 8 * 1024 * 1024
 
@@ -126,15 +129,17 @@ def context_mask(buf, a: int, b: int, s: int, end: int, disp: int, disp_len: int
         mask[k - a] = False
 
     def wild(x: int) -> None:
-        if (a <= x and x + 4 <= s) or (end <= x and x + 4 <= b):
-            for k in range(x, x + 4):
+        # Solo si el campo de 4 bytes no pisa la instrucción firmada; se recorta a [a, b).
+        if x + 4 <= s or end <= x:
+            for k in range(max(x, a), min(x + 4, b)):
                 mask[k - a] = False
 
-    for j in list(range(a, s)) + list(range(end, b)):
+    # Desde unos bytes antes de `a`: un call que empieza fuera puede dejar su rel32 dentro.
+    for j in list(range(max(0, a - 5), s)) + list(range(end, b)):
         v = buf[j]
         if v in (0xE8, 0xE9):
             wild(j + 1)
-        elif v == 0x0F and j + 1 < b and 0x80 <= buf[j + 1] <= 0x8F:
+        elif v == 0x0F and j + 1 < len(buf) and 0x80 <= buf[j + 1] <= 0x8F:
             wild(j + 2)
         elif (v & 0xC7) == 0x05 and j >= 1 and _is_rip_ref(buf, j):
             wild(j + 1)
@@ -190,19 +195,17 @@ def _scan_chunk(sec: "CodeSection", si: int, arr: np.ndarray, off: int, near, ba
                     for b in bases_for(t):
                         refs[b].add(Ref(si, start, i, i + 4 + imm, "rip", t))
                     break
-    # RVA como desplazamiento: [reg+RVA] (mod=10) o [reg+reg*k+RVA] (mod=10, rm=100 + SIB).
+    # RVA como desplazamiento: [reg+reg*k+RVA] (mod=10, rm=100 + SIB).
     val = u32.astype(np.int64)
     for i in (np.nonzero(near(val))[0] + off).tolist():
         if i < 2 or i + 4 > len(data):
             continue
         t = struct.unpack_from("<I", data, i)[0]
-        m1, m2 = data[i - 1], data[i - 2]
-        if (m1 & 0xC0) == 0x80 and (m1 & 7) != 4:
-            mpos = i - 1
-        elif (m2 & 0xC7) == 0x84:
-            mpos = i - 2
-        else:
+        # Solo con SIB ([base+índice*k+RVA]): es como MSVC indexa tablas globales con la base de la
+        # imagen en un registro. [reg+disp32] sin índice suele ser un campo de estructura o de pila.
+        if (data[i - 2] & 0xC7) != 0x84:
             continue
+        mpos = i - 2
         for start, k in decode_at(data, mpos):
             if k is not None:
                 for b in bases_for(t):
@@ -233,7 +236,7 @@ def find_refs(code: list[CodeSection], bases: list[int], window: int = WINDOW) -
         full = np.frombuffer(sec.data, dtype=np.uint8)
         for off in range(0, len(full), SCAN_CHUNK):
             _scan_chunk(sec, si, full[off:off + SCAN_CHUNK + 16], off, near, bases_for, refs)
-    return {b: sorted(r, key=lambda x: (b - x.target, x.kind != "rip", x.sec, x.start))
+    return {b: sorted(r, key=lambda x: (x.kind != "rip", b - x.target, x.sec, x.start))
             for b, r in refs.items()}
 
 
@@ -253,7 +256,7 @@ def _target(code: list[CodeSection], sec: int, start: int, ref: Ref) -> int:
     return struct.unpack_from("<I", data, d)[0]
 
 
-def build_signature(code: list[CodeSection], ref: Ref, module_size: int) -> dict | None:
+def build_signature(code: list[CodeSection], ref: Ref) -> dict | None:
     """Patrón único (todas sus apariciones → mismo destino) alrededor de `ref`, o None."""
     data = code[ref.sec].data
     core = data[ref.start:ref.end]
@@ -275,8 +278,10 @@ def build_signature(code: list[CodeSection], ref: Ref, module_size: int) -> dict
         rx = _regex(data[a:b], mask)
         cands = [(si, st) for si, st in cands
                  if st - before >= 0 and rx.match(code[si].data, st - before)]
-        targets = {t for t in (_target(code, si, st, ref) for si, st in cands) if 0 <= t < module_size}
-        if targets == {ref.target}:
+        # Más estricto que al resolver: TODAS las apariciones (también las que apuntan fuera del
+        # módulo) deben llevar al mismo sitio, y con bastantes bytes fijos.
+        targets = {_target(code, si, st, ref) for si, st in cands}
+        if targets == {ref.target} and sum(mask) >= MIN_FIXED:
             break
         grew = False
         for _ in range(2):
@@ -294,6 +299,7 @@ def build_signature(code: list[CodeSection], ref: Ref, module_size: int) -> dict
     # Sin comodines al principio ni al final (búsqueda más rápida).
     lead = next(k for k, m in enumerate(mask) if m)
     trail = len(mask) - next(k for k, m in enumerate(reversed(mask)) if m)
+    trail = max(trail, ref.disp + 4 - a)        # el desplazamiento se queda dentro del patrón
     pat = format_pattern(data[a + lead:a + trail], mask[lead:trail])
     disp = ref.disp - a - lead
     sig = {"pattern": pat, "disp": disp, "next": ref.end - a - lead}
@@ -354,20 +360,23 @@ def make_signatures(acc, offsets: dict, version: str, alternatives: int = 3, say
     data.setdefault("global", {})
     for deck, name, spec, chain in fields:
         base = chain[0]
+        # Un elemento de tabla está alineado a su tamaño (puntero si la cadena sigue).
+        align = int(offsets.get("pointer_size", 8)) if len(chain) > 1 else TYPE_SIZE.get(spec.get("type"), 1)
+        usable = [r for r in refs.get(base, []) if (base - r.target) % align == 0]
         options = []
-        for ref in refs.get(base, [])[:MAX_TRIES]:
+        for ref in usable[:MAX_TRIES]:
             if ref not in cache:
-                cache[ref] = build_signature(code, ref, size)
+                cache[ref] = build_signature(code, ref)
             sig = cache[ref]
             if sig is None:
                 continue
             s = {k: v for k, v in sig.items() if k != "matches"}
             s["add"] = hex(base - ref.target)
             if all(o[0]["pattern"] != s["pattern"] for o in options):
-                options.append((s, (base - ref.target, ref.kind != "rip", len(s["pattern"].split()))))
+                options.append((s, (ref.kind != "rip", base - ref.target, len(s["pattern"].split()))))
         options.sort(key=lambda o: o[1])
         found = [o[0] for o in options[:alternatives]]
-        n_refs = len(refs.get(base, []))
+        n_refs = len(usable)
         if not found:
             say(f"  ✗ {_label(deck, name)}: sin firma ({n_refs} instrucciones encontradas)")
             continue

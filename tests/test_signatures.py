@@ -179,7 +179,8 @@ def test_generated_file_shape(generated):
     for entry in [*d1.values(), *d2.values()]:
         for s in entry["signatures"]:
             pat = s["pattern"].split()
-            assert pat[0] != "??" and pat[-1] != "??"
+            assert pat[0] != "??" and s["disp"] + 4 <= len(pat)
+            assert pat[-1] != "??" or s["disp"] + 4 == len(pat)
 
 
 def _check_reads(m, result, values):
@@ -190,7 +191,8 @@ def _check_reads(m, result, values):
         assert abs(d.fader - v["fader"]) < 1e-9
         assert abs(d.eq_low - v["low"]) < 1e-9
         assert abs(d.bpm - v["bpm"]) < 1e-4
-        assert abs(d.position - v["pos"]) < 1e-9
+        assert abs(d.position_s - v["pos"]) < 1e-9
+        assert abs(d.eq_mid - v["mid"]) < 1e-9 and abs(d.eq_high - v["hi"]) < 1e-9
         assert f"USBANLZ/B{n}/" in d.track_path
 
 
@@ -274,6 +276,7 @@ def test_invalid_files(tmp_path, caplog):
     with pytest.raises(ValueError):
         parse_pattern("48 XZ")
     # signatures.json no se confunde con una tabla de offsets.
+    caplog.clear()
     assert load_offsets_dir(tmp_path) == {}
     assert "inválido" not in caplog.text
 

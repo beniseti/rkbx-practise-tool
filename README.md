@@ -218,6 +218,25 @@ nombrar más («Elige otro efecto en Rekordbox y escribe su nombre»; Enter para
 otros controles mientras busca uno. `--recheck` también comprueba estos campos tras reiniciar
 Rekordbox. `--watch-type` admite `f64`, `f32`, `u8` e `i32` (los enumerados suelen ser enteros).
 
+### Firmas de código (para sobrevivir a las actualizaciones)
+
+Las direcciones globales (primer elemento de cada cadena) se mueven en cada versión, pero el código
+que las usa cambia mucho menos. Con un `<versión>.json` que funciona y Rekordbox abierto se pueden
+generar **firmas** (patrones de bytes con comodines alrededor de las instrucciones x64 que leen
+cada global; el resto de la cadena se conserva) en `signatures.json`, en la misma carpeta:
+
+```powershell
+python -m tools.offset_detect --make-signatures                 # desde <out-dir>/<versión>.json
+python -m tools.offset_detect --make-signatures --from data/offsets/7.2.3.json --alternatives 3
+python -m tools.offset_detect --test-signatures                 # resuelve las firmas y compara (código ≠ 0 si algo difiere)
+```
+
+`--make-signatures` mezcla con el `signatures.json` que haya (conserva los campos que no pueda
+firmar), vale para las versiones 7.x (`min_version` 7.0.0, `max_version` null) y al terminar
+comprueba que las firmas dan las mismas direcciones. Tras una actualización de Rekordbox,
+`--test-signatures --from <offsets de la versión anterior>` muestra qué ha cambiado. Formato:
+`src/rkbx_practice/memory/signatures.py`.
+
 La herramienta solo lee memoria. Ver `data/offsets/README.md`.
 
 ## Tests

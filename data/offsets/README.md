@@ -8,5 +8,8 @@ sin detección en vivo). Nunca se usan offsets de otra versión.
 - Formato: ver la documentación de `src/rkbx_practice/memory/offsets.py` y la
   plantilla `_example.json` (los archivos que empiezan por `_` se ignoran).
 - Generación: `python -m tools.offset_detect` con Rekordbox abierto (guía paso a paso).
+- `signatures.json` (no es una tabla de versión): firmas de código para encontrar las globales en
+  otras versiones 7.x (`--make-signatures` / `--test-signatures`; formato en
+  `src/rkbx_practice/memory/signatures.py`).
 - Campos por deck: `track_path` (o `track_id`), `bpm`, `position`, `is_master`,
   `fader`, `eq_low`. Globales: `crossfader`, `master_deck` (alternativa a `is_master`).
