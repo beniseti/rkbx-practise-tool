@@ -140,7 +140,7 @@ navegador y compartirlas de forma privada por enlace. La app funciona igual sin 
   sesión al parar la grabación» = `cloud.auto_upload`) y, en el **Histórico, ☁ Subir a la nube**.
 - `cloud.url` en `config/config.json`: dirección del servidor. El token y las sesiones ya subidas
   se guardan en `config/cloud.local.json` (fuera de git).
-- Planes: Gratis 1 sesión, Normal 10, Pro 50 (pago mensual). Cada sesión, como mucho 3 h.
+- Planes: Gratis 1 sesión, Normal 10 (3,99 €), Pro 30 (9,99 €) (pago mensual). Cada sesión, como mucho 3 h.
 - Una cuenta se puede conectar en **2 PCs** a la vez (el navegador no cuenta); para usar otro PC,
   desconecta uno en «Mi cuenta». Volver a entrar desde el mismo PC no ocupa otro hueco.
 - El audio se sube sin pérdida (FLAC; un WAV se convierte a FLAC al subir; OGG no se admite).

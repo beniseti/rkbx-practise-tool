@@ -9,7 +9,7 @@ Decisiones del usuario:
 | Tema | Decisión |
 |---|---|
 | Tecnología | Python + FastAPI, login propio, PostgreSQL (SQLite en pruebas), audio en almacenamiento S3 (Cloudflare R2) |
-| Planes | Gratis 1 sesión · Normal 10 · Pro 50, **pago mensual** |
+| Planes | Gratis 1 sesión · Normal 10 (3,99 €) · Pro 30 (9,99 €), **pago mensual** |
 | Precios | Nunca por debajo de lo que cuesta mantener el plan: el servidor **no arranca** si un precio se queda corto (`python -m rkbx_cloud prices`) |
 | Pagos | **Paddle** (merchant of record: cobra y declara el IVA de cada país) |
 | Duración | Máximo **3 h** por sesión (como Rekordbox), comprobado en la app y en el servidor (lee la cabecera del FLAC) |

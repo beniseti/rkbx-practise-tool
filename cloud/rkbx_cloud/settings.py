@@ -55,9 +55,9 @@ class Settings:
     # Planes (pago mensual). Precios en euros (los que se cobran en Paddle; IVA incluido).
     free_sessions: int = 1
     normal_sessions: int = 10
-    pro_sessions: int = 50
+    pro_sessions: int = 30
     price_normal_eur: float = 3.99
-    price_pro_eur: float = 7.99
+    price_pro_eur: float = 9.99
 
     # Costes para comprobar que ningún plan de pago cuesta menos de lo que cuesta mantenerlo.
     storage_cost_eur_gb_month: float = 0.015
