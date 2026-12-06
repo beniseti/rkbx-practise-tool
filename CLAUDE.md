@@ -35,6 +35,10 @@ Rekordbox no tiene API de plugins. La app es un programa independiente con una v
 | Crossfader | Desactivado por defecto; activable en JSON |
 | Quién manda en las luces | El deck con el fader más alto; si hay empate, el último que entró |
 | Luces | UDP al ESP32 con los efectos preprogramados. Se une a la Wi-Fi de casa (predeterminada) y, si no conecta, crea su propia Wi-Fi |
+| Luces | **Complemento opcional aparte** (decisión del usuario): paquete `src/rkbx_lights`, con su propio instalador; sin él la app no tiene nada de luces. Ver sección 18 |
+| Nombre del producto | **Sin decidir** («Pulso» ya existe). Provisional «RKBX Practice» en `src/rkbx_practice/branding.py` (un solo sitio); la web usa `BRAND_NAME` |
+| Grabaciones (app instalada) | En `Música\<nombre>`; si no hay carpeta Música, en `Documentos\<nombre>` (decisión del usuario) |
+| Tema de la ventana | **Neón** por defecto (los colores de la web) |
 | Nube (de pago) | La app es gratis y funciona en local sin cuenta; se vende el **almacenamiento y la consulta** de las sesiones en la nube. Servidor propio en `cloud/` (Python FastAPI). Ver sección 17 |
 
 Identificadores de código en inglés; textos de la interfaz en español.
@@ -74,11 +78,15 @@ rkbx-practise-tool/
 │  ├─ detection/          # volumen efectivo, transiciones, fader cuts, bass swaps
 │  ├─ history/            # grabación y guardado de sesiones
 │  ├─ ui/                 # PySide6
-│  ├─ lights/             # luces (ESP32), ver sección 11
-│  └─ cloud/              # cliente de la nube (login, subida en 3 pasos; solo biblioteca estándar)
+│  ├─ cloud/              # cliente de la nube (login, subida en 3 pasos; solo biblioteca estándar)
+│  ├─ addons.py           # carga de complementos opcionales (sección 18)
+│  ├─ paths.py            # carpetas: proyecto (desarrollo) o %APPDATA% / Música (instalada)
+│  └─ branding.py         # nombre y versión del producto (provisional)
+├─ src/rkbx_lights/       # COMPLEMENTO de luces (ESP32), sección 11: motor, simulador, ventanas (ui/), órdenes (cli.py)
 ├─ tools/
 │  └─ offset_detect/      # detector de offsets propio (enfoque de rb_offset_detect, rkbx_wave)
 ├─ cloud/                 # servidor web de pago (FastAPI): cuentas, planes, subida, revisión, enlaces (sección 17)
+├─ packaging/             # instalador para Windows: PyInstaller (.spec) + Inno Setup (.iss) + build.bat
 ├─ esp32/
 │  ├─ rkbx_lights/        # firmware PlatformIO (ESP32-WROOM-32D): main.cpp, lights_core, config.h
 │  └─ test_host/          # pruebas del núcleo de efectos en el PC (g++)
@@ -342,6 +350,8 @@ Implementación: "baja"/"sube" = cruza `eq_low_threshold` (con 0,02 de histéres
 
 ## 11. Luces con ESP32 (implementado; ESP32 recibiendo comandos, pendiente de probar con las tiras)
 
+**Ahora es un complemento aparte** (sección 18): el código está en `src/rkbx_lights/` (lo que abajo se llama `lights/…` es `rkbx_lights/…`, y `ui/layout_dialog.py`, `ui/stage_dialog.py`, `ui/lights_editor.py` están en `rkbx_lights/ui/`; la pestaña y el menú Luces en `rkbx_lights/ui/page.py`).
+
 Diseñar el resto del código para que añadir esto después sea sencillo.
 
 - **Archivo de eventos por tema**, generado a partir del análisis de Rekordbox (rejilla, frases, forma de onda por bandas en los archivos ANLZ). Eventos en **beats**, no en segundos, para que sigan cuadrando con cambios de pitch. Editable a mano.
@@ -457,3 +467,14 @@ Implementación:
 - App: `rkbx_practice/cloud/client.py`, CLI `cloud login|logout|status|upload|open`, ventana: Archivo → «Cuenta en la nube…» (`ui/cloud_dialog.py`) y Histórico → «☁ Subir a la nube» (las subidas marcan ☁ en la lista).
 - Tests: `tests/test_cloud.py` (servidor con TestClient) y `tests/test_cloud_client.py` (cliente contra uvicorn real); se saltan si falta FastAPI.
 - **Sin comprobar en real**: Paddle (sandbox), Cloudflare R2, PostgreSQL y la imagen Docker (aquí no hay servicio Docker). Ventana probada en Linux sin pantalla (offscreen).
+
+## 18. Complementos y distribución (instalador)
+
+Decisiones del usuario (diciembre 2026): **quitar las luces de la app y convertirlas en un complemento opcional** con su propio instalador; nombre del producto **por decidir** («Pulso» existe); grabaciones en **Música** (si no, Documentos); tema **Neón** en la ventana.
+
+- **Complementos** (`rkbx_practice/addons.py`): paquetes con `ID`, `NAME`, `ICON` y, opcionales, `setup(cfg)`, `attach(controller)`, `register_cli(subparsers)`, `before_app()`, `install_ui(window)`. Se buscan en `<app>/addons/<x>/addon.json` (`{"module": "rkbx_lights"}`) y `%APPDATA%/<APP_ID>/addons/`, y si ya son importables (desarrollo). `RKBX_ADDONS=none` los desactiva. Un complemento roto no impide abrir la app.
+- La app ya no sabe nada de luces: el controlador tiene `extensions`, `snapshot_hooks` y `live_start_hooks` (y `ctl.lights` lo aporta el complemento por `__getattr__`); la ventana añade la pestaña y el menú de cada complemento (`addon_uis`: `build_menu`, `refresh`, `take_over`, `close`) y «Ver → Módulo …» con Ctrl+1…; `ui --module lights` solo si está instalado. `config.json` conserva la sección `lights` (en `cfg.extra`); el complemento la convierte en `cfg.lights` (`rkbx_lights/config.py`). Sus traducciones al inglés están en `rkbx_lights/i18n_en.py`.
+- **Carpetas** (`paths.py`): desde el código todo sigue en el proyecto. Instalada (PyInstaller, o `RKBX_INSTALLED=1`): `config.local.json`, token de la nube y efectos de luces en `%APPDATA%\<APP_ID>`; grabaciones en `Música\<APP_NAME>` (carpeta conocida de Windows, sigue a OneDrive) o `Documentos\<APP_NAME>`; registro en `%APPDATA%\<APP_ID>\logs\app.log`.
+- **Instalador** (`packaging/`, ver su README): `build.bat` (en Windows) → PyInstaller en carpeta (LGPL de Qt) sin el complemento ni QtWebEngine → Inno Setup: `…-Setup-<versión>.exe` (app) y `…-Luces-<versión>.exe` (complemento, busca la carpeta de la app por su `MainGuid`, que no debe cambiar). Probado el .spec en Linux (arranca, carpetas de usuario, complemento desde `addons/`); **falta generarlo y probarlo en Windows** y decidir la firma de código.
+- **Tema Neón** (`ui/theme.py`, por defecto): paleta de la web (#07060B, cian #22E5FF, magenta #FF2BD6), botón principal magenta, BPM en cian monoespaciado, sugerencia con contorno del color de su estado. Menú Ver → Tema.
+

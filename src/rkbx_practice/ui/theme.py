@@ -1,6 +1,8 @@
 """Temas visuales de la ventana.
 
-- ``material`` (por defecto, pedido del usuario): Material Design 3 oscuro — superficies por
+- ``neon`` (por defecto, pedido del usuario: «los colores neón de la web»): fondo casi negro,
+  cian #22E5FF y magenta #FF2BD6, como la landing y la página de revisión.
+- ``material``: Material Design 3 oscuro — superficies por
   capas sin bordes, esquinas redondeadas, botones en píldora, pestañas con indicador y color
   primario lila.
 - ``rekordbox``: el estilo anterior, inspirado en Rekordbox (negro, gris y azul).
@@ -21,6 +23,13 @@ PALETTES = {
         "TONAL": "#262626", "ON_TONAL": "#e6e6e6", "MASTER": "#ff8a00", "REC": "#e53935",
         "OK": "#2e7d32",
     },
+    # Neón: la paleta de la web (landing, revisión, «Mi cuenta").
+    "neon": {
+        "BG": "#07060B", "PANEL": "#0E0C16", "PANEL_2": "#14111F", "BORDER": "#2A2638",
+        "TEXT": "#F4F2FF", "TEXT_DIM": "#A9A6BD", "ACCENT": "#22E5FF", "ON_ACCENT": "#07060B",
+        "TONAL": "#1C1830", "ON_TONAL": "#F4F2FF", "MASTER": "#FF2BD6", "REC": "#FF2BD6",
+        "OK": "#3DFFA2",
+    },
     # Material Design 3, esquema oscuro (primario lila de referencia de M3).
     "material": {
         "BG": "#141218", "PANEL": "#1d1b20", "PANEL_2": "#2b2930", "BORDER": "#49454f",
@@ -37,6 +46,12 @@ ROW_STYLES_BY_THEME = {
         "wildcard": ("#4d2c00", "#ffb04d"),  # naranja: comodín
         "skipped": ("#4a1717", "#ff8a80"),   # rojo: sugerencia saltada
     },
+    "neon": {
+        "loaded": ("#0F2A1F", "#3DFFA2"),
+        "next": ("#3A3300", "#FFE14D"),
+        "wildcard": ("#3D2400", "#FFB04D"),
+        "skipped": ("#3D0F1C", "#FF4D6D"),
+    },
     "material": {
         "loaded": ("#1f3a2a", "#a8dab5"),
         "next": ("#433e00", "#f3e27a"),
@@ -45,8 +60,9 @@ ROW_STYLES_BY_THEME = {
     },
 }
 
-THEMES = ("material", "rekordbox", "system")
-current = "material"
+THEMES = ("neon", "material", "rekordbox", "system")
+DEFAULT_THEME = "neon"
+current = DEFAULT_THEME
 
 # Colores en uso (los cambia apply()).
 BG = PANEL = PANEL_2 = BORDER = TEXT = TEXT_DIM = ACCENT = ON_ACCENT = TONAL = ON_TONAL = ""
@@ -230,20 +246,68 @@ QFrame#card {{ background: {PANEL}; border: none; border-radius: 16px; }}
 """
 
 
+def rounded() -> bool:
+    """Temas con esquinas redondeadas y sin bordes marcados (Material y Neón)."""
+    return current in ("material", "neon")
+
+
 def apply(name: str | None) -> str:
     """Activa un tema: actualiza los colores del módulo y devuelve la hoja de estilos ("" = sistema)."""
     global current, ROW_STYLES
-    name = name if name in THEMES else "material"
+    name = name if name in THEMES else DEFAULT_THEME
     current = name
     pal = PALETTES["rekordbox" if name == "system" else name]
     globals().update(pal)
     ROW_STYLES = ROW_STYLES_BY_THEME["rekordbox" if name == "system" else name]
     if name == "system":
         return ""
+    if name == "neon":
+        return _neon_qss().format(**pal)
     return (_MATERIAL_QSS if name == "material" else _REKORDBOX_QSS).format(**pal)
 
 
-QSS = apply("material")    # compatibilidad: hoja de estilos por defecto
+def _neon_qss() -> str:
+    """Material con la paleta neón: estados en cian/magenta, paneles con borde fino y fuente de la web."""
+    q = _MATERIAL_QSS
+    for old, new in (
+        ('font-family: "Roboto", "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;',
+         'font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;'),
+        ("QPushButton:hover {{ background: #5a536a; }}", "QPushButton:hover {{ background: #2A2442; color: {ACCENT}; }}"),
+        ("QPushButton:pressed {{ background: #635b74; }}", "QPushButton:pressed {{ background: #332C52; }}"),
+        ("QPushButton:disabled {{ background: #2b2930; color: #6f6a76; }}",
+         "QPushButton:disabled {{ background: #14111F; color: #5C5870; }}"),
+        ("QPushButton:checked {{ background: {REC}; color: #601410; }}",
+         "QPushButton:checked {{ background: {REC}; color: #07060B; }}"),
+        ("QToolButton:hover {{ background: #5a536a; }}", "QToolButton:hover {{ background: #2A2442; }}"),
+        ("QToolButton:disabled {{ background: #2b2930; color: #6f6a76; }}",
+         "QToolButton:disabled {{ background: #14111F; color: #5C5870; }}"),
+        ("alternate-background-color: #211f26;", "alternate-background-color: #110F1A;"),
+        ("QMenu::item:selected {{ background: #36343b; }}", "QMenu::item:selected {{ background: #1C1830; color: {ACCENT}; }}"),
+        ('QPushButton[role="primary"] {{ background: {ACCENT}; color: {ON_ACCENT}; }}',
+         'QPushButton[role="primary"] {{ background: {MASTER}; color: #07060B; font-weight: 600; }}'),
+        ('QPushButton[role="primary"]:hover {{ background: #e0d2ff; }}',
+         'QPushButton[role="primary"]:hover {{ background: #FF5CE0; }}'),
+        ("QFrame#deckPanel, QFrame#suggestionPanel {{\n    background: {PANEL}; border: none; border-radius: 16px;\n}}",
+         "QFrame#deckPanel, QFrame#suggestionPanel {{\n    background: {PANEL}; border: 1px solid {BORDER}; border-radius: 16px;\n}}"),
+        ("QFrame#card {{ background: {PANEL}; border: none; border-radius: 16px; }}",
+         "QFrame#card {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 18px; }}"),
+        ('QPushButton[role="tile"]:hover {{ background: {PANEL_2}; }}',
+         'QPushButton[role="tile"] {{ border: 1px solid {BORDER}; }}\nQPushButton[role="tile"]:hover {{ background: {PANEL_2}; border-color: {ACCENT}; }}'),
+        ('QPushButton[role="bigToggle"]:checked {{ background: {ACCENT}; color: {ON_ACCENT}; }}',
+         'QPushButton[role="bigToggle"]:checked {{ background: {MASTER}; color: #07060B; }}'),
+    ):
+        assert old in q, old
+        q = q.replace(old, new)
+    return q + """
+QLabel[role="bpm"] {{ color: {ACCENT}; font-family: "JetBrains Mono", Consolas, monospace; }}
+QLabel[role="deckNum"] {{ font-family: "JetBrains Mono", Consolas, monospace; }}
+QTabBar::tab:selected {{ color: {MASTER}; border-bottom: 3px solid {MASTER}; }}
+QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACCENT}, stop:1 {MASTER}); }}
+QMenuBar::item:selected {{ background: #1C1830; color: {ACCENT}; }}
+"""
+
+
+QSS = apply(DEFAULT_THEME)    # compatibilidad: hoja de estilos por defecto
 
 
 

@@ -26,3 +26,9 @@ config/*.local.json
 # Servidor web (cloud/): datos locales de desarrollo
 cloud/data/
 cloud/.env
+
+# Instalador (packaging/build.bat)
+packaging/build/
+packaging/dist/
+packaging/Output/
+.venv-build/

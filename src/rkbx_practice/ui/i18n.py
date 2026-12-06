@@ -176,6 +176,7 @@ EN: dict[str, str] = {
     "Módulo {name}": "{name} module",
     "Asistente de práctica para Rekordbox: sesiones y grabación de mezclas.":
         "Practice assistant for Rekordbox: sessions and mix recording.",
+    "Neón": "Neon",
 }
 
 

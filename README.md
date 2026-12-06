@@ -147,7 +147,12 @@ navegador y compartirlas de forma privada por enlace. La app funciona igual sin 
 
 El servidor está en `cloud/` (ver `cloud/README.md`).
 
-## Luces
+## Luces (complemento opcional)
+
+Las luces son un **complemento aparte** (`src/rkbx_lights`). Desde el código se cargan solas;
+en la app instalada, con su propio instalador (ver `packaging/README.md`). Sin el complemento la
+app no tiene menú ni pestaña de luces.
+
 
 **Mis tiras…** (en la ventana): cuántas tiras (hasta 8), cuántos píxeles y cuántos segmentos (zonas)
 tiene cada una y en qué pin va cada una. Se guarda en `config/config.local.json` y se envía al ESP32, que lo recuerda; no hace
@@ -217,3 +222,8 @@ Todos los tests funcionan sin Rekordbox, sin Qt y en cualquier sistema.
 - Nunca se escribe en la memoria de Rekordbox: la capa de memoria solo tiene
   métodos de lectura.
 - No se usan offsets de otra versión.
+
+## Instalador para Windows
+
+`packaging\build.bat` genera el instalador de la app y el del complemento de luces (necesita
+Python e Inno Setup). Detalles, carpetas de la app instalada y firma: `packaging/README.md`.

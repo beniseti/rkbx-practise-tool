@@ -120,7 +120,7 @@ class CloudConfig:
 class UiConfig:
     always_on_top: bool = True
     start_compact: bool = False
-    theme: str = "material"    # "material" (Material Design oscuro), "rekordbox" o "system"
+    theme: str = "neon"        # "neon" (colores de la web), "material", "rekordbox" o "system"
     language: str = "es"       # "es" o "en" (menú Idioma)
     module: str = "all"        # módulo al abrir: "all" (pestañas), "practice" o "lights" (solo luces)
     light_view: bool = False   # panel lateral con las luces (simulador dentro de la ventana)

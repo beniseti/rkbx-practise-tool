@@ -26,7 +26,8 @@ rkbx-practice = "rkbx_practice.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-rkbx_practice = ["lights/*.html", "review/*.html"]
+rkbx_practice = ["review/*.html"]
+rkbx_lights = ["*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

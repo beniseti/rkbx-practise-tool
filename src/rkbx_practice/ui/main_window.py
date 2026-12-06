@@ -104,8 +104,9 @@ class SuggestionPanel(QFrame):
     def set_color(self, color: str) -> None:
         """`color` es una clave de theme.ROW_STYLES o un color de fondo."""
         _bg, fg = theme.ROW_STYLES.get(color, (color, "#ffffff"))
-        border = "none" if theme.current == "material" else f"1px solid {theme.BORDER}"
-        radius = 16 if theme.current == "material" else 3
+        border = (f"1px solid {fg}" if theme.current == "neon"        # neón: contorno del color del estado
+                  else "none" if theme.rounded() else f"1px solid {theme.BORDER}")
+        radius = 16 if theme.rounded() else 3
         self.setStyleSheet(f"#suggestionPanel {{ background: {theme.PANEL}; border: {border};"
                            f" border-left: 6px solid {fg}; border-radius: {radius}px; }}"
                            f" QLabel {{ color: {theme.TEXT}; }}"
@@ -737,7 +738,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         tm = m.addMenu(tr("&Tema"))
         tgroup = QActionGroup(self)
-        for code, label in (("material", "Material Design"), ("rekordbox", "Rekordbox"),
+        for code, label in (("neon", "Neón"), ("material", "Material Design"), ("rekordbox", "Rekordbox"),
                             ("system", "Sistema (Windows)")):
             act = QAction(tr(label), self, checkable=True)
             act.setChecked(code == theme.current)
