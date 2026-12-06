@@ -4,8 +4,8 @@ import json
 import re
 
 from tests.test_offset_detect import BASE, HEAP, MOD_SIZE, FakeRekordbox, ScriptedConsole
-from tools.offset_detect.memscan import FakeProcessMemory
-from tools.offset_detect.wizard import expand_fields, parse_beat, recheck, run, watch
+from rkbx_practice.offset_detect.memscan import FakeProcessMemory
+from rkbx_practice.offset_detect.wizard import expand_fields, parse_beat, recheck, run, watch
 
 BEAT_FX = {"Delay": 0, "Echo": 1, "Reverb": 4, "Spiral": 7}
 BEATS = {"1/2": 0.5, "1": 1.0, "2": 2.0, "3/4": 0.75}

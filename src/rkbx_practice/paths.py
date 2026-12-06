@@ -54,6 +54,14 @@ def user_data_dir() -> Path:
     return base / APP_ID
 
 
+def user_offsets_dir() -> Path:
+    """Donde se guardan los offsets calibrados o descargados (se puede escribir).
+
+    Desde el código, `data/offsets` del proyecto (como siempre); instalada, `%APPDATA%\\<APP_ID>\\offsets`
+    (la carpeta del programa es de solo lectura)."""
+    return user_data_dir() / "offsets" if installed_mode() else PROJECT_ROOT / "data" / "offsets"
+
+
 def _known_folder(guid: str) -> Path | None:
     if sys.platform != "win32":
         return None

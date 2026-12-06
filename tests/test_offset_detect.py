@@ -8,9 +8,9 @@ import struct
 import numpy as np
 
 from rkbx_practice.memory import DeckReader, FakeMemory, OffsetTable
-from tools.offset_detect.memscan import FakeProcessMemory, approx, find_strings, first_scan, refine
-from tools.offset_detect.pointerscan import PointerMap, find_chains, resolve
-from tools.offset_detect.wizard import parse_time_or_float, run
+from rkbx_practice.offset_detect.memscan import FakeProcessMemory, approx, find_strings, first_scan, refine
+from rkbx_practice.offset_detect.pointerscan import PointerMap, find_chains, resolve
+from rkbx_practice.offset_detect.wizard import parse_time_or_float, run
 
 BASE = 0x140000000
 MOD_SIZE = 0x10000
@@ -191,7 +191,7 @@ def test_wizard_end_to_end(tmp_path):
 
 
 def test_recheck_discards_chain_broken_by_restart(tmp_path):
-    from tools.offset_detect.wizard import candidates_path, load_candidates, recheck
+    from rkbx_practice.offset_detect.wizard import candidates_path, load_candidates, recheck
     rb = FakeRekordbox(seed=4)
     # Puntero estático "trampa": cadena más corta hacia el deck 1 que no sobrevive a un reinicio.
     rb.m.write_ptr(BASE + 0x6000, HEAP + 0x1000)
@@ -211,7 +211,7 @@ def test_recheck_discards_chain_broken_by_restart(tmp_path):
 
 
 def test_rerun_after_restart_keeps_only_common_chains(tmp_path):
-    from tools.offset_detect.wizard import candidates_path, load_candidates
+    from rkbx_practice.offset_detect.wizard import candidates_path, load_candidates
     rb = FakeRekordbox(seed=5)
     rb.m.write_ptr(BASE + 0x6000, HEAP + 0x1000)          # trampa
     mem = FakeProcessMemory(rb.m, MOD_SIZE)
@@ -227,7 +227,7 @@ def test_rerun_after_restart_keeps_only_common_chains(tmp_path):
 
 
 def test_anchor_search_finds_path_from_stable_object():
-    from tools.offset_detect.pointerscan import anchor_objects
+    from rkbx_practice.offset_detect.pointerscan import anchor_objects
     rb = FakeRekordbox(seed=6)
     mem = FakeProcessMemory(rb.m, MOD_SIZE)
     pmap = PointerMap.build(mem)
@@ -240,7 +240,7 @@ def test_anchor_search_finds_path_from_stable_object():
 
 
 def test_log_curve_fader_candidate_is_kept(tmp_path):
-    from tools.offset_detect.wizard import candidates_path, load_candidates
+    from rkbx_practice.offset_detect.wizard import candidates_path, load_candidates
     rb = FakeRekordbox(seed=7)
     mem = FakeProcessMemory(rb.m, MOD_SIZE)
     run(mem, "7.2.3", [1], ["fader"], ScriptedConsole(rb), tmp_path)
@@ -262,7 +262,7 @@ def test_static_global_candidate_is_preferred(tmp_path):
 
 
 def test_watch_reports_changes():
-    from tools.offset_detect.wizard import watch
+    from rkbx_practice.offset_detect.wizard import watch
     rb = FakeRekordbox(seed=9)
     rb.global_fader = True
     rb.flush()
@@ -298,7 +298,7 @@ def test_track_path_ignores_previous_track_slot(tmp_path):
 
 
 def test_compare_decks_finds_index_only_pairs(tmp_path):
-    from tools.offset_detect.wizard import compare_decks, save_candidates, candidates_path
+    from rkbx_practice.offset_detect.wizard import compare_decks, save_candidates, candidates_path
     save_candidates(candidates_path(tmp_path, "7.2.3"), {
         "position:1": {"field": "position", "deck": 1, "type": "f64", "chains": [
             ["0x58d38c8", "0x50", "0x90", "0x138"], ["0x58d38c8", "0x0", "0x2b0", "0x1b8"]]},
