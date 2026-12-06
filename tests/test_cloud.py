@@ -124,7 +124,13 @@ def test_register_login_and_csrf(env):
 
 def test_pages_render(env):
     s, app, c = env
-    assert "Planes" in c.get("/").text
+    home = c.get("/")
+    assert "Planes" in home.text and "{{BRAND}}" not in home.text and "Pulso" in home.text
+    assert "luces" not in home.text.lower()                    # pedido del usuario: nada de luces
+    assert "Crear cuenta" in c.get("/entrar").text
+    assert c.get("/static/demo_sessions.json").json()["playlists"]
+    plans = c.get("/api/v1/plans").json()
+    assert plans["max_app_devices"] == 2 and plans["download_url"] is None
     assert c.get("/cuenta", follow_redirects=False).status_code == 303
     register(c)
     assert c.get("/cuenta").status_code == 200
@@ -384,3 +390,17 @@ def test_two_devices_max(env):
     pc2 = next(t for t in c.get("/api/v1/tokens").json()["tokens"])
     assert c.delete(f"/api/v1/tokens/{pc2['id']}", headers=H).status_code == 200
     assert login("pc-3").status_code == 200
+
+
+def test_landing_demo_comes_from_the_session_engine():
+    """La demo de la landing está generada con el motor real y la biblioteca de ejemplo."""
+    import importlib.util
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("make_landing_demo", root / "cloud/tools/make_landing_demo.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    from rkbx_practice.library.memory_library import InMemoryLibrary
+    lib = InMemoryLibrary.load_json(root / "data" / "demo_library.json")
+    saved = json.loads((root / "cloud/rkbx_cloud/web/demo_sessions.json").read_text(encoding="utf-8"))
+    node = next(n for n in lib._nodes.values() if n.name == "Warmup")
+    assert mod.run(lib.tracks_of(node.id), 4, True, "moderate") == saved["playlists"]["Warmup"]["4|moderate"]

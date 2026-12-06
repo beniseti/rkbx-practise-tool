@@ -271,7 +271,7 @@ $("logout").onclick = async () => { await api("POST", "/api/v1/auth/logout"); lo
     await loadMe();
     await Promise.all([loadSessions(), loadTokens()]);
   } catch (e) {
-    if (e.status === 401) location.href = "/?entrar=1";
+    if (e.status === 401) location.href = "/entrar";
     else say($("sessMsg"), e.message, "err");
   }
 })();

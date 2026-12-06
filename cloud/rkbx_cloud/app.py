@@ -2,7 +2,7 @@
 
 Rutas principales:
 
-- Páginas: ``/`` (presentación, planes, entrar/crear cuenta), ``/cuenta`` (plan, sesiones,
+- Páginas: ``/`` (landing), ``/entrar`` (entrar / crear cuenta / nueva contraseña), ``/cuenta`` (plan, sesiones,
   enlaces, conexiones de la app), ``/r/`` (revisión de mis sesiones), ``/s/<token>/`` (sesión
   compartida por enlace privado), ``/terminos`` y ``/privacidad``.
 - API para la app de escritorio y la web: ``/api/v1/…`` (ver README).
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+from html import escape
 import re
 import threading
 import time
@@ -106,7 +107,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         return data
 
     def page(name: str, status: int = 200) -> HTMLResponse:
-        return HTMLResponse((WEB / name).read_text(encoding="utf-8"), status_code=status)
+        html = (WEB / name).read_text(encoding="utf-8")
+        return HTMLResponse(html.replace("{{BRAND}}", escape(s.brand_name)), status_code=status)
 
     def auth(request: Request, db, required: bool = True) -> User | None:
         """Usuario de la petición (Bearer de la app o cookie del navegador)."""
@@ -173,13 +175,17 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     # ------------------------------------------------------------ páginas
     @app.get("/", response_class=HTMLResponse)
     def index():
-        return page("index.html")
+        return page("landing.html")
+
+    @app.get("/entrar", response_class=HTMLResponse)
+    def enter():
+        return page("entrar.html")
 
     @app.get("/cuenta", response_class=HTMLResponse)
     def account_page(request: Request):
         with Session_() as db:
             if auth(request, db, required=False) is None:
-                return RedirectResponse("/?entrar=1", status_code=303)
+                return RedirectResponse("/entrar", status_code=303)
         return page("account.html")
 
     @app.get("/terminos", response_class=HTMLResponse)
@@ -192,7 +198,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/static/{name}")
     def static(name: str):
-        types = {"style.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8"}
+        types = {"style.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8",
+                 "demo_sessions.json": "application/json"}
         if name not in types:
             raise ServiceError(404, "No existe")
         return Response((WEB / name).read_bytes(), media_type=types[name],
@@ -217,7 +224,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     @app.get("/api/v1/plans")
     def api_plans():
         return {"plans": service.plans_public(s), "max_session_s": s.max_session_s,
-                "grace_days": s.grace_days}
+                "grace_days": s.grace_days, "max_app_devices": s.max_app_devices,
+                "download_url": s.download_url, "brand": s.brand_name}
 
     @app.post("/api/v1/auth/register")
     async def register(request: Request):
@@ -325,7 +333,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 db.commit()
                 mail.send(s, email, "Restablecer la contraseña",
                           f"Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n"
-                          f"{s.base_url}/?reset={tok}\n\nSi no lo has pedido tú, ignora este correo.")
+                          f"{s.base_url}/entrar?reset={tok}\n\nSi no lo has pedido tú, ignora este correo.")
         return {"ok": True}     # misma respuesta exista o no la cuenta
 
     @app.post("/api/v1/auth/reset")
@@ -565,7 +573,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     def review_mine(request: Request):
         with Session_() as db:
             if auth(request, db, required=False) is None:
-                return RedirectResponse("/?entrar=1", status_code=303)
+                return RedirectResponse("/entrar", status_code=303)
         return review_page('<div style="padding:8px 16px;background:#1b1e24;border-bottom:1px solid #2f343d">'
                            '<a href="/cuenta" style="color:#ff8a1f">← Mi cuenta</a></div>')
 

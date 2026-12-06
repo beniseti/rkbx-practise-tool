@@ -45,6 +45,14 @@ Decisiones del usuario:
 - **Seguridad**: protección CSRF (cabecera `X-Requested-With: rkbx` en peticiones con cookie),
   límite de intentos por IP en login/registro/enlaces, cabeceras `nosniff`, `X-Frame-Options`.
 
+## Landing
+
+`/` es la landing (`web/landing.html`): solo funciones reales de la app (sin luces). Nombre
+provisional «Pulso» (`BRAND_NAME`), botón de descarga con `DOWNLOAD_URL` («Próximamente» si
+falta), y entrar / crear cuenta en `/entrar`. La demo de sesiones usa `web/demo_sessions.json`,
+generado con el motor de sesiones de la app y su biblioteca de ejemplo:
+`python cloud/tools/make_landing_demo.py` (desde la raíz; hay que rehacerlo si cambia el motor).
+
 ## Probar en local
 
 ```bash

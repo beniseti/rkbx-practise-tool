@@ -38,6 +38,8 @@ def _bool(name: str, default: bool) -> bool:
 @dataclass
 class Settings:
     base_url: str = "http://127.0.0.1:8000"
+    brand_name: str = "Pulso"                   # nombre en la landing (provisional: el producto aún no tiene nombre)
+    download_url: str | None = None             # instalador de la app para Windows (sin él: «Próximamente»)
     secret_key: str = ""
     database_url: str = "sqlite:///./data/cloud.db"
 
@@ -118,6 +120,8 @@ class Settings:
         s = cls(
             base_url=(_env("BASE_URL", d.base_url) or "").rstrip("/"),
             secret_key=_env("SECRET_KEY", "") or "",
+            brand_name=_env("BRAND_NAME", d.brand_name),
+            download_url=_env("DOWNLOAD_URL"),
             database_url=_env("DATABASE_URL", d.database_url),
             storage=_env("STORAGE", d.storage),
             local_storage_dir=_env("LOCAL_STORAGE_DIR", d.local_storage_dir),
