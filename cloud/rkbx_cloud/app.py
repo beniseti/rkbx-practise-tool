@@ -575,8 +575,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         with Session_() as db:
             if auth(request, db, required=False) is None:
                 return RedirectResponse("/entrar", status_code=303)
-        return review_page('<div style="padding:8px 16px;background:#1b1e24;border-bottom:1px solid #2f343d">'
-                           '<a href="/cuenta" style="color:#ff8a1f">← Mi cuenta</a></div>')
+        return review_page('<div style="padding:8px 16px;background:#0E0C16;border-bottom:1px solid #2A2638">'
+                           '<a href="/cuenta" style="color:#22E5FF">← Mi cuenta</a></div>')
 
     @app.get("/r/api/sessions")
     def review_list(request: Request):
@@ -644,12 +644,12 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 return RedirectResponse("/", status_code=303)
         brand = escape(s.brand_name)
         return review_page(
-            '<div style="padding:10px 16px;background:#1b1e24;border-bottom:1px solid #2f343d;display:flex;'
+            '<div style="padding:10px 16px;background:#0E0C16;border-bottom:1px solid #2A2638;display:flex;'
             'flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between">'
-            f'<a href="/" style="color:#ff8a1f;font-weight:600">← {brand}</a>'
-            '<span style="color:#8c94a1">Sesión de ejemplo grabada con la app, con música sin copyright. '
-            'Pulsa ▶ Play y prueba la vista <b style="color:#e6e8eb">Real</b>.</span>'
-            '<a href="/entrar?registro=1" style="color:#ff8a1f">Crear cuenta gratis</a></div>', index=True)
+            f'<a href="/" style="color:#22E5FF;font-weight:600">← {brand}</a>'
+            '<span style="color:#A9A6BD">Sesión de ejemplo grabada con la app, con música sin copyright. '
+            'Pulsa ▶ Play y prueba la vista <b style="color:#F4F2FF">Real</b>.</span>'
+            '<a href="/entrar?registro=1" style="color:#22E5FF">Crear cuenta gratis</a></div>', index=True)
 
     @app.get("/demo/api/sessions")
     def demo_list(request: Request):
@@ -709,8 +709,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 if exc.status in (404, 410):
                     return page("gone.html", status=exc.status)
                 raise
-        return review_page('<div style="padding:8px 16px;background:#1b1e24;border-bottom:1px solid #2f343d;'
-                           'color:#8c94a1">Sesión compartida contigo de forma privada · solo para escuchar · '
+        return review_page('<div style="padding:8px 16px;background:#0E0C16;border-bottom:1px solid #2A2638;'
+                           'color:#A9A6BD">Sesión compartida contigo de forma privada · solo para escuchar · '
                            'no reenvíes este enlace</div>')
 
     @app.get("/s/{token}/api/sessions")
