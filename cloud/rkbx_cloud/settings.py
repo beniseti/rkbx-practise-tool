@@ -66,7 +66,8 @@ class Settings:
     fixed_cost_per_paid_user_eur: float = 0.0   # parte del servidor/BD por usuario de pago
 
     # Límites de cada sesión
-    max_session_s: int = 3 * 3600               # 3 h, como Rekordbox
+    max_session_s: int = 3 * 3600               # 3 h, como Rekordbox (planes de pago)
+    free_max_session_s: int = 3600              # plan gratis: 1 h por sesión (decisión del usuario)
     max_audio_bytes: int = 2_200_000_000        # 3 h de FLAC 16 bits / 48 kHz caben con margen
     max_mixer_bytes: int = 60_000_000
     max_peaks_bytes: int = 2_000_000
@@ -143,6 +144,7 @@ class Settings:
             fixed_cost_per_paid_user_eur=_float("FIXED_COST_PER_PAID_USER_EUR",
                                                 d.fixed_cost_per_paid_user_eur),
             max_session_s=_int("MAX_SESSION_S", d.max_session_s),
+            free_max_session_s=_int("FREE_MAX_SESSION_S", d.free_max_session_s),
             max_audio_bytes=_int("MAX_AUDIO_BYTES", d.max_audio_bytes),
             grace_days=_int("GRACE_DAYS", d.grace_days),
             share_max_days=_int("SHARE_MAX_DAYS", d.share_max_days),

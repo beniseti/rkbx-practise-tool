@@ -12,7 +12,7 @@ Decisiones del usuario:
 | Planes | Gratis 1 sesión · Normal 10 (3,99 €) · Pro 30 (9,99 €), **pago mensual** |
 | Precios | Nunca por debajo de lo que cuesta mantener el plan: el servidor **no arranca** si un precio se queda corto (`python -m rkbx_cloud prices`) |
 | Pagos | **Paddle** (merchant of record: cobra y declara el IVA de cada país) |
-| Duración | Máximo **3 h** por sesión (como Rekordbox), comprobado en la app y en el servidor (lee la cabecera del FLAC) |
+| Duración | Máximo **1 h** por sesión en el plan gratis y **3 h** en los de pago (como Rekordbox); el servidor lo comprueba con la cabecera del FLAC |
 | Audio | **Sin pérdida** (FLAC; un WAV se convierte a FLAC antes de subir; OGG no se admite) |
 | Privacidad | Almacenamiento **privado**. Compartir solo por **enlace privado con límites** (sin correo) |
 | Equipos | La cuenta se activa en **2 PCs** con la app como mucho; el tercero se rechaza; el navegador no cuenta |

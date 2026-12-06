@@ -38,7 +38,7 @@
  ">Contratar<": ">Subscribe<",
  ": \"Gratis\"}": ": \"Free\"}",
  "> / mes<": "> / month<",
- "${p.max_sessions === 1 ? \"sesión\" : \"sesiones\"} · hasta ${Math.round(PLANS.max_session_s / 3600)} h cada una": "${p.max_sessions === 1 ? \"session\" : \"sessions\"} · up to ${Math.round(PLANS.max_session_s / 3600)} h each",
+ "${p.max_sessions === 1 ? \"sesión\" : \"sesiones\"} · hasta ${Math.round((p.max_session_s || PLANS.max_session_s) / 3600)} h cada una": "${p.max_sessions === 1 ? \"session\" : \"sessions\"} · up to ${Math.round((p.max_session_s || PLANS.max_session_s) / 3600)} h each",
  "\"No se pudo cargar el sistema de pago\"": "\"The payment system could not be loaded\"",
  "\"Pago recibido. Activando tu plan…\"": "\"Payment received. Activating your plan…\"",
  "`Plan ${ME.plan_label} activado.`": "`${ME.plan_label} plan activated.`",

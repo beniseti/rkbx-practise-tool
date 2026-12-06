@@ -595,14 +595,14 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
   // ---------------------------------------------------------- planes y descarga (del servidor)
   const eur = (v) => v.toLocaleString(LANG === "en" ? "en-GB" : "es-ES", {style: "currency", currency: "EUR"});
   fetch("/api/v1/plans", {headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => {
-    const hours = Math.round(d.max_session_s / 3600);
-    $("plans").innerHTML = d.plans.map((p) => `<div class="plan${p.key === "pro" ? " hot" : ""}">
+    $("plans").innerHTML = d.plans.map((p) => { const hours = Math.round((p.max_session_s || d.max_session_s) / 360) / 10;
+      return `<div class="plan${p.key === "pro" ? " hot" : ""}">
       <span class="kicker${p.key === "normal" ? " cyan" : ""}">${esc(p.label)}</span>
       <div class="price">${p.price_eur ? eur(p.price_eur) : "0 €"}<small> / mes</small></div>
       <ul><li>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} en la nube</li>
         <li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li><li>Enlaces privados para compartir</li></ul>
       <a class="btn ${p.key === "pro" ? "pink" : p.key === "normal" ? "cyan" : ""}" href="/entrar?registro=1" style="margin-top:auto">
-        ${p.key === "free" ? "Crear cuenta gratis" : p.available ? "Empezar" : "Próximamente"}</a></div>`).join("");
+        ${p.key === "free" ? "Crear cuenta gratis" : p.available ? "Empezar" : "Próximamente"}</a></div>`; }).join("");
     $("plansNote").textContent = `Precios al mes con IVA incluido. Pago mensual, cancela cuando quieras. ` +
       `Tu cuenta se puede usar en ${d.max_app_devices} PCs con la app.`;
     if (d.download_url) { $("dlBtn").href = d.download_url; }

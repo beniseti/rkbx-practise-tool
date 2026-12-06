@@ -89,7 +89,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
         "plan_label": t(plan.label),
         "max_sessions": plan.max_sessions,
         "used_sessions": used,
-        "max_session_s": s.max_session_s,
+        "max_session_s": plan.max_session_s,
         "can_upload": used < plan.max_sessions,
         "over_limit": since is not None,
         "delete_after": (since + timedelta(days=s.grace_days)).isoformat() if since else None,
@@ -103,11 +103,27 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
 
 def plans_public(s: Settings) -> list[dict]:
     return [{"key": p.key, "label": t(p.label), "max_sessions": p.max_sessions,
-             "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
+             "max_session_s": p.max_session_s, "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
             for p in plans(s).values()]
 
 
 # ---------------------------------------------------------------- sesiones
+
+def _hours(seconds: int) -> str:
+    h = seconds / 3600
+    return f"{h:g}" if h >= 1 else f"{h:.2f}".rstrip("0").rstrip(".")
+
+
+def _too_long(s: Settings, plan) -> ServiceError:
+    """Sesión más larga de lo que admite el plan (gratis 1 h; de pago 3 h)."""
+    if plan.max_session_s < s.max_session_s:
+        return ServiceError(422, "Tu plan permite sesiones de hasta {h} h. Mejora el plan para subir "
+                                 "sesiones de hasta {max} h.",
+                            params={"h": _hours(plan.max_session_s), "max": _hours(s.max_session_s)},
+                            limit_s=plan.max_session_s, plan=plan.key)
+    return ServiceError(422, "La sesión dura más de {h} h", params={"h": _hours(plan.max_session_s)},
+                        limit_s=plan.max_session_s, plan=plan.key)
+
 # ---------------------------------------------------------------- demo pública
 DEMO_KEY = "demo_session"
 
@@ -175,18 +191,19 @@ def begin_upload(s: Settings, db: Session, storage: Storage, user: User, payload
     if not isinstance(files, dict) or set(files) - set(FILE_KINDS):
         raise ServiceError(400, "Tipo de archivo no admitido")
 
-    # Límite de duración (3 h)
+    # Límite de duración del plan (gratis 1 h, de pago 3 h)
+    plan = plans(s)[effective_plan(s, user)]
     audio = data.get("audio") or {}
     if "audio" in files:
         if (files["audio"].get("format") or "flac").lower() != "flac":
             raise ServiceError(415, "El audio debe subirse en FLAC (sin pérdida)")
         dur = float(audio.get("duration_s") or 0)
-        if dur > s.max_session_s + AUDIO_MARGIN_S:
-            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600}, limit_s=s.max_session_s)
+        if dur > plan.max_session_s + AUDIO_MARGIN_S:
+            raise _too_long(s, plan)
     else:
         span = _span_s(data)
-        if span is not None and span > s.max_session_s + SPAN_MARGIN_S:
-            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600}, limit_s=s.max_session_s)
+        if span is not None and span > plan.max_session_s + SPAN_MARGIN_S:
+            raise _too_long(s, plan)
     limits = {"audio": s.max_audio_bytes, "peaks": s.max_peaks_bytes, "mixer": s.max_mixer_bytes}
     for kind, f in files.items():
         size = int(f.get("size") or 0)
@@ -248,10 +265,10 @@ def complete_upload(s: Settings, db: Session, storage: Storage, user: User, cs_i
             _discard(db, storage, cs)
             raise ServiceError(415, "El audio no es válido: {error}", params={"error": str(exc)}) from exc
         dur = info.duration_s
-        if dur is None or dur > s.max_session_s + AUDIO_MARGIN_S:
+        plan_now = plans(s)[effective_plan(s, user)]
+        if dur is None or dur > plan_now.max_session_s + AUDIO_MARGIN_S:
             _discard(db, storage, cs)
-            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600},
-                               limit_s=s.max_session_s)
+            raise _too_long(s, plan_now)
         cs.duration_s = round(dur, 3)
     plan = plans(s)[effective_plan(s, user)]
     ready = session_count(db, user, include_uploading=False)

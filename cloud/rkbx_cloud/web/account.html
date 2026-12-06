@@ -111,7 +111,7 @@ function renderPlans() {
     else action = `<button class="primary" data-buy="${p.key}">Contratar</button>`;
     return `<div class="plan${cur ? " current" : ""}"><b>${esc(p.label)}</b>
       <div class="price">${p.price_eur ? fmtEur(p.price_eur) : "Gratis"}${p.price_eur ? '<span class="hint"> / mes</span>' : ""}</div>
-      <div>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} · hasta ${Math.round(PLANS.max_session_s / 3600)} h cada una</div>
+      <div>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} · hasta ${Math.round((p.max_session_s || PLANS.max_session_s) / 3600)} h cada una</div>
       <div style="margin-top:8px">${action}</div></div>`;
   }).join("");
   for (const b of document.querySelectorAll("[data-buy]")) b.onclick = () => buy(b.dataset.buy);

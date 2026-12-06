@@ -277,6 +277,8 @@ EN: dict[str, str] = {
     "Tipo de archivo no admitido": "File type not supported",
     "El audio debe subirse en FLAC (sin pérdida)": "Audio must be uploaded as FLAC (lossless)",
     "La sesión dura más de {h} h": "The session is longer than {h} h",
+    "Tu plan permite sesiones de hasta {h} h. Mejora el plan para subir sesiones de hasta {max} h.":
+        "Your plan allows sessions of up to {h} h. Upgrade your plan to upload sessions of up to {max} h.",
     "Tamaño no admitido para {kind}": "Size not allowed for {kind}",
     "Esta sesión ya está en la nube": "This session is already in the cloud",
     "Has llegado al límite de tu plan ({n} sesiones). Borra alguna o mejora el plan.":

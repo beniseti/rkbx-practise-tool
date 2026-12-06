@@ -180,9 +180,18 @@ def test_upload_review_and_quota(env):
     assert upload(c, auth, stem="session-20261207-210000").status_code == 200
 
 
+def _set_plan(app, email, plan):
+    with app.state.sessionmaker() as db:
+        u = db.query(User).filter(User.email == email).one()
+        u.plan_override = plan
+        db.commit()
+
+
 def test_three_hour_limit(env):
+    """Planes de pago: 3 h por sesión."""
     s, app, c = env
     register(c)
+    _set_plan(app, "dj@example.com", "normal")
     auth = app_token(c)
     r = upload(c, auth, seconds=3 * 3600 + 60)
     assert r.status_code == 422
@@ -192,6 +201,22 @@ def test_three_hour_limit(env):
     with app.state.sessionmaker() as db:
         assert db.query(CloudSession).count() == 0
     assert upload(c, auth, seconds=3 * 3600).status_code == 200
+
+
+def test_free_plan_one_hour_limit(env):
+    """Decisión del usuario: el plan gratis admite sesiones de 1 h; los de pago, de 3 h."""
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = upload(c, auth, seconds=3600 + 60)
+    assert r.status_code == 422 and r.json()["limit_s"] == 3600 and r.json()["plan"] == "free"
+    assert "Mejora el plan" in r.json()["error"]
+    r = upload(c, auth, seconds=3600 + 60, declared=600)      # el FLAC dice la verdad
+    assert r.status_code == 422
+    assert upload(c, auth, seconds=3600).status_code == 200
+    assert c.get("/api/v1/me", headers=auth).json()["max_session_s"] == 3600
+    plans = {p["key"]: p["max_session_s"] for p in c.get("/api/v1/plans").json()["plans"]}
+    assert plans == {"free": 3600, "normal": 3 * 3600, "pro": 3 * 3600}
 
 
 def test_rejects_non_flac_audio(env):
