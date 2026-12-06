@@ -86,7 +86,8 @@ Tests (desde la raíz del repositorio): `pytest tests/test_cloud.py tests/test_c
 
 ## Desplegar
 
-1. Servidor en la UE (cualquier VPS con Docker) y un dominio.
+1. Servidor en la UE con Docker y un dominio. Decisión del usuario: **VPS con Rocky Linux 9**
+   (Hetzner Cloud recomendado); preparación paso a paso en «Servidor Rocky Linux 9», abajo.
 2. **Cloudflare R2**: crea un bucket (jurisdicción UE) y un token de API con permiso de lectura y
    escritura en ese bucket → `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
    No hace falta CORS (la app sube con PUT fuera del navegador y el reproductor usa `<audio>`).
@@ -104,6 +105,43 @@ Tests (desde la raíz del repositorio): `pytest tests/test_cloud.py tests/test_c
    (servidor + PostgreSQL + Caddy con HTTPS automático).
 6. Revisa con un abogado `web/terms.html` y `web/privacy.html` (son borradores con huecos entre
    corchetes) antes de abrir el registro.
+
+## Servidor Rocky Linux 9
+
+Como root, en un VPS recién creado (Hetzner: imagen Rocky Linux 9 con tu clave SSH):
+
+```bash
+dnf -y update && dnf -y install dnf-plugins-core git
+# Docker oficial (no el podman que trae Rocky)
+dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+# Usuario para desplegar (con sudo y Docker) y SSH solo con clave
+useradd -m -G wheel,docker deploy
+mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/
+chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh
+passwd deploy        # contraseña para sudo
+sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+systemctl restart sshd   # antes, comprueba en otra ventana que entras como deploy
+# Cortafuegos
+systemctl enable --now firewalld
+firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https && firewall-cmd --reload
+# Actualizaciones de seguridad automáticas
+dnf -y install dnf-automatic
+sed -i 's/^upgrade_type.*/upgrade_type = security/; s/^apply_updates.*/apply_updates = yes/' /etc/dnf/automatic.conf
+systemctl enable --now dnf-automatic.timer
+```
+
+Después, como `deploy`: `git clone` del repositorio, `cloud/.env` (ver «Desplegar»), comprobar
+precios con `docker compose -f cloud/docker-compose.yml --env-file cloud/.env run --rm app python -m
+rkbx_cloud prices` y arrancar con el `up -d --build`.
+
+Notas de Rocky:
+- **SELinux** se queda activado (`enforcing`). El compose solo usa volúmenes con nombre, que no necesitan
+  nada; si algún día se monta una carpeta del servidor, añade `:Z` al montaje.
+- **Docker y firewalld:** los puertos publicados por Docker (80 y 443 de Caddy) se abren aunque
+  firewalld no los tenga; por eso PostgreSQL no publica ningún puerto. No añadas `ports:` a `db`.
+- Si algún contenedor no tiene red tras activar firewalld: `systemctl restart docker`.
 
 ## Administración
 
