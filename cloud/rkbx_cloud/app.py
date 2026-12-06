@@ -192,7 +192,16 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     # ------------------------------------------------------------ páginas
     @app.get("/", response_class=HTMLResponse)
-    def index(request: Request):
+    def index(request: Request, web: str | None = None):
+        # Decisión del usuario: con la sesión iniciada no se enseña la landing sino la revisión de
+        # sesiones (/r/). `?web=1` (enlace «Ver la web» de «Mi cuenta») la muestra igualmente.
+        if web is None and request.cookies.get(COOKIE):
+            with Session_() as db:
+                if auth(request, db, required=False) is not None:
+                    resp = RedirectResponse(i18n.url("/r/"), status_code=302)
+                    resp.headers["Vary"] = "Accept-Language, Cookie"
+                    resp.headers["Cache-Control"] = "no-store"
+                    return resp
         resp = page("landing.html", request, index=True)
         resp.headers["Vary"] = "Accept-Language, Cookie"
         return resp

@@ -488,3 +488,16 @@ def test_share_links_only_on_paid_plans(env):
     assert c.get(f"/api/v1/sessions/{sid}/shares", headers=H).json()["shares"][0]["state"] == "paused"
     _set_plan(app, "dj@example.com", "pro")
     assert guest.get(url).status_code == 200
+
+
+def test_logged_in_home_goes_to_review(env):
+    """Decisión del usuario: con la sesión iniciada, la portada lleva a la revisión de sesiones."""
+    s, app, c = env
+    assert c.get("/", follow_redirects=False).status_code == 200          # sin cuenta: landing
+    register(c)
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/r/"
+    assert c.get("/?web=1", follow_redirects=False).status_code == 200    # «Ver la web»
+    r = c.get("/en/", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/en/r/"
+    assert 'href="/?web=1"' in c.get("/cuenta").text

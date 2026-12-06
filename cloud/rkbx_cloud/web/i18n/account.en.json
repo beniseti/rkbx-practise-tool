@@ -75,5 +75,6 @@
  "\"Se borrarán tu cuenta, todas tus sesiones de la nube, su audio y sus enlaces. No se puede deshacer.\\n\\nEscribe tu contraseña para confirmar:\"": "\"Your account, all your sessions in the cloud, their audio and share links will be deleted. This cannot be undone.\\n\\nEnter your password to confirm:\"",
  "\"Plan \" + ME.plan_label": "ME.plan_label + \" plan\"",
  "title=\"Los enlaces privados son de los planes de pago\">": "title=\"Private links are part of the paid plans\">",
- "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\"}": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\"}"
+ "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\"}": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\"}",
+ ">Ver la web</a>": ">View the website</a>"
 }
