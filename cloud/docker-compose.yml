@@ -1,0 +1,28 @@
+# Servidor + PostgreSQL + Caddy (HTTPS automático). Desde la raíz del repositorio:
+#   docker compose -f cloud/docker-compose.yml --env-file cloud/.env up -d --build
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: cloud/Dockerfile
+    env_file: .env
+    depends_on: [db]
+    restart: unless-stopped
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rkbx
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?pon POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: rkbx
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${DOMAIN:?pon DOMAIN en .env} --to app:8000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    depends_on: [app]
+    restart: unless-stopped
+volumes:
+  pgdata:
+  caddy:

@@ -21,3 +21,8 @@ esp32/rkbx_lights/include/secrets.h
 
 # Ajustes propios del usuario (los guarda la app; no se suben)
 config/config.local.json
+config/*.local.json
+
+# Servidor web (cloud/): datos locales de desarrollo
+cloud/data/
+cloud/.env

@@ -13,6 +13,7 @@
     --cut-ok: #40c057; --cut-bad: #fa5252; --cut-unk: #adb5bd; --swap: #c77dff; --load: #ced4da;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px;
@@ -110,6 +111,7 @@
 </main>
 <script>
 "use strict";
+// URLs relativas: la misma página sirve en el PC (/) y en la nube (/r/ y /s/<enlace>/).
 const $ = (id) => document.getElementById(id);
 const audio = $("audio");
 const PREROLL = {transition: 6, cut: 3, swap: 4, load: 1};
@@ -138,7 +140,9 @@ const hasAudio = () => !!(S && S.audio && S.audio.file && !audio.error && audio.
 const now = () => hasAudio() ? audio.currentTime : fakeTime;
 
 async function loadList() {
-  const list = await (await fetch("/api/sessions")).json();
+  const res = await fetch("api/sessions");
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || res.status);
+  const list = await res.json();
   const sel = $("sessions");
   sel.innerHTML = "";
   if (!list.length) { $("empty").hidden = false; return; }
@@ -156,7 +160,9 @@ async function loadList() {
 }
 
 async function loadSession(id) {
-  S = await (await fetch(`/api/session/${encodeURIComponent(id)}`)).json();
+  const res = await fetch(`api/session/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || res.status);
+  S = await res.json();
   history.replaceState(null, "", `?s=${encodeURIComponent(id)}`);
   const a = S.audio || {};
   t0 = ms(a.started_at || S.started_at);
@@ -164,15 +170,15 @@ async function loadSession(id) {
   peaks = null; peaksPerS = a.peaks_per_s || 20; fakeTime = 0;
   audio.pause(); audio.removeAttribute("src");
   if (a.file) {
-    audio.src = `/audio/${encodeURIComponent(id)}`;
+    audio.src = `audio/${encodeURIComponent(id)}`;
     if (a.peaks_file) {
-      const r = await fetch(`/peaks/${encodeURIComponent(id)}`);
+      const r = await fetch(`peaks/${encodeURIComponent(id)}`);
       if (r.ok) peaks = new Uint8Array(await r.arrayBuffer());
     }
   }
   MIX = null;
   if (S.mixer_file) {
-    const r = await fetch(`/mixer/${encodeURIComponent(id)}`);
+    const r = await fetch(`mixer/${encodeURIComponent(id)}`);
     if (r.ok) MIX = parseMixer(await r.json());
   }
   $("eqlanes").hidden = !MIX; $("eqhelp").hidden = !MIX;
@@ -515,7 +521,7 @@ audio.addEventListener("loadedmetadata", () => { if (isFinite(audio.duration) &&
 for (const ev of ["play", "pause", "seeked"]) audio.addEventListener(ev, draw);
 window.addEventListener("resize", draw);
 (function tick() { if (S && hasAudio() && !audio.paused) draw(); requestAnimationFrame(tick); })();
-loadList().catch((e) => { $("empty").hidden = false; $("empty").textContent = "No se pudo cargar el histórico: " + e; });
+loadList().catch((e) => { $("empty").hidden = false; $("empty").textContent = "No se pudo cargar: " + (e.message || e); });
 </script>
 </body>
 </html>

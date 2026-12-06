@@ -52,6 +52,15 @@ class SessionRecorder:
     def recording(self) -> bool:
         return self._data is not None
 
+    @property
+    def elapsed_s(self) -> float:
+        """Segundos desde que empezó la grabación en curso (0 si no se graba)."""
+        with self._lock:
+            if self._data is None:
+                return 0.0
+            started = datetime.fromisoformat(self._data["started_at"])
+        return (datetime.now() - started).total_seconds()
+
     def start(self, source_name: str | None, extra_settings: dict | None = None) -> str:
         """Empieza a grabar. Devuelve el nombre base de los archivos de la sesión."""
         now = datetime.now()

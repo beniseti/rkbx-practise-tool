@@ -99,7 +99,19 @@ class AudioConfig:
     # grabación y se corta desde donde dejó de sonar. 0 = desactivado.
     auto_stop_silence_s: float = 300.0
     silence_threshold_db: float = -50.0   # por debajo de este pico se considera silencio
+    # Duración máxima de una grabación (decisión del usuario: 3 h, como Rekordbox; también es el
+    # límite de la nube). Al llegar se para sola y se guarda. 0 = sin límite.
+    max_duration_s: float = 3 * 3600
     review_http_port: int = 8766  # página de revisión http://127.0.0.1:8766/
+
+
+@dataclass
+class CloudConfig:
+    """Cuenta en la nube (servidor de `cloud/`): subir sesiones y revisarlas o compartirlas en la web."""
+    url: str | None = None        # p. ej. "https://practica.example.com"; null = sin nube
+    auto_upload: bool = False     # subir cada sesión al pararse la grabación (si hay sesión iniciada)
+    # Credenciales (token de la app) y sesiones ya subidas; fuera de git.
+    credentials_file: str = "config/cloud.local.json"
 
 
 @dataclass
@@ -170,6 +182,7 @@ class AppConfig:
     detection: DetectionConfig = field(default_factory=DetectionConfig)
     history: HistoryConfig = field(default_factory=HistoryConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
+    cloud: CloudConfig = field(default_factory=CloudConfig)
     ui: UiConfig = field(default_factory=UiConfig)
     lights: LightsConfig = field(default_factory=LightsConfig)
     base_dir: Path = PROJECT_ROOT

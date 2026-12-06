@@ -185,7 +185,30 @@ class HistoryDialog(QDialog):
         listen.setToolTip(tr("Abre la página de revisión: forma de onda de la sesión con transiciones, "
                              "fader cuts y bass swaps; clic para escuchar desde ese punto"))
         listen.clicked.connect(self._listen)
-        lay.addWidget(listen)
+        row = QHBoxLayout()
+        row.addWidget(listen)
+        self.cfg = cfg
+        self.upload_btn = QPushButton(tr("☁ Subir a la nube"))
+        self.upload_btn.setToolTip(tr("Sube la sesión elegida (audio sin pérdida y marcas) a tu cuenta para "
+                                      "revisarla en cualquier navegador o compartirla de forma privada"))
+        self.upload_btn.clicked.connect(self._upload)
+        row.addWidget(self.upload_btn)
+        lay.addLayout(row)
+        self.cloud_label = QLabel("")
+        self.cloud_label.setWordWrap(True)
+        self.cloud_label.setOpenExternalLinks(True)
+        self.cloud_bar = QProgressBar()
+        self.cloud_bar.setRange(0, 1000)
+        self.cloud_bar.hide()
+        lay.addWidget(self.cloud_bar)
+        lay.addWidget(self.cloud_label)
+        from .cloud_dialog import CloudUploader
+        self.uploader = CloudUploader(cfg, self)
+        self.uploader.progress.connect(self._up_progress)
+        self.uploader.done.connect(self._up_done)
+        self.uploader.failed.connect(self._up_failed)
+        from ..cloud.client import credentials_for
+        uploaded = credentials_for(cfg).uploaded
         for path in list_sessions(cfg.resolve_path(cfg.history.dir)):
             try:
                 data = load_session(path)
@@ -193,6 +216,8 @@ class HistoryDialog(QDialog):
                          f"{data.get('source') or '—'}  ·  {len(data.get('transitions', []))} trans.")
             except Exception:  # noqa: BLE001
                 label = tr("{path} (ilegible)", path=path.name)
+            if path.stem in uploaded:
+                label = "☁ " + label
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, str(path))
             self.list.addItem(item)
@@ -218,6 +243,41 @@ class HistoryDialog(QDialog):
             from pathlib import Path as _P
             url += f"?s={_P(item.data(Qt.UserRole)).stem}"
         webbrowser.open(url)
+
+    def _upload(self) -> None:
+        from .cloud_dialog import CloudDialog, logged_in
+        item = self.list.currentItem()
+        if item is None or self.uploader.busy:
+            return
+        if not logged_in(self.cfg):
+            CloudDialog(self.cfg, self).exec()
+            if not logged_in(self.cfg):
+                return
+        self._uploading = item
+        self.upload_btn.setEnabled(False)
+        self.cloud_bar.setValue(0)
+        self.cloud_bar.show()
+        self.cloud_label.setText(tr("Preparando…"))
+        self.uploader.start(item.data(Qt.UserRole))
+
+    def _up_progress(self, text: str, frac: float) -> None:
+        self.cloud_bar.setValue(int(frac * 1000))
+        self.cloud_label.setText(text)
+
+    def _up_done(self, out: dict) -> None:
+        self.upload_btn.setEnabled(True)
+        self.cloud_bar.hide()
+        url = out.get("review_url", "")
+        msg = tr("Ya estaba en la nube.") if out.get("already") else tr("Subida.")
+        self.cloud_label.setText(f'{msg} <a href="{url}">{tr("Revisar en la web")}</a>')
+        item = getattr(self, "_uploading", None)
+        if item is not None and not item.text().startswith("☁"):
+            item.setText("☁ " + item.text())
+
+    def _up_failed(self, msg: str) -> None:
+        self.upload_btn.setEnabled(True)
+        self.cloud_bar.hide()
+        self.cloud_label.setText(tr("No se pudo subir: {error}", error=msg))
 
     def _select(self, item, _prev=None) -> None:
         if item is None:
@@ -477,11 +537,17 @@ class PracticePage(QWidget):
 
     # --- grabación -----------------------------------------------------------
     def _refresh_recording(self) -> None:
-        if self.ctl.recorder.recording and self.ctl.audio_auto_stopped:
+        reason = self.ctl.auto_stop_reason
+        if reason == "silence":
             self._auto_stop_msg = tr("Grabación parada sola: {mins:g} min sin sonido "
                                      "(cortada donde dejó de sonar)",
                                      mins=self.cfg.audio.auto_stop_silence_s / 60)
             self.win.set_recording(False)               # guarda la sesión (cortada)
+            return
+        if reason == "limit":
+            self._auto_stop_msg = tr("Grabación parada sola: duración máxima de {h:g} h",
+                                     h=self.cfg.audio.max_duration_s / 3600)
+            self.win.set_recording(False)
             return
         if not (self.ctl.recorder.recording and self._record_started is not None):
             return
@@ -502,8 +568,11 @@ class PracticePage(QWidget):
         else:
             a_txt = tr("audio {db:.0f} dB", db=audio.level_db) + (tr(" (silencio)") if audio.level_db < -60 else "")
         no_audio = audio is not None and audio.error
+        left = self.ctl.recording_remaining_s
         self.rec_button.setText(tr("■ Parar grabación {t} (sin audio)" if no_audio else "■ Parar grabación {t}",
-                                   t=clock))
+                                   t=clock)
+                                + (tr(" · se para en {m} min", m=int(left // 60) + 1)
+                                   if left is not None and left <= 300 else ""))
         self.rec_button.setToolTip(tr("Temas {tracks} · transiciones {tr} · cuts {cuts} · bass swaps {swaps} · {audio}",
                                       tracks=c.get("tracks", 0), tr=c.get("transitions", 0),
                                       cuts=c.get("fader_cuts", 0), swaps=c.get("bass_swaps", 0), audio=a_txt))
@@ -532,6 +601,26 @@ class PracticePage(QWidget):
         if path:
             self.status((msg + " · " if msg else "") + tr("Sesión guardada en {path}", path=path),
                         20000 if msg else 10000)
+            if self.cfg.cloud.auto_upload:
+                self._auto_upload(path)
+
+    def _auto_upload(self, path) -> None:
+        """Subida automática a la nube al parar la grabación (`cloud.auto_upload`)."""
+        from .cloud_dialog import CloudUploader, logged_in
+        if not logged_in(self.cfg):
+            self.status(tr("No se subió a la nube: no has iniciado sesión (Archivo → Cuenta en la nube…)"), 15000)
+            return
+        if getattr(self, "_uploader", None) is None:
+            self._uploader = CloudUploader(self.cfg, self)
+            self._uploader.progress.connect(lambda text, _f: self.status(tr("Nube: {text}", text=text), 5000))
+            self._uploader.done.connect(lambda out: self.status(
+                tr("Sesión subida a la nube: {url}", url=out.get("review_url", "")), 20000))
+            self._uploader.failed.connect(lambda m: self.status(tr("No se pudo subir a la nube: {error}", error=m),
+                                                                30000))
+        if self._uploader.busy:
+            self.status(tr("Ya se está subiendo otra sesión; sube esta desde el Histórico."), 15000)
+            return
+        self._uploader.start(path)
 
     def set_compact(self, compact: bool) -> None:
         for w in (self.settings_box, self.table, self.info_label):
@@ -746,6 +835,8 @@ class MainWindow(QMainWindow):
     def _build_menu(self) -> None:
         mb = self.menuBar()
         m = mb.addMenu(tr("&Archivo"))
+        self._action(m, "Cuenta en la &nube…", self.show_cloud)
+        m.addSeparator()
         self._action(m, "&Salir", self.close, "Ctrl+Q")
 
         if self.practice is not None:
@@ -835,6 +926,10 @@ class MainWindow(QMainWindow):
             self.act_lights.blockSignals(False)
         if self.lights_page is not None:
             self.lights_page.set_enabled_state(on)
+
+    def show_cloud(self) -> None:
+        from .cloud_dialog import CloudDialog
+        CloudDialog(self.cfg, self).exec()
 
     def show_history(self) -> None:
         HistoryDialog(self.cfg, self, open_review=self.ctl.open_review).exec()

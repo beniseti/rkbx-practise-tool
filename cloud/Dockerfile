@@ -1,0 +1,13 @@
+# Se construye desde la raíz del repositorio (necesita la página de revisión de la app):
+#   docker build -f cloud/Dockerfile -t rkbx-cloud .
+FROM python:3.12-slim
+WORKDIR /srv
+COPY cloud/pyproject.toml cloud/pyproject.toml
+COPY cloud/rkbx_cloud cloud/rkbx_cloud
+RUN pip install --no-cache-dir ./cloud
+COPY src/rkbx_practice/review/review.html /srv/review.html
+ENV REVIEW_HTML=/srv/review.html PYTHONUNBUFFERED=1
+RUN useradd --create-home app
+USER app
+EXPOSE 8000
+CMD ["python", "-m", "rkbx_cloud", "serve", "--host", "0.0.0.0", "--port", "8000"]

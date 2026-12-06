@@ -168,10 +168,14 @@ def cmd_live(cfg, args) -> int:
     try:
         while True:
             time.sleep(0.25)
-            if ctl.recorder.recording and ctl.audio_auto_stopped:
+            reason = ctl.auto_stop_reason
+            if reason:
                 path = ctl.stop_recording()
-                _out(f"\nGrabación parada sola ({cfg.audio.auto_stop_silence_s / 60:g} min sin sonido): "
-                     f"sesión guardada en {path}")
+                why = (f"{cfg.audio.auto_stop_silence_s / 60:g} min sin sonido" if reason == "silence"
+                       else f"duración máxima de {cfg.audio.max_duration_s / 3600:g} h")
+                _out(f"\nGrabación parada sola ({why}): sesión guardada en {path}")
+                if cfg.cloud.auto_upload:
+                    _cloud_upload_paths(cfg, [path])
             evs, state["events"] = state["events"], []
             if evs:
                 ctl.apply_events(evs)
@@ -202,6 +206,8 @@ def cmd_live(cfg, args) -> int:
         if ctl.recorder.recording:
             path = ctl.stop_recording()
             _out(f"\nSesión guardada en {path}")
+            if path and cfg.cloud.auto_upload:
+                _cloud_upload_paths(cfg, [path])
         ctl.stop_live()
     _out("")
     return 0
@@ -355,6 +361,117 @@ def cmd_config_from_stash(cfg, args) -> int:
     _out(f"Tus ajustes se han guardado en {dest}:")
     _out(json.dumps(diff, indent=2, ensure_ascii=False))
     _out("Ya puedes borrar el stash con «git stash drop».")
+    return 0
+
+
+# ---------------------------------------------------------------- nube
+def _cloud_upload_paths(cfg, paths) -> int:
+    from .cloud import CloudError, upload_session
+    errors = 0
+    for path in paths:
+        path = Path(path)
+        last = [""]
+
+        def progress(text, frac, _name=path.stem):
+            if text != last[0]:
+                sys.stdout.write(f"\r{_name}: {text} ({frac * 100:.0f} %)      ")
+                sys.stdout.flush()
+                last[0] = text
+        try:
+            out = upload_session(cfg, path, progress)
+            _out(f"\r{path.stem}: {'ya estaba en la nube' if out.get('already') else 'subida'} → "
+                 f"{out.get('review_url', '')}            ")
+        except CloudError as exc:
+            errors += 1
+            _out(f"\r{path.stem}: no se pudo subir: {exc}            ")
+    return 1 if errors else 0
+
+
+def cmd_cloud_login(cfg, args) -> int:
+    import getpass
+    from .cloud import CloudClient, CloudError
+    from .cloud.client import credentials_for
+    creds = credentials_for(cfg)
+    url = args.url or creds.url or cfg.cloud.url
+    if not url:
+        _out("Indica la dirección del servidor: cloud login --url https://…")
+        return 1
+    email = args.email or input("Correo: ").strip()
+    password = getpass.getpass("Contraseña: ")
+    try:
+        res = CloudClient(url).login(email, password, device_id=creds.device_id)
+    except CloudError as exc:
+        _out(f"No se pudo entrar: {exc}")
+        return 1
+    creds.url, creds.email, creds.token = url.rstrip("/"), email, res["token"]
+    creds.save()
+    acc = res.get("account") or {}
+    _out(f"Conectado como {email} · plan {acc.get('plan_label', '?')} · "
+         f"{acc.get('used_sessions', '?')} de {acc.get('max_sessions', '?')} sesiones")
+    return 0
+
+
+def cmd_cloud_logout(cfg, args) -> int:
+    from .cloud import CloudError
+    from .cloud.client import client_for, credentials_for
+    creds = credentials_for(cfg)
+    if creds.token:
+        try:
+            client_for(cfg, creds).logout()
+        except CloudError as exc:
+            _out(f"Aviso: {exc}")
+    creds.token = None
+    creds.save()
+    _out("Sesión cerrada en este PC.")
+    return 0
+
+
+def cmd_cloud_status(cfg, args) -> int:
+    from .cloud import CloudError
+    from .cloud.client import client_for, credentials_for
+    creds = credentials_for(cfg)
+    try:
+        c = client_for(cfg, creds)
+        me = c.me()
+        remote = c.sessions()
+    except CloudError as exc:
+        _out(str(exc))
+        return 1
+    _out(f"{me['email']} · plan {me['plan_label']} · {me['used_sessions']} de {me['max_sessions']} sesiones"
+         f" · máximo {me['max_session_s'] / 3600:g} h por sesión")
+    if me.get("over_limit"):
+        _out(f"¡Más sesiones de las que permite el plan! Las más antiguas se borrarán el {me['delete_after']}")
+    for s in remote:
+        _out(f"  {s['stem']}  {s.get('source') or '—'}  {(s.get('duration_s') or 0) / 60:.0f} min")
+    return 0
+
+
+def cmd_cloud_upload(cfg, args) -> int:
+    from .history import list_sessions
+    from .cloud.client import credentials_for
+    hist = cfg.resolve_path(cfg.history.dir)
+    if args.sessions:
+        paths = [Path(s) if Path(s).suffix == ".json" else hist / f"{Path(s).stem}.json" for s in args.sessions]
+    else:
+        paths = list_sessions(hist)
+        if not args.all:
+            paths = paths[:1]
+        uploaded = credentials_for(cfg).uploaded
+        paths = [p for p in paths if p.stem not in uploaded] if args.all else paths
+    if not paths:
+        _out("No hay sesiones que subir.")
+        return 0
+    return _cloud_upload_paths(cfg, paths)
+
+
+def cmd_cloud_open(cfg, args) -> int:
+    import webbrowser
+    from .cloud.client import credentials_for
+    url = credentials_for(cfg).url or cfg.cloud.url
+    if not url:
+        _out("No hay servidor configurado (cloud.url)")
+        return 1
+    webbrowser.open(url.rstrip("/") + "/cuenta")
     return 0
 
 
@@ -669,6 +786,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = au.add_parser("test", help="Graba unos segundos y dice si llega sonido")
     sp.add_argument("--seconds", type=float, default=5.0)
     sp.set_defaults(func=cmd_audio_test)
+
+    cl = sub.add_parser("cloud", help="Cuenta en la nube: subir sesiones").add_subparsers(dest="sub", required=True)
+    sp = cl.add_parser("login", help="Entrar con tu cuenta (guarda un token, no la contraseña)")
+    sp.add_argument("--url", help="Dirección del servidor (si no, cloud.url de config.json)")
+    sp.add_argument("--email")
+    sp.set_defaults(func=cmd_cloud_login)
+    cl.add_parser("logout", help="Cerrar la sesión en este PC").set_defaults(func=cmd_cloud_logout)
+    cl.add_parser("status", help="Plan, uso y sesiones en la nube").set_defaults(func=cmd_cloud_status)
+    sp = cl.add_parser("upload", help="Subir sesiones (por defecto la última)")
+    sp.add_argument("sessions", nargs="*", help="Nombre o ruta de las sesiones")
+    sp.add_argument("--all", action="store_true", help="Todas las que aún no están en la nube")
+    sp.set_defaults(func=cmd_cloud_upload)
+    cl.add_parser("open", help="Abrir mi cuenta en el navegador").set_defaults(func=cmd_cloud_open)
 
     sub.add_parser("offsets", help="Versión de Rekordbox y offsets disponibles").set_defaults(func=cmd_offsets)
 

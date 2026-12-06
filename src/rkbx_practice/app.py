@@ -144,7 +144,7 @@ class PracticeController:
         audio_info, ended_at = None, None
         if self.audio is not None:
             audio_info = self.audio.stop()
-            if self.audio.auto_stopped and self.audio.ended_wall is not None:
+            if (self.audio.auto_stopped or self.audio.limit_reached) and self.audio.ended_wall is not None:
                 from datetime import datetime
                 ended_at = datetime.fromtimestamp(self.audio.ended_wall)
         self.audio = None
@@ -154,6 +154,33 @@ class PracticeController:
     def audio_auto_stopped(self) -> bool:
         """La grabación de audio se ha parado sola (silencio): hay que cerrar la sesión."""
         return self.audio is not None and self.audio.auto_stopped
+
+    def _audio_running(self) -> bool:
+        return self.audio is not None and not self.audio.error
+
+    @property
+    def recording_remaining_s(self) -> float | None:
+        """Lo que queda hasta la duración máxima (3 h): del audio si se graba, si no del reloj."""
+        limit = self.cfg.audio.max_duration_s
+        if not self.recorder.recording or limit <= 0:
+            return None
+        if self._audio_running():
+            return self.audio.remaining_s          # None mientras espera a que suene algo
+        return max(0.0, limit - self.recorder.elapsed_s)
+
+    @property
+    def auto_stop_reason(self) -> str | None:
+        """Hay que cerrar la sesión: "silence" (5 min sin sonido) o "limit" (duración máxima)."""
+        if not self.recorder.recording:
+            return None
+        if self.audio is not None and self.audio.auto_stopped:
+            return "silence"
+        if self.audio is not None and self.audio.limit_reached:
+            return "limit"
+        if not self._audio_running() and self.cfg.audio.max_duration_s > 0 \
+                and self.recorder.elapsed_s >= self.cfg.audio.max_duration_s:
+            return "limit"
+        return None
 
     # --- bucle en vivo ------------------------------------------------
     def start_live(self, listener: LiveListener) -> LivePoller:

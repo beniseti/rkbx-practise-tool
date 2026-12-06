@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Mi cuenta</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">🎧 Práctica DJ en la nube</a>
+  <span class="row"><span class="muted" id="who"></span><button id="logout">Salir</button></span>
+</header>
+<main>
+  <section class="card">
+    <h2>Tu plan</h2>
+    <div class="row" style="justify-content:space-between">
+      <div><b id="planName">…</b> · <span id="usage"></span></div>
+      <a class="btn" href="/r/">🎧 Revisar mis sesiones</a>
+    </div>
+    <div class="bar" style="margin:10px 0"><i id="usageBar" style="width:0"></i></div>
+    <div id="planWarn" class="warn"></div>
+    <div id="subInfo" class="hint"></div>
+    <div class="grid" id="plans" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:10px"><button id="portal" hidden>Gestionar suscripción (pago, facturas, cancelar)</button></div>
+    <div class="msg" id="planMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Sesiones en la nube</h2>
+    <p class="hint">Se suben desde la app: menú Archivo → «Cuenta en la nube…» y, en el Histórico, «☁ Subir a la nube».</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fecha</th><th>Origen</th><th>Duración</th><th>Temas</th><th>Transiciones</th><th></th></tr></thead>
+        <tbody id="sessions"><tr><td colspan="6" class="muted">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="msg" id="sessMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Equipos con la app conectados</h2>
+    <div id="tokens" class="hint">…</div>
+  </section>
+
+  <section class="card">
+    <h2>Seguridad y datos</h2>
+    <form id="pwForm" class="grid">
+      <label>Contraseña actual <input type="password" id="pwOld" autocomplete="current-password" required></label>
+      <label>Contraseña nueva <input type="password" id="pwNew" autocomplete="new-password" minlength="8" required></label>
+      <div><button type="submit">Cambiar contraseña</button></div>
+    </form>
+    <div class="msg" id="pwMsg"></div>
+    <div class="row" style="margin-top:8px">
+      <a class="btn" href="/api/v1/account/export">Descargar mis datos (JSON)</a>
+      <button class="danger" id="delAccount">Borrar mi cuenta…</button>
+    </div>
+    <div class="msg" id="delMsg"></div>
+  </section>
+</main>
+<footer><a href="/terminos">Términos de uso</a> · <a href="/privacidad">Privacidad</a></footer>
+
+<dialog id="shareDlg">
+  <h2 style="margin-top:0">Compartir de forma privada</h2>
+  <p class="hint">Quien tenga el enlace podrá <b>escuchar</b> la sesión con sus marcas en el navegador (sin cuenta y sin
+    descarga). Caduca solo, tiene un máximo de visitas y puedes anularlo cuando quieras. Compártelo solo con
+    personas concretas para que te den su opinión: no es para difundir mezclas.</p>
+  <div class="grid">
+    <label>Caduca en <select id="shDays"></select></label>
+    <label>Visitas como mucho <input type="number" id="shViews" min="1"></label>
+    <label>Nota (para ti) <input type="text" id="shNote" maxlength="120" placeholder="p. ej. para Marta"></label>
+  </div>
+  <div class="row"><button class="primary" id="shCreate">Crear enlace</button><button id="shClose">Cerrar</button></div>
+  <div class="msg" id="shMsg"></div>
+  <div id="shList" style="margin-top:10px"></div>
+</dialog>
+
+<script src="/static/common.js"></script>
+<script>
+let ME = null, BILLING = null, PLANS = null, shareFor = null, LIMITS = null;
+const STATE_ES = {ok: "activo", expired: "caducado", used_up: "sin visitas", revoked: "anulado"};
+
+async function loadMe() {
+  ME = await api("GET", "/api/v1/me");
+  $("who").textContent = ME.email;
+  $("planName").textContent = "Plan " + ME.plan_label;
+  $("usage").textContent = `${ME.used_sessions} de ${ME.max_sessions} ${ME.max_sessions === 1 ? "sesión" : "sesiones"}`;
+  $("usageBar").style.width = Math.min(100, ME.used_sessions / Math.max(1, ME.max_sessions) * 100) + "%";
+  $("planWarn").textContent = ME.over_limit
+    ? `Tienes más sesiones de las que permite tu plan. No puedes subir más y, si no mejoras el plan o borras ` +
+      `algunas, las más antiguas se borrarán el ${fmtDate(ME.delete_after)} (se conservan las más recientes).` : "";
+  const sub = ME.subscription;
+  $("subInfo").textContent = !sub ? "" :
+    sub.scheduled_change === "cancel" ? `Suscripción cancelada: sigue activa hasta el ${fmtDate(sub.current_period_end)}.` :
+    sub.status === "past_due" ? "No se pudo cobrar la última cuota: revisa el método de pago en «Gestionar suscripción»." :
+    sub.current_period_end ? `Próxima renovación: ${fmtDate(sub.current_period_end)}.` : "";
+  $("portal").hidden = !sub;
+  renderPlans();
+}
+
+function renderPlans() {
+  if (!PLANS || !ME) return;
+  $("plans").innerHTML = PLANS.plans.map((p) => {
+    const cur = p.key === ME.plan;
+    let action = "";
+    if (cur) action = '<span class="hint">Tu plan actual</span>';
+    else if (p.key === "free") action = ME.subscription ? '<span class="hint">Cancela la suscripción para volver al plan gratis</span>' : "";
+    else if (!BILLING || !BILLING.enabled || !p.available) action = '<span class="hint">Próximamente</span>';
+    else if (ME.subscription) action = `<button data-change="${p.key}">Cambiar a ${esc(p.label)}</button>`;
+    else action = `<button class="primary" data-buy="${p.key}">Contratar</button>`;
+    return `<div class="plan${cur ? " current" : ""}"><b>${esc(p.label)}</b>
+      <div class="price">${p.price_eur ? fmtEur(p.price_eur) : "Gratis"}${p.price_eur ? '<span class="hint"> / mes</span>' : ""}</div>
+      <div>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} · hasta ${Math.round(PLANS.max_session_s / 3600)} h cada una</div>
+      <div style="margin-top:8px">${action}</div></div>`;
+  }).join("");
+  for (const b of document.querySelectorAll("[data-buy]")) b.onclick = () => buy(b.dataset.buy);
+  for (const b of document.querySelectorAll("[data-change]")) b.onclick = () => changePlan(b.dataset.change);
+}
+
+function loadPaddle() {
+  return new Promise((ok, fail) => {
+    if (window.Paddle) return ok();
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
+    sc.onload = () => {
+      if (BILLING.env !== "production") Paddle.Environment.set("sandbox");
+      Paddle.Initialize({token: BILLING.client_token, eventCallback: (ev) => {
+        if (ev.name === "checkout.completed") waitForPlan();
+      }});
+      ok();
+    };
+    sc.onerror = () => fail(new Error("No se pudo cargar el sistema de pago"));
+    document.head.appendChild(sc);
+  });
+}
+
+async function buy(plan) {
+  try {
+    await loadPaddle();
+    Paddle.Checkout.open({items: [{priceId: BILLING.prices[plan], quantity: 1}],
+                          customer: {email: ME.email}, customData: {user_id: ME.user_id || undefined}});
+  } catch (e) { say($("planMsg"), e.message, "err"); }
+}
+
+async function waitForPlan() {
+  say($("planMsg"), "Pago recibido. Activando tu plan…", "ok");
+  const before = ME.plan;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    await loadMe();
+    if (ME.plan !== before) { say($("planMsg"), `Plan ${ME.plan_label} activado.`, "ok"); return; }
+  }
+  say($("planMsg"), "El pago está hecho; el plan se activará en unos minutos (recarga la página).", "ok");
+}
+
+async function changePlan(plan) {
+  if (!confirm("¿Cambiar de plan? Paddle cobrará o devolverá la parte proporcional del mes.")) return;
+  try {
+    await api("POST", "/api/v1/billing/change", {plan});
+    waitForPlan();
+  } catch (e) { say($("planMsg"), e.message, "err"); }
+}
+
+$("portal").onclick = async () => {
+  try { const d = await api("POST", "/api/v1/billing/portal"); location.href = d.url; }
+  catch (e) { say($("planMsg"), e.message, "err"); }
+};
+
+async function loadSessions() {
+  const d = await api("GET", "/api/v1/sessions");
+  const tb = $("sessions");
+  if (!d.sessions.length) { tb.innerHTML = '<tr><td colspan="6" class="muted">Todavía no has subido ninguna sesión.</td></tr>'; return; }
+  tb.innerHTML = d.sessions.map((x) => `<tr>
+    <td>${esc(fmtDate(x.started_at))}</td><td>${esc(x.source || "—")}</td>
+    <td>${fmtDur(x.duration_s)}${x.has_audio ? "" : ' <span class="hint">(sin audio)</span>'}</td>
+    <td>${x.tracks} temas</td><td>${x.transitions} trans.</td>
+    <td class="actions">
+      <a class="btn" href="/r/?s=${encodeURIComponent(x.id)}">Revisar</a>
+      <button data-share="${x.id}">Compartir</button>
+      ${x.has_audio ? `<a class="btn" href="/api/v1/sessions/${x.id}/download/audio" title="${fmtBytes(x.total_bytes)}">Descargar</a>` : ""}
+      <button class="danger" data-del="${x.id}">Borrar</button>
+    </td></tr>`).join("");
+  for (const b of tb.querySelectorAll("[data-del]")) b.onclick = () => delSession(b.dataset.del);
+  for (const b of tb.querySelectorAll("[data-share]")) b.onclick = () => openShare(b.dataset.share);
+}
+
+async function delSession(id) {
+  if (!confirm("¿Borrar esta sesión de la nube? Se borran también su audio y sus enlaces. La copia de tu PC no se toca.")) return;
+  try { await api("DELETE", `/api/v1/sessions/${id}`); await loadSessions(); await loadMe(); }
+  catch (e) { say($("sessMsg"), e.message, "err"); }
+}
+
+async function openShare(id) {
+  shareFor = id;
+  say($("shMsg"), "");
+  await renderShares();
+  $("shareDlg").showModal();
+}
+
+async function renderShares() {
+  const d = await api("GET", `/api/v1/sessions/${shareFor}/shares`);
+  if (!LIMITS) {
+    LIMITS = d.limits;
+    const days = [1, 7, 14, 30, 60, 90].filter((n) => n <= LIMITS.max_days);
+    $("shDays").innerHTML = days.map((n) => `<option value="${n}">${n === 1 ? "1 día" : n + " días"}</option>`).join("");
+    $("shDays").value = String(LIMITS.default_days);
+    $("shViews").max = LIMITS.max_views; $("shViews").value = LIMITS.default_views;
+  }
+  $("shList").innerHTML = !d.shares.length ? '<p class="hint">Esta sesión no tiene enlaces.</p>' :
+    d.shares.map((x) => `<div class="plan" style="margin-bottom:8px">
+      <div class="row" style="justify-content:space-between"><b>${esc(x.note || "Enlace")}</b>
+        <span class="${x.state === "ok" ? "" : "muted"}">${STATE_ES[x.state] || x.state}</span></div>
+      ${x.state === "ok" ? `<code class="link">${esc(x.url)}</code>` : ""}
+      <div class="hint">Visitas ${x.views} de ${x.max_views} · caduca ${esc(fmtDate(x.expires_at))}</div>
+      ${x.state === "ok" ? `<div class="row" style="margin-top:6px"><button data-copy="${esc(x.url)}">Copiar</button>
+        <button class="danger" data-revoke="${x.id}">Anular</button></div>` : ""}
+    </div>`).join("");
+  for (const b of $("shList").querySelectorAll("[data-copy]")) b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copiado ✓"; } catch (e) { b.textContent = "Cópialo a mano"; }
+  };
+  for (const b of $("shList").querySelectorAll("[data-revoke]")) b.onclick = async () => {
+    await api("DELETE", `/api/v1/shares/${b.dataset.revoke}`); renderShares();
+  };
+}
+
+$("shCreate").onclick = async () => {
+  try {
+    await api("POST", `/api/v1/sessions/${shareFor}/shares`,
+              {days: Number($("shDays").value), max_views: Number($("shViews").value), note: $("shNote").value});
+    $("shNote").value = "";
+    say($("shMsg"), "Enlace creado: cópialo y envíaselo a quien quieras que lo escuche.", "ok");
+    renderShares();
+  } catch (e) { say($("shMsg"), e.message, "err"); }
+};
+$("shClose").onclick = () => $("shareDlg").close();
+
+async function loadTokens() {
+  const d = await api("GET", "/api/v1/tokens");
+  const head = `<p>${d.tokens.length} de ${d.max_devices} equipos. Para usar la app en otro PC, desconecta uno de estos.</p>`;
+  $("tokens").innerHTML = head + (!d.tokens.length
+    ? "Ninguna. En la app: Archivo → «Cuenta en la nube…» y entra con tu correo y contraseña."
+    : d.tokens.map((t) => `<div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span>${esc(t.name)} · conectada ${esc(fmtDate(t.created_at))}${t.last_used_at ? " · último uso " + esc(fmtDate(t.last_used_at)) : ""}</span>
+        <button class="danger" data-tok="${t.id}">Desconectar</button></div>`).join(""));
+  for (const b of $("tokens").querySelectorAll("[data-tok]")) b.onclick = async () => {
+    await api("DELETE", `/api/v1/tokens/${b.dataset.tok}`); loadTokens();
+  };
+}
+
+$("pwForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "/api/v1/auth/password", {old: $("pwOld").value, new: $("pwNew").value});
+    $("pwForm").reset(); say($("pwMsg"), "Contraseña cambiada.", "ok");
+  } catch (err) { say($("pwMsg"), err.message, "err"); }
+};
+
+$("delAccount").onclick = async () => {
+  const pw = prompt("Se borrarán tu cuenta, todas tus sesiones de la nube, su audio y sus enlaces. No se puede deshacer.\n\nEscribe tu contraseña para confirmar:");
+  if (!pw) return;
+  try { await api("POST", "/api/v1/account/delete", {password: pw}); location.href = "/"; }
+  catch (e) { say($("delMsg"), e.message, "err"); }
+};
+
+$("logout").onclick = async () => { await api("POST", "/api/v1/auth/logout"); location.href = "/"; };
+
+(async () => {
+  try {
+    [BILLING, PLANS] = await Promise.all([api("GET", "/api/v1/billing/config"), api("GET", "/api/v1/plans")]);
+    await loadMe();
+    await Promise.all([loadSessions(), loadTokens()]);
+  } catch (e) {
+    if (e.status === 401) location.href = "/?entrar=1";
+    else say($("sessMsg"), e.message, "err");
+  }
+})();
+</script>
+</body>
+</html>

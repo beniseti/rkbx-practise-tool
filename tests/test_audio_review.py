@@ -326,3 +326,35 @@ def test_session_saves_mixer_file_and_lists_only_sessions(tmp_path):
         assert code == 200 and json.loads(body)["columns"][1] == "d1_fader"
     finally:
         srv.stop()
+
+
+def test_recording_stops_at_max_duration(tmp_path):
+    # Decisión del usuario: como mucho 3 h (aquí 2,05 s): se para sola y se conserva todo lo grabado.
+    rec, writer = _scripted("S" * 40, auto_stop_s=1.0)
+    rec.cfg.max_duration_s = 2.05
+    rec.start(tmp_path / "s.flac")
+    rec._thread.join(5)
+    info = rec.stop()
+    assert rec.limit_reached and not rec.auto_stopped
+    assert info["limit_reached"] and info["max_duration_s"] == 2.05
+    assert writer.frames == rec.frames == 2050
+    assert rec.ended_wall == pytest.approx(rec.started_wall + 2.05)
+
+
+def test_max_duration_trims_padding_gap(tmp_path):
+    # El loopback se calla 5 s cerca del final: el relleno de silencio no pasa del límite.
+    rec, src, writer = _recorder(tmp_path, stall_after=8, stall_s=5.0, blocks=200)
+    rec.cfg.max_duration_s = 3.0
+    rec.start(tmp_path / "s.flac")
+    rec._thread.join(5)
+    rec.stop()
+    assert rec.limit_reached and rec.frames == 3000 and writer.frames == 3000
+
+
+def test_session_recorder_elapsed(tmp_path):
+    rec = SessionRecorder(tmp_path, None, SessionConfig())
+    assert rec.elapsed_s == 0
+    rec.start("x")
+    assert 0 <= rec.elapsed_s < 5
+    rec.stop()
+    assert rec.elapsed_s == 0

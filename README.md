@@ -75,6 +75,13 @@ python -m rkbx_practice history review            # escuchar en el navegador
 # Audio de la sesión
 python -m rkbx_practice audio devices             # salidas y entradas de audio
 python -m rkbx_practice audio test                # graba 5 s y dice si llega sonido
+
+# Nube (cuenta en el servidor de cloud/)
+python -m rkbx_practice cloud login --url https://…   # guarda un token, no la contraseña
+python -m rkbx_practice cloud status                  # plan, uso y sesiones subidas
+python -m rkbx_practice cloud upload                  # la última sesión (o nombres, o --all)
+python -m rkbx_practice cloud open                    # «Mi cuenta» en el navegador
+python -m rkbx_practice cloud logout
 ```
 
 Sin Rekordbox:
@@ -101,6 +108,8 @@ alinearlo con las transiciones, fader cuts y bass swaps. Configuración en `audi
 - `format`: `flac` (por defecto, ~300 MB por hora), `wav` u `ogg` (mucho más pequeño, con pérdida).
 - `enabled: false` desactiva la grabación de audio.
 - El audio empieza cuando suena algo: el silencio antes de dar al play no se graba.
+- `max_duration_s` (10800 = 3 h, como Rekordbox; también es el límite de la nube): al llegar, la
+  grabación se para sola y se guarda (la ventana avisa en los últimos 5 min). 0 = sin límite.
 - `auto_stop_silence_s` (300 = 5 min): si deja de sonar ese tiempo seguido, la grabación se para
   sola y se corta donde dejó de sonar (0 = nunca). `silence_threshold_db`: nivel por debajo del
   cual se considera silencio (−50 dBFS).
@@ -121,6 +130,22 @@ Bajo el zoom, los **faders y EQ (HI/MID/LOW) de cada deck** en el tiempo, y un p
 cada uno en el punto que suena (0 % = cortado, 50 % = centro, 100 % = máximo). Cada transición
 indica si hubo **choque de graves** (los graves de los dos decks sonando a la vez) y con qué EQ
 entró el tema nuevo.
+
+## Nube (opcional, de pago)
+
+Las sesiones grabadas se pueden subir a una cuenta en la web para revisarlas desde cualquier
+navegador y compartirlas de forma privada por enlace. La app funciona igual sin cuenta.
+
+- Ventana: **Archivo → Cuenta en la nube…** (servidor, correo y contraseña; casilla «Subir cada
+  sesión al parar la grabación» = `cloud.auto_upload`) y, en el **Histórico, ☁ Subir a la nube**.
+- `cloud.url` en `config/config.json`: dirección del servidor. El token y las sesiones ya subidas
+  se guardan en `config/cloud.local.json` (fuera de git).
+- Planes: Gratis 1 sesión, Normal 10, Pro 50 (pago mensual). Cada sesión, como mucho 3 h.
+- Una cuenta se puede conectar en **2 PCs** a la vez (el navegador no cuenta); para usar otro PC,
+  desconecta uno en «Mi cuenta». Volver a entrar desde el mismo PC no ocupa otro hueco.
+- El audio se sube sin pérdida (FLAC; un WAV se convierte a FLAC al subir; OGG no se admite).
+
+El servidor está en `cloud/` (ver `cloud/README.md`).
 
 ## Luces
 

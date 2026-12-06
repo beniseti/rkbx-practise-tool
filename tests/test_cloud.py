@@ -1,0 +1,386 @@
+"""Servidor web (cloud/): cuentas, cuotas, subida, límite de 3 h, enlaces privados y Paddle."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sqlalchemy")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from rkbx_cloud import paddle, service  # noqa: E402
+from rkbx_cloud.app import create_app  # noqa: E402
+from rkbx_cloud.db import CloudSession, User, utcnow  # noqa: E402
+from rkbx_cloud.flac import make_header, parse_header  # noqa: E402
+from rkbx_cloud.plans import check_pricing  # noqa: E402
+from rkbx_cloud.settings import Settings  # noqa: E402
+
+H = {"X-Requested-With": "rkbx"}
+SECRET = "whsec_test"
+
+
+def make_settings(tmp_path, **kw) -> Settings:
+    s = Settings(base_url="http://testserver", secret_key="k" * 32,
+                 database_url=f"sqlite:///{tmp_path}/db.sqlite", local_storage_dir=str(tmp_path / "st"),
+                 cleanup_interval_h=0, paddle_webhook_secret=SECRET,
+                 paddle_price_normal="pri_normal", paddle_price_pro="pri_pro",
+                 paddle_client_token="test_tok")
+    for k, v in kw.items():
+        setattr(s, k, v)
+    return s
+
+
+@pytest.fixture
+def env(tmp_path):
+    s = make_settings(tmp_path)
+    app = create_app(s)
+    return s, app, TestClient(app)
+
+
+def register(client, email="dj@example.com", password="secreto123"):
+    r = client.post("/api/v1/auth/register", json={"email": email, "password": password, "accept_terms": True})
+    assert r.status_code == 201, r.text
+    return r
+
+
+def app_token(client, email="dj@example.com", password="secreto123"):
+    r = client.post("/api/v1/auth/token", json={"email": email, "password": password, "name": "PC"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def session_json(stem="session-20261206-210000", duration=600.0):
+    import re
+    m = re.match(r"session-(\d{4})(\d\d)(\d\d)-", stem)
+    day = f"{m[1]}-{m[2]}-{m[3]}" if m else "2026-12-06"
+    return {"format_version": 1, "started_at": f"{day}T21:00:00.000", "ended_at": f"{day}T21:10:00.000",
+            "source": "Techno", "tracks": [{"at": "2026-12-06T21:00:05.000", "deck": 1, "id": "1",
+                                             "title": "A", "artist": "X", "bpm": 128, "camelot": "8A"}],
+            "transitions": [], "fader_cuts": [], "bass_swaps": [],
+            "audio": {"file": f"{stem}.flac", "started_at": "2026-12-06T21:00:00.000", "duration_s": duration,
+                      "peaks_file": f"{stem}.peaks", "peaks_per_s": 20}}
+
+
+def upload(client, auth, stem="session-20261206-210000", seconds=600, declared=None):
+    audio = make_header(44100, 2, 16, int(44100 * seconds)) + b"\0" * 1000
+    peaks = bytes(range(200))
+    mixer = json.dumps({"decks": 2, "columns": ["t"], "samples": [[0]]}).encode()
+    files = {"audio": audio, "peaks": peaks, "mixer": mixer}
+    r = client.post("/api/v1/sessions", headers=auth, json={
+        "stem": stem, "session": session_json(stem, declared if declared is not None else seconds),
+        "files": {k: {"size": len(v), **({"format": "flac"} if k == "audio" else {})} for k, v in files.items()}})
+    if r.status_code != 200:
+        return r
+    out = r.json()
+    for kind, target in out["uploads"].items():
+        put = client.put(target["url"], content=files[kind], headers=target["headers"])
+        assert put.status_code == 200, put.text
+    return client.post(f"/api/v1/sessions/{out['id']}/complete", headers=auth)
+
+
+# ------------------------------------------------------------------ básicos
+def test_flac_header_roundtrip():
+    info = parse_header(make_header(48000, 2, 16, 48000 * 100))
+    assert (info.sample_rate, info.channels, info.bits_per_sample) == (48000, 2, 16)
+    assert info.duration_s == 100
+    with pytest.raises(ValueError):
+        parse_header(b"RIFF" + b"\0" * 60)
+
+
+def test_pricing_never_below_cost(tmp_path):
+    assert check_pricing(make_settings(tmp_path)) == []
+    cheap = make_settings(tmp_path, price_pro_eur=1.0)
+    problems = check_pricing(cheap)
+    assert problems and "Pro" in problems[0]
+    with pytest.raises(RuntimeError):
+        create_app(cheap)
+
+
+def test_register_login_and_csrf(env):
+    s, app, c = env
+    register(c)
+    assert c.get("/api/v1/me").json()["plan"] == "free"
+    # con cookie, una petición que cambia algo sin la cabecera propia se rechaza (CSRF)
+    assert c.post("/api/v1/auth/password", json={"old": "secreto123", "new": "otraclave1"}).status_code == 403
+    assert c.post("/api/v1/auth/password", headers=H,
+                  json={"old": "secreto123", "new": "otraclave1"}).status_code == 200
+    c.post("/api/v1/auth/logout", headers=H)
+    assert c.get("/api/v1/me").status_code == 401
+    assert c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"}).status_code == 401
+    assert c.post("/api/v1/auth/login", json={"email": "DJ@example.com", "password": "otraclave1"}).status_code == 200
+    # registro: términos obligatorios, contraseña mínima, correo único
+    assert c.post("/api/v1/auth/register", json={"email": "b@example.com", "password": "secreto123"}).status_code == 400
+    assert c.post("/api/v1/auth/register", json={"email": "b@example.com", "password": "corta",
+                                                 "accept_terms": True}).status_code == 400
+    assert c.post("/api/v1/auth/register", json={"email": "dj@example.com", "password": "secreto123",
+                                                 "accept_terms": True}).status_code == 409
+
+
+def test_pages_render(env):
+    s, app, c = env
+    assert "Planes" in c.get("/").text
+    assert c.get("/cuenta", follow_redirects=False).status_code == 303
+    register(c)
+    assert c.get("/cuenta").status_code == 200
+    assert c.get("/static/style.css").status_code == 200
+    assert c.get("/static/../app.py").status_code == 404
+    assert "BORRADOR" in c.get("/terminos").text
+    r = c.get("/r/")
+    assert r.status_code == 200 and 'fetch("api/sessions")' in r.text and "noindex" in r.text
+
+
+# ------------------------------------------------------------------ subida
+def test_upload_review_and_quota(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = upload(c, auth)
+    assert r.status_code == 200, r.text
+    sid = r.json()["id"]
+    assert r.json()["duration_s"] == 600
+    me = c.get("/api/v1/me", headers=auth).json()
+    assert (me["used_sessions"], me["can_upload"]) == (1, False)
+    # repetir la misma sesión: ya está
+    again = upload(c, auth)
+    assert again.status_code == 409 and again.json()["session_id"] == sid
+    # plan gratis: 1 sesión
+    r2 = upload(c, auth, stem="session-20261207-210000")
+    assert r2.status_code == 402
+    # revisión del dueño (misma página que en el PC, rutas relativas bajo /r/)
+    lst = c.get("/r/api/sessions").json()
+    assert lst[0]["id"] == sid and lst[0]["has_audio"]
+    data = c.get(f"/r/api/session/{sid}").json()
+    assert data["audio"]["file"] == "audio" and data["mixer_file"] == "mixer"
+    assert c.get(f"/r/peaks/{sid}").content == bytes(range(200))
+    red = c.get(f"/r/audio/{sid}", follow_redirects=False)
+    assert red.status_code == 302
+    part = c.get(red.headers["location"], headers={"Range": "bytes=0-3"})
+    assert part.status_code == 206 and part.content == b"fLaC"
+    # URL firmada manipulada
+    assert c.get(red.headers["location"].replace("audio.flac", "peaks.peaks")).status_code == 403
+    # otro usuario no ve nada
+    other = TestClient(app)
+    register(other, "otro@example.com")
+    assert other.get(f"/r/api/session/{sid}").status_code == 404
+    assert other.get(f"/api/v1/sessions/{sid}/download/audio").status_code == 404
+    # borrar libera el hueco
+    assert c.delete(f"/api/v1/sessions/{sid}", headers=auth).status_code == 200
+    assert upload(c, auth, stem="session-20261207-210000").status_code == 200
+
+
+def test_three_hour_limit(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = upload(c, auth, seconds=3 * 3600 + 60)
+    assert r.status_code == 422
+    # declara menos de lo que dura de verdad: lo detecta la cabecera del FLAC y se descarta
+    r = upload(c, auth, seconds=3 * 3600 + 60, declared=600)
+    assert r.status_code == 422
+    with app.state.sessionmaker() as db:
+        assert db.query(CloudSession).count() == 0
+    assert upload(c, auth, seconds=3 * 3600).status_code == 200
+
+
+def test_rejects_non_flac_audio(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = c.post("/api/v1/sessions", headers=auth, json={"stem": "session-x", "session": session_json(),
+                                                     "files": {"audio": {"size": 10, "format": "ogg"}}})
+    assert r.status_code == 415
+
+
+# ------------------------------------------------------------------ enlaces
+def test_share_link_limits(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    sid = upload(c, auth).json()["id"]
+    link = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={"days": 7, "max_views": 2}).json()
+    url = link["url"].replace("http://testserver", "")
+    guest = TestClient(app)
+    assert guest.get(url).status_code == 200
+    # sin cargar la sesión (visita contada) no hay audio
+    assert guest.get(f"{url}audio/{sid}", follow_redirects=False).status_code == 410
+    assert guest.get(f"{url}api/sessions").json()[0]["id"] == sid
+    assert guest.get(f"{url}api/session/{sid}").status_code == 200          # visita 1
+    assert guest.get(f"{url}audio/{sid}", follow_redirects=False).status_code == 302
+    assert guest.get(f"{url}peaks/{sid}").status_code == 200
+    assert guest.get(f"{url}api/session/{sid}").status_code == 200          # visita 2
+    # agotadas: la página dice que no está disponible, pero quien ya la abrió sigue escuchando
+    assert guest.get(url).status_code == 410
+    assert guest.get(f"{url}audio/{sid}", follow_redirects=False).status_code == 302
+    assert TestClient(app).get(f"{url}audio/{sid}", follow_redirects=False).status_code == 410
+    # otra sesión por el mismo enlace: no
+    assert guest.get(f"{url}api/session/otra").status_code in (404, 410)
+    # anular
+    link2 = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={}).json()
+    url2 = link2["url"].replace("http://testserver", "")
+    assert link2["max_views"] == s.share_default_views
+    assert c.delete(f"/api/v1/shares/{link2['id']}", headers=H).status_code == 200
+    assert guest.get(url2).status_code == 410
+    # caducado
+    link3 = c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={"days": 999}).json()
+    from rkbx_cloud.db import ShareLink
+    with app.state.sessionmaker() as db:
+        row = db.get(ShareLink, link3["id"])
+        assert (row.expires_at.replace(tzinfo=None) - utcnow().replace(tzinfo=None)).days <= s.share_max_days
+        row.expires_at = utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert guest.get(link3["url"].replace("http://testserver", "")).status_code == 410
+    assert guest.get("/s/no-existe/").status_code == 404
+    r = guest.get(url2)
+    assert r.headers["x-robots-tag"].startswith("noindex") and r.headers["referrer-policy"] == "no-referrer"
+
+
+def test_share_link_count_limit(env):
+    s, app, c = env
+    register(c)
+    sid = upload(c, app_token(c)).json()["id"]
+    for _ in range(s.share_max_links_per_session):
+        assert c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={}).status_code == 201
+    assert c.post(f"/api/v1/sessions/{sid}/shares", headers=H, json={}).status_code == 409
+
+
+# ------------------------------------------------------------------ Paddle
+def webhook(c, event: dict, secret=SECRET):
+    raw = json.dumps(event).encode()
+    return c.post("/api/paddle/webhook", content=raw,
+                  headers={"Paddle-Signature": paddle.sign_for_tests(secret, raw), "Content-Type": "application/json"})
+
+
+def sub_event(user_id, status, price, occurred, event_id, sub_id="sub_1"):
+    return {"event_id": event_id, "event_type": "subscription.updated", "occurred_at": occurred,
+            "data": {"id": sub_id, "status": status, "customer_id": "ctm_1",
+                     "custom_data": {"user_id": user_id}, "items": [{"price": {"id": price}}],
+                     "current_billing_period": {"ends_at": "2027-01-06T00:00:00Z"}}}
+
+
+def test_paddle_signature():
+    raw = b'{"a":1}'
+    h = paddle.sign_for_tests("s", raw, ts=1000)
+    assert paddle.verify_signature("s", h, raw, now=1000)
+    assert not paddle.verify_signature("s", h, raw + b" ", now=1000)
+    assert not paddle.verify_signature("otro", h, raw, now=1000)
+    assert not paddle.verify_signature("s", h, raw, now=5000)       # demasiado antiguo
+
+
+def test_paddle_plans_downgrade_and_grace(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    me = c.get("/api/v1/me", headers=auth).json()
+    uid = me["user_id"]
+    assert c.post("/api/paddle/webhook", content=b"{}", headers={"Paddle-Signature": "ts=1;h1=x"}).status_code == 401
+    assert webhook(c, sub_event(uid, "active", "pri_normal", "2026-12-01T10:00:00Z", "evt_1")).status_code == 200
+    assert c.get("/api/v1/me", headers=auth).json()["plan"] == "normal"
+    for i in range(3):
+        assert upload(c, auth, stem=f"session-2026120{i + 1}-210000").status_code == 200
+    # mismo evento repetido y evento antiguo que llega tarde: no cambian nada
+    webhook(c, sub_event(uid, "active", "pri_normal", "2026-12-01T10:00:00Z", "evt_1"))
+    webhook(c, sub_event(uid, "active", "pri_pro", "2026-12-02T10:00:00Z", "evt_2"))
+    assert c.get("/api/v1/me", headers=auth).json()["plan"] == "pro"
+    webhook(c, sub_event(uid, "active", "pri_normal", "2026-11-30T10:00:00Z", "evt_old"))
+    assert c.get("/api/v1/me", headers=auth).json()["plan"] == "pro"
+    # no se puede borrar la cuenta con la suscripción activa
+    assert c.post("/api/v1/account/delete", headers=H, json={"password": "secreto123"}).status_code == 409
+    # cancelada: vuelve a Gratis (1 sesión) con 3 subidas → solo lectura y fecha de borrado
+    webhook(c, sub_event(uid, "canceled", "pri_pro", "2026-12-05T10:00:00Z", "evt_3"))
+    me = c.get("/api/v1/me", headers=auth).json()
+    assert me["plan"] == "free" and me["over_limit"] and me["delete_after"]
+    assert upload(c, auth, stem="session-20261210-210000").status_code == 402
+    store = app.state.storage
+    with app.state.sessionmaker() as db:
+        assert service.cleanup(s, db, store)["deleted_over_limit"] == 0          # aún en gracia
+        later = utcnow() + timedelta(days=s.grace_days + 1)
+        assert service.cleanup(s, db, store, now=later)["deleted_over_limit"] == 2
+        left = db.query(CloudSession).all()
+        assert [x.stem for x in left] == ["session-20261203-210000"]            # se queda la más reciente
+        user = db.get(User, uid)
+        assert user.over_limit_since is None
+    assert len(list((Path(s.local_storage_dir) / "u" / uid).iterdir())) == 1
+    # ya sin suscripción activa se puede borrar la cuenta (y sus archivos). La limpieza «60 días
+    # después» también caducó la sesión del navegador: se vuelve a entrar.
+    c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
+    assert c.post("/api/v1/account/delete", headers=H, json={"password": "secreto123"}).status_code == 200
+    assert not (Path(s.local_storage_dir) / "u" / uid).exists()
+
+
+def test_stale_uploads_are_cleaned(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = c.post("/api/v1/sessions", headers=auth, json={"stem": "session-a", "session": session_json(),
+                                                     "files": {"peaks": {"size": 10}}})
+    assert r.status_code == 200
+    with app.state.sessionmaker() as db:
+        assert service.cleanup(s, db, app.state.storage)["stale_uploads"] == 0
+        out = service.cleanup(s, db, app.state.storage, now=utcnow() + timedelta(hours=s.stale_upload_hours + 1))
+        assert out["stale_uploads"] == 1
+
+
+def test_complete_requires_all_files(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    r = c.post("/api/v1/sessions", headers=auth, json={"stem": "session-a", "session": session_json(),
+                                                     "files": {"peaks": {"size": 10}}}).json()
+    assert c.post(f"/api/v1/sessions/{r['id']}/complete", headers=auth).status_code == 409
+    t = r["uploads"]["peaks"]
+    assert c.put(t["url"], content=b"x" * 11, headers=t["headers"]).status_code == 400   # tamaño distinto
+    assert c.put(t["url"], content=b"x" * 10, headers={"Content-Type": "text/plain"}).status_code == 400
+    assert c.put(t["url"], content=b"x" * 10, headers=t["headers"]).status_code == 200
+    assert c.post(f"/api/v1/sessions/{r['id']}/complete", headers=auth).status_code == 200
+
+
+def test_app_tokens_revocable(env):
+    s, app, c = env
+    register(c)
+    auth = app_token(c)
+    toks = c.get("/api/v1/tokens").json()["tokens"]
+    assert len(toks) == 1 and toks[0]["name"] == "PC"
+    assert c.delete(f"/api/v1/tokens/{toks[0]['id']}", headers=H).status_code == 200
+    assert TestClient(app).get("/api/v1/me", headers=auth).status_code == 401
+
+
+def test_s3_storage_presigned_urls():
+    pytest.importorskip("boto3")
+    from rkbx_cloud.storage import S3Storage
+    st = S3Storage("https://cuenta.r2.cloudflarestorage.com", "rkbx", "auto", "AK", "SK")
+    up = st.upload_target("u/1/2/audio.flac", "audio/flac", 100, 600)
+    assert up["method"] == "PUT" and up["headers"] == {"Content-Type": "audio/flac"}
+    assert up["url"].startswith("https://cuenta.r2.cloudflarestorage.com/rkbx/u/1/2/audio.flac?")
+    assert "X-Amz-Signature=" in up["url"] and "X-Amz-Expires=600" in up["url"]
+    down = st.download_url("u/1/2/audio.flac", 3600, "audio/flac", "s.flac")
+    assert "response-content-disposition=attachment" in down and "X-Amz-Expires=3600" in down
+
+
+def test_two_devices_max(env):
+    # Decisión del usuario: la cuenta solo se activa en 2 PCs con la app; el tercero se rechaza,
+    # el mismo PC puede volver a entrar sin ocupar otro hueco y desconectar libera el hueco.
+    s, app, c = env
+    register(c)
+
+    def login(device):
+        return c.post("/api/v1/auth/token", json={"email": "dj@example.com", "password": "secreto123",
+                                                 "device_id": device})
+    assert login("pc-1").status_code == 200
+    assert login("pc-2").status_code == 200
+    third = login("pc-3")
+    assert third.status_code == 409 and "2 equipos" in third.json()["error"]
+    again = login("pc-1")                                       # mismo PC: sustituye su conexión
+    assert again.status_code == 200
+    toks = c.get("/api/v1/tokens").json()
+    assert toks["max_devices"] == 2 and len(toks["tokens"]) == 2
+    # el navegador no cuenta
+    c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
+    pc2 = next(t for t in c.get("/api/v1/tokens").json()["tokens"])
+    assert c.delete(f"/api/v1/tokens/{pc2['id']}", headers=H).status_code == 200
+    assert login("pc-3").status_code == 200

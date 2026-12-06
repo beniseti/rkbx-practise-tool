@@ -35,6 +35,7 @@ Rekordbox no tiene API de plugins. La app es un programa independiente con una v
 | Crossfader | Desactivado por defecto; activable en JSON |
 | Quién manda en las luces | El deck con el fader más alto; si hay empate, el último que entró |
 | Luces | UDP al ESP32 con los efectos preprogramados. Se une a la Wi-Fi de casa (predeterminada) y, si no conecta, crea su propia Wi-Fi |
+| Nube (de pago) | La app es gratis y funciona en local sin cuenta; se vende el **almacenamiento y la consulta** de las sesiones en la nube. Servidor propio en `cloud/` (Python FastAPI). Ver sección 17 |
 
 Identificadores de código en inglés; textos de la interfaz en español.
 
@@ -73,9 +74,11 @@ rkbx-practise-tool/
 │  ├─ detection/          # volumen efectivo, transiciones, fader cuts, bass swaps
 │  ├─ history/            # grabación y guardado de sesiones
 │  ├─ ui/                 # PySide6
-│  └─ lights/             # FASE FUTURA: solo puntos de enganche y formato de comando propuesto
+│  ├─ lights/             # luces (ESP32), ver sección 11
+│  └─ cloud/              # cliente de la nube (login, subida en 3 pasos; solo biblioteca estándar)
 ├─ tools/
 │  └─ offset_detect/      # detector de offsets propio (enfoque de rb_offset_detect, rkbx_wave)
+├─ cloud/                 # servidor web de pago (FastAPI): cuentas, planes, subida, revisión, enlaces (sección 17)
 ├─ esp32/
 │  ├─ rkbx_lights/        # firmware PlatformIO (ESP32-WROOM-32D): main.cpp, lights_core, config.h
 │  └─ test_host/          # pruebas del núcleo de efectos en el PC (g++)
@@ -163,6 +166,8 @@ Claves añadidas durante la implementación:
 - `detection.bass_swap_bar_tolerance_beats`: tolerancia (en beats) para considerar que un bass swap cae en inicio de compás/frase.
 - `detection.default_bpm`: BPM supuesto si un deck no informa BPM (para convertir beats a segundos).
 - `ui.always_on_top`, `ui.start_compact`, `ui.theme` (`material` por defecto, `rekordbox` o `system`), `ui.language` (`es`/`en`), `ui.module` (`all`/`practice`/`lights`), `ui.light_view` (panel lateral de luces).
+- `audio.max_duration_s` (10800 = 3 h; decisión del usuario: «límite de sesión de 3 h, igual que Rekordbox»): la grabación se para sola al llegar (`limit_reached`; sin audio, por el reloj) y la ventana avisa en los últimos 5 min. 0 = sin límite.
+- `cloud.url` (servidor; `null` = sin nube), `cloud.auto_upload` (subir cada sesión al parar la grabación), `cloud.credentials_file` (`config/cloud.local.json`: token de la app, identificador del PC y sesiones subidas; fuera de git, como todo `config/*.local.json`).
 - `audio.*`: `enabled`, `device` (parte del nombre; `null` = salida predeterminada), `loopback` (salida o entrada), `sample_rate`, `channels`, `format` (`flac`/`wav`/`ogg`), `block_ms`, `peaks_per_s`, `auto_stop_silence_s` (300), `silence_threshold_db` (−50), `review_http_port` (8766).
 
 **Ajustes propios (`config/config.local.json`, fuera de git):** lo que se cambia desde la ventana (latencia, tiras, idioma, tema, panel de luces…) se guarda ahí con `config.save_value`, y `load_config` lo mezcla encima de `config.json`. Motivo (visto en real): la app escribía en `config.json` y el `git pull` del usuario chocaba con sus cambios. `python -m rkbx_practice config from-stash` pasa a `config.local.json` lo que el usuario tenía cambiado en un `git stash` (diferencias respecto a la versión de la que partía).
@@ -426,3 +431,25 @@ Comprobar la licencia de cada repositorio antes de reutilizar código. (Hasta ah
 - Validado en Windows real con Rekordbox 7.2.3: biblioteca, ventana PySide6, tachado y sugerencias en vivo; offsets de BPM, posición, ruta ANLZ, fader (controladora) y EQ de graves para los decks 1 y 2.
 - Audio de la sesión y página de revisión implementados (probados con dobles de prueba y en navegador sin audio real de la controladora). Falta: `audio test` con la DDJ-FLX4 en Windows.
 - **Siguiente paso:** grabar una sesión real (con audio) (transición normal, corte seco, fader cuts y bass swap), comparar el resumen de `history show` con lo que hizo el usuario y ajustar umbrales de `detection`.
+
+## 17. Nube (servidor de pago en `cloud/`)
+
+Decisiones del usuario (diciembre 2026):
+
+- **Modelo**: el usuario aporta su propia licencia de Rekordbox; la app sigue gratis y con todo en local. Se cobra el **almacenamiento en la nube y la consulta** de las sesiones (audio + datos).
+- **Planes**: Gratis 1 sesión · Normal 10 · Pro 50, **pago mensual** con **Paddle** (merchant of record: IVA de la UE). Los precios **nunca pueden ser inferiores a lo que cuesta mantener el plan**: `plans.check_pricing` calcula el peor caso (todas las sesiones al máximo de tamaño × €/GB/mes + comisión de Paddle + fijos) y el servidor **no arranca** si un precio se queda corto (`python -m rkbx_cloud prices`). Precios por defecto 3,99 € y 7,99 € (configurables; a decidir por el usuario).
+- **Límite de sesión 3 h** (como Rekordbox): en la app (`audio.max_duration_s`) y en el servidor (lee la cabecera STREAMINFO del FLAC, sin descargarlo; si la duración real supera 3 h + 5 s se descarta la subida).
+- **Audio sin pérdida**: FLAC (un WAV se convierte a FLAC antes de subir; OGG con pérdida no se admite).
+- **Almacenamiento privado** con opción de **compartir de forma privada por enlace** (sin correo): enlace secreto revocable, caduca (máx. 30 días), máximo de visitas (50 por defecto), como mucho 5 activos por sesión, solo escucha, `noindex` y `Referrer-Policy: no-referrer`; el audio solo se sirve tras una visita contada (cookie firmada). Motivo legal: almacenamiento para uso individual (no plataforma pública como SoundCloud, que necesita licencias); textos legales en `cloud/rkbx_cloud/web/terms.html` y `privacy.html` como **borradores** a revisar por un abogado.
+- **La cuenta se activa en 2 dispositivos como mucho**: solo cuentan los PCs con la app (el navegador no); un tercero se **rechaza** («desconecta uno en Mi cuenta»); cambiar de equipo es libre. Cada PC envía un `device_id` (en `config/cloud.local.json`, se conserva al salir) para que volver a entrar desde el mismo PC no ocupe otro hueco (`MAX_APP_DEVICES`).
+- **Al bajar de plan o dejar de pagar**: lo que sobra queda en solo lectura `GRACE_DAYS` (60) y luego se borran las sesiones más antiguas (se conservan las más recientes que quepan).
+- Tecnología elegida por el usuario: **Python FastAPI propio**, login propio (correo + contraseña, scrypt), PostgreSQL (SQLite en pruebas), audio en almacenamiento S3 (**Cloudflare R2** recomendado), Docker Compose con Caddy. Dependencias del servidor (solo en `cloud/`): fastapi, uvicorn, sqlalchemy, boto3, psycopg. La app de escritorio **no** tiene dependencias nuevas (cliente con urllib).
+
+Implementación:
+
+- `cloud/rkbx_cloud/`: `settings.py` (variables de entorno, `.env.example`), `plans.py`, `db.py` (User, AuthToken web/app/reset, Subscription, WebhookEvent, CloudSession, ShareLink), `security.py`, `storage.py` (`LocalStorage` con URLs firmadas HMAC servidas por `/storage/…`; `S3Storage` con URLs prefirmadas), `flac.py`, `paddle.py` (firma `Paddle-Signature`, portal del cliente, cambio de plan), `service.py` (cuotas, subida, enlaces, webhooks con orden por `occurred_at` e idempotencia, limpieza), `app.py` (rutas), `web/` (presentación provisional, «Mi cuenta», términos, privacidad). **Landing**: el usuario pasará la suya (moderna, negra, neón, con espectro de onda); `web/index.html` es provisional.
+- Subida en 3 pasos (inicio con cuota y límites → PUT de cada archivo a su URL → `complete` que comprueba tamaños y la duración del FLAC). Subidas abandonadas se borran a las 24 h.
+- La página de revisión es la misma que en el PC (`review/review.html`, ahora con **rutas relativas**): en la nube se sirve en `/r/` (dueño) y `/s/<token>/` (enlace).
+- App: `rkbx_practice/cloud/client.py`, CLI `cloud login|logout|status|upload|open`, ventana: Archivo → «Cuenta en la nube…» (`ui/cloud_dialog.py`) y Histórico → «☁ Subir a la nube» (las subidas marcan ☁ en la lista).
+- Tests: `tests/test_cloud.py` (servidor con TestClient) y `tests/test_cloud_client.py` (cliente contra uvicorn real); se saltan si falta FastAPI.
+- **Sin comprobar en real**: Paddle (sandbox), Cloudflare R2, PostgreSQL y la imagen Docker (aquí no hay servicio Docker). Ventana probada en Linux sin pantalla (offscreen).

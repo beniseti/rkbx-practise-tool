@@ -62,7 +62,13 @@
     "peaks_per_s": 20,
     "auto_stop_silence_s": 300,
     "silence_threshold_db": -50,
+    "max_duration_s": 10800,
     "review_http_port": 8766
+  },
+  "cloud": {
+    "url": null,
+    "auto_upload": false,
+    "credentials_file": "config/cloud.local.json"
   },
   "ui": {
     "always_on_top": true,

@@ -55,6 +55,7 @@ class AudioRecorder:
         self.level_db: float | None = None
         self.heard = False             # ya ha sonado algo
         self.auto_stopped = False      # se paró sola tras el silencio
+        self.limit_reached = False     # se paró sola al llegar a la duración máxima (3 h)
         self.discarded_frames = 0      # silencio final descartado
         self.skipped_frames = 0        # silencio inicial no grabado (hasta que suena algo)
         self._pending: list = []       # silencio aún sin escribir (int16)
@@ -71,6 +72,17 @@ class AudioRecorder:
     @property
     def seconds(self) -> float:
         return self.frames / self.cfg.sample_rate
+
+    @property
+    def max_frames(self) -> int:
+        return int(self.cfg.max_duration_s * self.cfg.sample_rate) if self.cfg.max_duration_s > 0 else 0
+
+    @property
+    def remaining_s(self) -> float | None:
+        """Segundos que quedan hasta la duración máxima (None = sin límite o aún no graba)."""
+        if not self.max_frames or self.started_wall is None:
+            return None
+        return max(0.0, (self.max_frames - self.frames - self._pending_frames) / self.cfg.sample_rate)
 
     @property
     def silence_s(self) -> float:
@@ -115,6 +127,8 @@ class AudioRecorder:
             "loopback": self.cfg.loopback,
             "padded_s": round(self.padded_frames / self.cfg.sample_rate, 3),
             "auto_stopped": self.auto_stopped,
+            "limit_reached": self.limit_reached,
+            "max_duration_s": self.cfg.max_duration_s or None,
             "discarded_silence_s": round(self.discarded_frames / self.cfg.sample_rate, 3),
             "skipped_leading_s": round(self.skipped_frames / self.cfg.sample_rate, 3),
             "peaks_file": peaks_file,
@@ -190,14 +204,28 @@ class AudioRecorder:
                 self.started_wall = now - len(data) / sr
             behind = (now - self.started_wall) * sr - (self.frames + self._pending_frames + len(data))
             if behind > MAX_DRIFT_S * sr:
-                gap = np.zeros((int(behind), self.cfg.channels), dtype=np.float32)
+                gap = self._trim(np.zeros((int(behind), self.cfg.channels), dtype=np.float32))
                 self.padded_frames += len(gap)
                 self._feed(writer, gap)
-            self._feed(writer, data)
+            self._feed(writer, self._trim(data))
+            if self.max_frames and self.frames + self._pending_frames >= self.max_frames:
+                # Duración máxima (3 h, como Rekordbox): se para sola; lo grabado se conserva.
+                self.limit_reached = True
+                log.info("Grabación parada: duración máxima (%.0f s)", self.cfg.max_duration_s)
+                self._stop.set()
+
+    def _trim(self, block):
+        """Recorta el bloque para no pasar de la duración máxima."""
+        if not self.max_frames:
+            return block
+        left = self.max_frames - self.frames - self._pending_frames
+        return block[:max(0, left)]
 
     def _feed(self, writer, block) -> None:
         """Escribe el bloque, o lo guarda aparte si es silencio tras haber sonado algo."""
         import numpy as np
+        if not len(block):
+            return
         peak = float(np.abs(block).max()) if len(block) else 0.0
         self.level_db = 20 * math.log10(peak) if peak > 1e-5 else -100.0
         loud = self.level_db >= self.cfg.silence_threshold_db

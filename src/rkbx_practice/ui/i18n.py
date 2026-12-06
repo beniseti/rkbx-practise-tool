@@ -355,6 +355,48 @@ EN: dict[str, str] = {
     "🔍 Buscar placas": "🔍 Find boards",
     "Nombre": "Name",
     "Va en la placa": "On board",
+    # --- duración máxima y nube ---
+    "Grabación parada sola: duración máxima de {h:g} h": "Recording stopped automatically: maximum length of {h:g} h",
+    " · se para en {m} min": " · stops in {m} min",
+
+    "Cuenta en la &nube…": "&Cloud account…",
+    "☁ Subir a la nube": "☁ Upload to the cloud",
+    "Sube la sesión elegida (audio sin pérdida y marcas) a tu cuenta para revisarla en cualquier navegador o compartirla de forma privada":
+        "Uploads the selected session (lossless audio and markers) to your account to review it in any browser or share it privately",
+    "Preparando…": "Preparing…",
+    "Ya estaba en la nube.": "It was already in the cloud.",
+    "Subida.": "Uploaded.",
+    "Revisar en la web": "Review on the web",
+    "No se pudo subir: {error}": "Could not upload: {error}",
+    "No se subió a la nube: no has iniciado sesión (Archivo → Cuenta en la nube…)":
+        "Not uploaded to the cloud: you are not signed in (File → Cloud account…)",
+    "Nube: {text}": "Cloud: {text}",
+    "Sesión subida a la nube: {url}": "Session uploaded to the cloud: {url}",
+    "No se pudo subir a la nube: {error}": "Could not upload to the cloud: {error}",
+    "Ya se está subiendo otra sesión; sube esta desde el Histórico.":
+        "Another session is already uploading; upload this one from the History.",
+    "Cuenta en la nube": "Cloud account",
+    "Sube tus sesiones grabadas para revisarlas desde cualquier navegador y compartirlas de forma privada. La app sigue funcionando igual sin cuenta.":
+        "Upload your recorded sessions to review them from any browser and share them privately. The app works the same without an account.",
+    "Servidor": "Server",
+    "Correo": "Email",
+    "Contraseña": "Password",
+    "Subir cada sesión al parar la grabación": "Upload each session when recording stops",
+    "Entrar": "Sign in",
+    "Salir de la cuenta": "Sign out",
+    "🌐 Abrir mi cuenta": "🌐 Open my account",
+    "Plan, sesiones en la nube, enlaces para compartir y pagos": "Plan, cloud sessions, share links and payments",
+    "Entrar con otra cuenta": "Sign in with another account",
+    "Conectado como {email} · plan {plan} · {used} de {max} sesiones · hasta {h:g} h cada una":
+        "Signed in as {email} · {plan} plan · {used} of {max} sessions · up to {h:g} h each",
+    "Tienes más sesiones de las que permite tu plan: no puedes subir más.":
+        "You have more sessions than your plan allows: you cannot upload more.",
+    "Comprobando la cuenta…": "Checking the account…",
+    "No se pudo comprobar la cuenta: {error}": "Could not check the account: {error}",
+    "Escribe el servidor, el correo y la contraseña.": "Enter the server, email and password.",
+    "Entrando…": "Signing in…",
+    "No se pudo entrar: {error}": "Could not sign in: {error}",
+    "Sesión cerrada en este PC.": "Signed out on this PC.",
 }
 
 

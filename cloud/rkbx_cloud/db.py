@@ -1,0 +1,148 @@
+"""Base de datos (SQLAlchemy): SQLite en desarrollo, PostgreSQL en producción."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String,
+                        Text, UniqueConstraint, create_engine, event)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def aware(dt: datetime | None) -> datetime | None:
+    """SQLite devuelve fechas sin zona: se tratan como UTC."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
+    paddle_customer_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Tiene más sesiones de las que permite su plan desde esta fecha (solo lectura; tras el
+    # periodo de gracia se borran las más antiguas).
+    over_limit_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    sessions: Mapped[list["CloudSession"]] = relationship(back_populates="user",
+                                                          cascade="all, delete-orphan")
+    tokens: Mapped[list["AuthToken"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    subscriptions: Mapped[list["Subscription"]] = relationship(back_populates="user",
+                                                               cascade="all, delete-orphan")
+
+
+class AuthToken(Base):
+    """Sesión del navegador (`web`, en cookie) o conexión de la app de escritorio (`app`)."""
+    __tablename__ = "auth_tokens"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(8))      # web | app | reset
+    name: Mapped[str | None] = mapped_column(String(120))
+    device_id: Mapped[str | None] = mapped_column(String(64))   # identificador del PC (app)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    user: Mapped[User] = relationship(back_populates="tokens")
+
+
+class Subscription(Base):
+    """Suscripción de Paddle (se actualiza con los webhooks)."""
+    __tablename__ = "subscriptions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)     # id de Paddle (sub_…)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24))
+    plan: Mapped[str | None] = mapped_column(String(16))
+    price_ids: Mapped[list] = mapped_column(JSON, default=list)
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scheduled_change: Mapped[str | None] = mapped_column(String(24))
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    user: Mapped[User] = relationship(back_populates="subscriptions")
+
+
+class WebhookEvent(Base):
+    """Eventos de Paddle ya procesados (Paddle puede repetir el envío)."""
+    __tablename__ = "webhook_events"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CloudSession(Base):
+    __tablename__ = "sessions"
+    __table_args__ = (UniqueConstraint("user_id", "stem"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    stem: Mapped[str] = mapped_column(String(120))          # session-AAAAMMDD-HHMMSS
+    status: Mapped[str] = mapped_column(String(12), default="uploading")   # uploading | ready
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[str | None] = mapped_column(String(40))
+    ended_at: Mapped[str | None] = mapped_column(String(40))
+    source: Mapped[str | None] = mapped_column(String(300))
+    duration_s: Mapped[float | None] = mapped_column(Float)
+    tracks: Mapped[int] = mapped_column(Integer, default=0)
+    transitions: Mapped[int] = mapped_column(Integer, default=0)
+    data: Mapped[str] = mapped_column(Text)                 # JSON de la sesión (con rutas de la nube)
+    files: Mapped[dict] = mapped_column(JSON, default=dict)  # kind → {key, size, content_type}
+    total_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    user: Mapped[User] = relationship(back_populates="sessions")
+    shares: Mapped[list["ShareLink"]] = relationship(back_populates="session",
+                                                     cascade="all, delete-orphan")
+
+
+class ShareLink(Base):
+    """Enlace privado: secreto, revocable, con caducidad y máximo de visitas."""
+    __tablename__ = "share_links"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_views: Mapped[int] = mapped_column(Integer)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(String(120))
+    session: Mapped[CloudSession] = relationship(back_populates="shares")
+
+
+def make_engine(url: str):
+    kw = {}
+    if url.startswith("sqlite"):
+        kw["connect_args"] = {"check_same_thread": False}
+        if url.startswith("sqlite:///") and not url.startswith("sqlite:///:memory:"):
+            from pathlib import Path
+            Path(url[len("sqlite:///"):]).parent.mkdir(parents=True, exist_ok=True)
+    if url == "sqlite://" or url.startswith("sqlite:///:memory:"):
+        from sqlalchemy.pool import StaticPool
+        kw["poolclass"] = StaticPool
+    engine = create_engine(url, **kw)
+    if url.startswith("sqlite"):
+        @event.listens_for(engine, "connect")
+        def _fk(dbapi_conn, _rec):   # borrado en cascada en SQLite
+            dbapi_conn.execute("PRAGMA foreign_keys=ON")
+    return engine
+
+
+def make_sessionmaker(engine):
+    Base.metadata.create_all(engine)
+    return sessionmaker(engine, expire_on_commit=False)

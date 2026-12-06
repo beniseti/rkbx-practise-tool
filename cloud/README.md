@@ -1,0 +1,102 @@
+# Servidor web (nube)
+
+Servicio de pago para **guardar en la nube** las sesiones grabadas con la app, **revisarlas** en
+cualquier navegador y **compartirlas de forma privada** por enlace. La app de escritorio sigue
+siendo gratuita y funciona igual sin cuenta: lo que se vende es el almacenamiento y la consulta.
+
+Decisiones del usuario:
+
+| Tema | Decisión |
+|---|---|
+| Tecnología | Python + FastAPI, login propio, PostgreSQL (SQLite en pruebas), audio en almacenamiento S3 (Cloudflare R2) |
+| Planes | Gratis 1 sesión · Normal 10 · Pro 50, **pago mensual** |
+| Precios | Nunca por debajo de lo que cuesta mantener el plan: el servidor **no arranca** si un precio se queda corto (`python -m rkbx_cloud prices`) |
+| Pagos | **Paddle** (merchant of record: cobra y declara el IVA de cada país) |
+| Duración | Máximo **3 h** por sesión (como Rekordbox), comprobado en la app y en el servidor (lee la cabecera del FLAC) |
+| Audio | **Sin pérdida** (FLAC; un WAV se convierte a FLAC antes de subir; OGG no se admite) |
+| Privacidad | Almacenamiento **privado**. Compartir solo por **enlace privado con límites** (sin correo) |
+| Equipos | La cuenta se activa en **2 PCs** con la app como mucho; el tercero se rechaza; el navegador no cuenta |
+
+## Qué hace
+
+- **Cuentas**: correo + contraseña (scrypt). Cookie de sesión en el navegador; la app de escritorio
+  recibe un token propio (se ve y se revoca en «Mi cuenta»). Términos aceptados al registrarse.
+- **2 equipos por cuenta** (decisión del usuario): como mucho `MAX_APP_DEVICES` (2) PCs con la app
+  conectados a la vez; el tercero se rechaza («desconecta uno en Mi cuenta»). Cada PC manda un
+  identificador propio (`device_id`), así volver a entrar desde el mismo PC no ocupa otro hueco.
+  El navegador no cuenta. Cambiar de equipo es libre.
+- **Planes y cuota**: el plan sale de la suscripción de Paddle (o de `set-plan` del administrador).
+  Si el usuario baja de plan o deja de pagar y tiene más sesiones de las que caben, quedan en **solo
+  lectura** durante `GRACE_DAYS` (60) y después se borran las más antiguas (se conservan las más
+  recientes que quepan). La web avisa con la fecha.
+- **Subida** (desde la app): 1) `POST /api/v1/sessions` (cuota, 3 h, tamaños) → URLs firmadas;
+  2) `PUT` de cada archivo (con R2 va directo al almacenamiento: el servidor no mueve el audio);
+  3) `POST /api/v1/sessions/<id>/complete` (comprueba tamaños y la duración real del FLAC).
+  Subidas abandonadas se borran a las 24 h.
+- **Revisión** (`/r/`): la misma página que en el PC (`src/rkbx_practice/review/review.html`, con
+  rutas relativas): forma de onda, transiciones, fader cuts, bass swaps, faders y EQ por deck.
+  El audio se escucha desde una URL firmada que caduca.
+- **Enlaces privados** (`/s/<token>/`): secretos (256 bits), revocables, caducan (máx. 30 días),
+  máximo de visitas (50 por defecto, máx. 200), como mucho 5 activos por sesión, solo escucha
+  (sin botón de descarga), `noindex`, `Referrer-Policy: no-referrer`. El audio solo se sirve tras
+  una visita contada (cookie firmada), así un enlace agotado no sirve para descargar.
+- **RGPD**: descargar mis datos (JSON), borrar la cuenta (borra todos sus archivos; antes hay que
+  cancelar la suscripción), descargar el audio propio sesión a sesión.
+- **Seguridad**: protección CSRF (cabecera `X-Requested-With: rkbx` en peticiones con cookie),
+  límite de intentos por IP en login/registro/enlaces, cabeceras `nosniff`, `X-Frame-Options`.
+
+## Probar en local
+
+```bash
+pip install -e "./cloud[dev]"          # o: pip install fastapi uvicorn sqlalchemy boto3 httpx
+cd cloud
+python -m rkbx_cloud serve --port 8000  # SQLite y archivos en cloud/data/ (SECRET_KEY temporal)
+```
+
+Abre http://127.0.0.1:8000, crea una cuenta y, en la app: Archivo → «Cuenta en la nube…» con
+servidor `http://127.0.0.1:8000` (o `python -m rkbx_practice cloud login --url http://127.0.0.1:8000`).
+
+Tests (desde la raíz del repositorio): `pytest tests/test_cloud.py tests/test_cloud_client.py`.
+
+## Desplegar
+
+1. Servidor en la UE (cualquier VPS con Docker) y un dominio.
+2. **Cloudflare R2**: crea un bucket (jurisdicción UE) y un token de API con permiso de lectura y
+   escritura en ese bucket → `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
+   No hace falta CORS (la app sube con PUT fuera del navegador y el reproductor usa `<audio>`).
+3. **Paddle** (empieza en *sandbox*):
+   - Catálogo: un producto con dos precios mensuales (Normal y Pro) → `PADDLE_PRICE_NORMAL`,
+     `PADDLE_PRICE_PRO`. Los importes deben coincidir con `PRICE_NORMAL_EUR` y `PRICE_PRO_EUR`.
+   - Developer tools → Authentication: un *client-side token* (`PADDLE_CLIENT_TOKEN`) y una API key
+     con permiso de suscripciones y de portal del cliente (`PADDLE_API_KEY`).
+   - Notifications: destino `https://TU-DOMINIO/api/paddle/webhook` con los eventos
+     `subscription.*` → su secreto en `PADDLE_WEBHOOK_SECRET`.
+   - Checkout → *Default payment link*: `https://TU-DOMINIO/cuenta` (Paddle tiene que aprobar el dominio).
+4. Copia `.env.example` a `cloud/.env`, rellénalo y comprueba los precios:
+   `python -m rkbx_cloud prices`.
+5. `docker compose -f cloud/docker-compose.yml --env-file cloud/.env up -d --build`
+   (servidor + PostgreSQL + Caddy con HTTPS automático).
+6. Revisa con un abogado `web/terms.html` y `web/privacy.html` (son borradores con huecos entre
+   corchetes) antes de abrir el registro.
+
+## Administración
+
+```bash
+python -m rkbx_cloud prices                    # coste máximo de cada plan frente a su precio
+python -m rkbx_cloud cleanup                   # limpieza (el servidor ya la hace cada 6 h)
+python -m rkbx_cloud set-plan CORREO pro       # plan a mano (free|normal|pro; auto = el de Paddle)
+python -m rkbx_cloud reset-password CORREO     # sin correo configurado
+```
+
+## Configuración
+
+Todo por variables de entorno: ver `.env.example` (precios, límites, almacenamiento, Paddle, SMTP).
+El correo (SMTP) es opcional y solo sirve para «He olvidado la contraseña».
+
+## Pendiente de comprobar en real
+
+- Pagos con Paddle *sandbox* (checkout, webhooks, portal y cambio de plan): implementado según su
+  documentación y probado con webhooks firmados de prueba, sin cuenta real.
+- Cloudflare R2 (URLs prefirmadas generadas con boto3 y probadas sin red), PostgreSQL y la imagen
+  Docker (no se pudo construir aquí: sin servicio Docker).
+- Esquema de base de datos creado con `create_all`; para cambios futuros convendrá Alembic.

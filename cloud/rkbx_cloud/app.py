@@ -1,0 +1,740 @@
+"""Servidor web (FastAPI).
+
+Rutas principales:
+
+- Páginas: ``/`` (presentación, planes, entrar/crear cuenta), ``/cuenta`` (plan, sesiones,
+  enlaces, conexiones de la app), ``/r/`` (revisión de mis sesiones), ``/s/<token>/`` (sesión
+  compartida por enlace privado), ``/terminos`` y ``/privacidad``.
+- API para la app de escritorio y la web: ``/api/v1/…`` (ver README).
+- Webhook de Paddle: ``/api/paddle/webhook``.
+- ``/storage/<clave>``: subidas y descargas firmadas cuando el almacenamiento es local.
+
+Autenticación: cookie ``rkbx_session`` (navegador) o ``Authorization: Bearer <token>`` (app de
+escritorio). Las peticiones que cambian algo con cookie deben llevar ``X-Requested-With: rkbx``
+(un formulario de otra web no puede añadir esa cabecera: protege de CSRF).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import unquote
+
+from fastapi import FastAPI, Request
+from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Response,
+                               StreamingResponse)
+from sqlalchemy import select
+
+from . import mail, paddle, service
+from .db import AuthToken, CloudSession, ShareLink, User, make_engine, make_sessionmaker, utcnow, aware
+from .plans import FREE, ORDER, check_pricing, plans
+from .security import (MIN_PASSWORD, RateLimiter, check_sign, hash_password, new_token, sign,
+                       token_hash, verify_password)
+from .service import ServiceError
+from .settings import Settings
+from .storage import LocalStorage, Storage, make_storage, valid_key
+
+log = logging.getLogger(__name__)
+
+WEB = Path(__file__).with_name("web")
+COOKIE = "rkbx_session"
+CSRF_HEADER = "x-requested-with"
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
+CHUNK = 1024 * 1024
+
+
+def create_app(settings: Settings | None = None, storage: Storage | None = None,
+               check_prices: bool = True) -> FastAPI:
+    s = settings or Settings.from_env()
+    s.ensure_secret()
+    if check_prices:
+        problems = check_pricing(s)
+        if problems:
+            raise RuntimeError("Precios no válidos:\n  " + "\n  ".join(problems))
+    engine = make_engine(s.database_url)
+    Session_ = make_sessionmaker(engine)
+    store = storage or make_storage(s)
+    limiter = RateLimiter()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        # Limpieza periódica (subidas abandonadas, sesiones que sobran tras el periodo de gracia…)
+        if s.cleanup_interval_h > 0:
+            def _loop():
+                while True:
+                    time.sleep(s.cleanup_interval_h * 3600)
+                    try:
+                        with Session_() as db:
+                            log.info("Limpieza: %s", service.cleanup(s, db, store))
+                    except Exception:  # noqa: BLE001
+                        log.exception("Limpieza")
+            threading.Thread(target=_loop, name="cleanup", daemon=True).start()
+        yield
+
+    app = FastAPI(title="rkbx-practice cloud", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
+    app.state.settings, app.state.storage, app.state.sessionmaker = s, store, Session_
+
+    # ------------------------------------------------------------ utilidades
+    def client_ip(request: Request) -> str:
+        if s.trust_proxy:
+            fwd = request.headers.get("x-forwarded-for")
+            if fwd:
+                return fwd.split(",")[0].strip()
+        return request.client.host if request.client else "?"
+
+    def limit(request: Request, bucket: str, n: int, per_s: float) -> None:
+        if not limiter.allow(bucket, client_ip(request), n, per_s):
+            raise ServiceError(429, "Demasiados intentos. Espera un poco.")
+
+    def err(status: int, message: str, **extra) -> JSONResponse:
+        return JSONResponse({"error": message, **extra}, status_code=status)
+
+    async def body_json(request: Request) -> dict:
+        try:
+            data = await request.json()
+        except Exception:  # noqa: BLE001
+            raise ServiceError(400, "JSON no válido")
+        if not isinstance(data, dict):
+            raise ServiceError(400, "JSON no válido")
+        return data
+
+    def page(name: str, status: int = 200) -> HTMLResponse:
+        return HTMLResponse((WEB / name).read_text(encoding="utf-8"), status_code=status)
+
+    def auth(request: Request, db, required: bool = True) -> User | None:
+        """Usuario de la petición (Bearer de la app o cookie del navegador)."""
+        tok, via_cookie = None, False
+        h = request.headers.get("authorization", "")
+        if h.lower().startswith("bearer "):
+            tok = h[7:].strip()
+        elif request.cookies.get(COOKIE):
+            tok, via_cookie = request.cookies[COOKIE], True
+        row = None
+        if tok:
+            row = db.scalar(select(AuthToken).where(AuthToken.token_hash == token_hash(tok)))
+            if row is not None and (row.kind not in ("web", "app") or
+                                    (row.expires_at and aware(row.expires_at) < utcnow())):
+                row = None
+        if row is None:
+            if required:
+                raise ServiceError(401, "Inicia sesión")
+            return None
+        if via_cookie and request.method not in ("GET", "HEAD") and \
+                request.headers.get(CSRF_HEADER) != "rkbx":
+            raise ServiceError(403, "Petición no permitida")
+        now = utcnow()
+        if row.last_used_at is None or now - aware(row.last_used_at) > timedelta(minutes=5):
+            row.last_used_at = now
+            db.commit()
+        return row.user
+
+    def set_login_cookie(resp: Response, db, user: User) -> None:
+        tok = new_token()
+        db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="web",
+                         expires_at=utcnow() + timedelta(days=s.web_session_days)))
+        db.commit()
+        resp.set_cookie(COOKIE, tok, max_age=s.web_session_days * 86400, httponly=True,
+                        secure=s.secure_cookies, samesite="lax", path="/")
+
+    def own_session(db, user: User, cs_id: str) -> CloudSession:
+        cs = db.get(CloudSession, cs_id)
+        if cs is None or cs.user_id != user.id or cs.status != "ready":
+            raise ServiceError(404, "No existe")
+        return cs
+
+    # ------------------------------------------------------------ middleware
+    @app.middleware("http")
+    async def headers_and_db(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except ServiceError as exc:
+            response = err(exc.status, exc.message, **exc.extra)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")   # el token del enlace no sale
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        p = request.url.path
+        if p.startswith(("/api/", "/r/", "/s/", "/cuenta", "/storage/")):
+            response.headers.setdefault("Cache-Control", "no-store")
+        if p.startswith(("/s/", "/r/", "/cuenta", "/storage/", "/api/")):
+            response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+        return response
+
+    @app.exception_handler(ServiceError)
+    async def service_error(_request: Request, exc: ServiceError):
+        return err(exc.status, exc.message, **exc.extra)
+
+    # ------------------------------------------------------------ páginas
+    @app.get("/", response_class=HTMLResponse)
+    def index():
+        return page("index.html")
+
+    @app.get("/cuenta", response_class=HTMLResponse)
+    def account_page(request: Request):
+        with Session_() as db:
+            if auth(request, db, required=False) is None:
+                return RedirectResponse("/?entrar=1", status_code=303)
+        return page("account.html")
+
+    @app.get("/terminos", response_class=HTMLResponse)
+    def terms():
+        return page("terms.html")
+
+    @app.get("/privacidad", response_class=HTMLResponse)
+    def privacy():
+        return page("privacy.html")
+
+    @app.get("/static/{name}")
+    def static(name: str):
+        types = {"style.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8"}
+        if name not in types:
+            raise ServiceError(404, "No existe")
+        return Response((WEB / name).read_bytes(), media_type=types[name],
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True}
+
+    @app.get("/robots.txt")
+    def robots():
+        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\n",
+                        media_type="text/plain")
+
+    def review_page(banner: str) -> HTMLResponse:
+        html = Path(s.review_html).read_text(encoding="utf-8")
+        html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
+        html = re.sub(r"(<body[^>]*>)", r"\1" + banner, html, count=1)
+        return HTMLResponse(html)
+
+    # ------------------------------------------------------------ API: cuenta
+    @app.get("/api/v1/plans")
+    def api_plans():
+        return {"plans": service.plans_public(s), "max_session_s": s.max_session_s,
+                "grace_days": s.grace_days}
+
+    @app.post("/api/v1/auth/register")
+    async def register(request: Request):
+        limit(request, "auth", 20, 600)
+        data = await body_json(request)
+        email = str(data.get("email") or "").strip().lower()
+        password = str(data.get("password") or "")
+        if not EMAIL_RE.match(email):
+            raise ServiceError(400, "Correo no válido")
+        if len(password) < MIN_PASSWORD:
+            raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+        if data.get("accept_terms") is not True:
+            raise ServiceError(400, "Hay que aceptar los términos de uso y la política de privacidad")
+        with Session_() as db:
+            if db.scalar(select(User).where(User.email == email)) is not None:
+                raise ServiceError(409, "Ya existe una cuenta con ese correo")
+            user = User(email=email, password_hash=hash_password(password), terms_accepted_at=utcnow())
+            db.add(user)
+            db.commit()
+            resp = JSONResponse({"ok": True}, status_code=201)
+            set_login_cookie(resp, db, user)
+            return resp
+
+    def check_login(db, data: dict) -> User:
+        email = str(data.get("email") or "").strip().lower()
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None or not verify_password(str(data.get("password") or ""), user.password_hash):
+            raise ServiceError(401, "Correo o contraseña incorrectos")
+        return user
+
+    @app.post("/api/v1/auth/login")
+    async def login(request: Request):
+        limit(request, "auth", 20, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = check_login(db, data)
+            resp = JSONResponse({"ok": True})
+            set_login_cookie(resp, db, user)
+            return resp
+
+    @app.post("/api/v1/auth/token")
+    async def app_token(request: Request):
+        """Conexión de la app de escritorio: devuelve un token (se puede revocar desde la web)."""
+        limit(request, "auth", 20, 600)
+        data = await body_json(request)
+        device = str(data.get("device_id") or "")[:64] or None
+        with Session_() as db:
+            user = check_login(db, data)
+            apps = [t for t in user.tokens if t.kind == "app"]
+            same = [t for t in apps if device and t.device_id == device]
+            for t in same:                       # el mismo PC vuelve a entrar: no ocupa otro hueco
+                db.delete(t)
+            if len(apps) - len(same) >= s.max_app_devices:
+                raise ServiceError(409, f"Ya tienes {s.max_app_devices} equipos conectados a esta cuenta. "
+                                        "Desconecta uno en «Mi cuenta» (en la web) y vuelve a intentarlo.",
+                                   max_devices=s.max_app_devices)
+            tok = new_token()
+            db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="app", device_id=device,
+                             name=str(data.get("name") or "App de escritorio")[:120]))
+            db.commit()
+            return {"token": tok, "account": service.account_info(s, db, user)}
+
+    @app.post("/api/v1/auth/logout")
+    def logout(request: Request):
+        with Session_() as db:
+            h = request.headers.get("authorization", "")
+            tok = h[7:].strip() if h.lower().startswith("bearer ") else request.cookies.get(COOKIE)
+            if tok:
+                row = db.scalar(select(AuthToken).where(AuthToken.token_hash == token_hash(tok)))
+                if row is not None:
+                    db.delete(row)
+                    db.commit()
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+    @app.post("/api/v1/auth/password")
+    async def change_password(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            if not verify_password(str(data.get("old") or ""), user.password_hash):
+                raise ServiceError(401, "La contraseña actual no es correcta")
+            new = str(data.get("new") or "")
+            if len(new) < MIN_PASSWORD:
+                raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+            user.password_hash = hash_password(new)
+            db.commit()
+            return {"ok": True}
+
+    @app.post("/api/v1/auth/forgot")
+    async def forgot(request: Request):
+        limit(request, "auth", 10, 600)
+        data = await body_json(request)
+        if not mail.enabled(s):
+            raise ServiceError(503, "La recuperación por correo no está disponible: escribe al "
+                                    "administrador para restablecer la contraseña")
+        email = str(data.get("email") or "").strip().lower()
+        with Session_() as db:
+            user = db.scalar(select(User).where(User.email == email))
+            if user is not None:
+                tok = new_token()
+                db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="reset",
+                                 expires_at=utcnow() + timedelta(hours=1)))
+                db.commit()
+                mail.send(s, email, "Restablecer la contraseña",
+                          f"Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n"
+                          f"{s.base_url}/?reset={tok}\n\nSi no lo has pedido tú, ignora este correo.")
+        return {"ok": True}     # misma respuesta exista o no la cuenta
+
+    @app.post("/api/v1/auth/reset")
+    async def reset(request: Request):
+        limit(request, "auth", 20, 600)
+        data = await body_json(request)
+        new = str(data.get("password") or "")
+        if len(new) < MIN_PASSWORD:
+            raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+        with Session_() as db:
+            row = db.scalar(select(AuthToken).where(
+                AuthToken.token_hash == token_hash(str(data.get("token") or "")), AuthToken.kind == "reset"))
+            if row is None or aware(row.expires_at) < utcnow():
+                raise ServiceError(400, "El enlace ha caducado")
+            user = row.user
+            user.password_hash = hash_password(new)
+            for t in list(user.tokens):          # cierra todas las sesiones abiertas
+                db.delete(t)
+            db.commit()
+            return {"ok": True}
+
+    @app.get("/api/v1/me")
+    def me(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            return service.account_info(s, db, user)
+
+    @app.get("/api/v1/tokens")
+    def tokens(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            return {"max_devices": s.max_app_devices, "tokens": [{"id": t.id, "name": t.name, "created_at": aware(t.created_at).isoformat(),
+                                "last_used_at": aware(t.last_used_at).isoformat() if t.last_used_at else None}
+                               for t in user.tokens if t.kind == "app"]}
+
+    @app.delete("/api/v1/tokens/{tok_id}")
+    def revoke_token(request: Request, tok_id: str):
+        with Session_() as db:
+            user = auth(request, db)
+            row = db.get(AuthToken, tok_id)
+            if row is None or row.user_id != user.id or row.kind != "app":
+                raise ServiceError(404, "No existe")
+            db.delete(row)
+            db.commit()
+            return {"ok": True}
+
+    @app.get("/api/v1/account/export")
+    def export(request: Request):
+        """Copia de los datos de la cuenta (RGPD). El audio se descarga sesión a sesión."""
+        with Session_() as db:
+            user = auth(request, db)
+            out = {"account": service.account_info(s, db, user),
+                   "created_at": aware(user.created_at).isoformat(),
+                   "sessions": [json.loads(cs.data or "{}") | {"cloud_id": cs.id}
+                                for cs in user.sessions if cs.status == "ready"]}
+            return JSONResponse(out, headers={"Content-Disposition": 'attachment; filename="mi-cuenta.json"'})
+
+    @app.post("/api/v1/account/delete")
+    async def delete_account(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            if not verify_password(str(data.get("password") or ""), user.password_hash):
+                raise ServiceError(401, "La contraseña no es correcta")
+            active = [x for x in user.subscriptions
+                      if x.status in paddle.ACTIVE_STATUSES and x.scheduled_change != "cancel"]
+            if active:
+                raise ServiceError(409, "Cancela antes la suscripción (Gestionar suscripción) y "
+                                        "vuelve a intentarlo")
+            store.delete_prefix(f"u/{user.id}/")
+            db.delete(user)
+            db.commit()
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+    # ------------------------------------------------------------ API: sesiones
+    @app.get("/api/v1/sessions")
+    def sessions(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            return {"sessions": service.list_sessions(db, user)}
+
+    @app.post("/api/v1/sessions")
+    async def begin_upload(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            return service.begin_upload(s, db, store, user, data)
+
+    @app.post("/api/v1/sessions/{cs_id}/complete")
+    def complete_upload(request: Request, cs_id: str):
+        with Session_() as db:
+            user = auth(request, db)
+            out = service.complete_upload(s, db, store, user, cs_id)
+            out["review_url"] = f"{s.base_url}/r/?s={cs_id}"
+            return out
+
+    @app.delete("/api/v1/sessions/{cs_id}")
+    def delete_session(request: Request, cs_id: str):
+        with Session_() as db:
+            user = auth(request, db)
+            cs = db.get(CloudSession, cs_id)
+            if cs is None or cs.user_id != user.id:
+                raise ServiceError(404, "No existe")
+            service.delete_session(s, db, store, user, cs)
+            return {"ok": True}
+
+    @app.get("/api/v1/sessions/{cs_id}/download/{kind}")
+    def download(request: Request, cs_id: str, kind: str):
+        """Descarga de los archivos propios (solo el dueño de la sesión)."""
+        with Session_() as db:
+            user = auth(request, db)
+            cs = own_session(db, user, cs_id)
+            if kind == "session":
+                data = json.loads(cs.data or "{}")
+                return JSONResponse(data, headers={
+                    "Content-Disposition": f'attachment; filename="{cs.stem}.json"'})
+            f = (cs.files or {}).get(kind)
+            if f is None:
+                raise ServiceError(404, "No existe")
+            ext = f["key"].rsplit(".", 1)[-1]
+            return RedirectResponse(store.download_url(f["key"], 600, f["content_type"],
+                                                       f"{cs.stem}.{ext}"), status_code=302)
+
+    # ------------------------------------------------------------ API: enlaces
+    @app.get("/api/v1/sessions/{cs_id}/shares")
+    def shares(request: Request, cs_id: str):
+        with Session_() as db:
+            user = auth(request, db)
+            cs = own_session(db, user, cs_id)
+            return {"shares": [service.share_public(s, x) for x in cs.shares],
+                    "limits": {"max_days": s.share_max_days, "default_days": s.share_default_days,
+                               "default_views": s.share_default_views, "max_views": s.share_max_views,
+                               "max_links": s.share_max_links_per_session}}
+
+    @app.post("/api/v1/sessions/{cs_id}/shares")
+    async def create_share(request: Request, cs_id: str):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            cs = own_session(db, user, cs_id)
+            link = service.create_share(s, db, cs, data.get("days"), data.get("max_views"), data.get("note"))
+            return JSONResponse(service.share_public(s, link), status_code=201)
+
+    @app.delete("/api/v1/shares/{share_id}")
+    def revoke_share(request: Request, share_id: str):
+        with Session_() as db:
+            user = auth(request, db)
+            link = db.get(ShareLink, share_id)
+            if link is None or link.session.user_id != user.id:
+                raise ServiceError(404, "No existe")
+            link.revoked_at = utcnow()
+            db.commit()
+            return {"ok": True}
+
+    # ------------------------------------------------------------ API: pagos
+    @app.get("/api/v1/billing/config")
+    def billing_config():
+        p = plans(s)
+        return {"enabled": bool(s.paddle_client_token and (s.paddle_price_normal or s.paddle_price_pro)),
+                "env": s.paddle_env, "client_token": s.paddle_client_token,
+                "prices": {k: p[k].paddle_price_id for k in ORDER if k != FREE}}
+
+    def active_sub(user: User):
+        return next((x for x in user.subscriptions if x.status in paddle.ACTIVE_STATUSES), None)
+
+    @app.post("/api/v1/billing/portal")
+    def billing_portal(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            if not (s.paddle_api_key and user.paddle_customer_id):
+                raise ServiceError(404, "No hay ninguna suscripción que gestionar")
+            subs = [x.id for x in user.subscriptions if x.status in paddle.ACTIVE_STATUSES]
+            try:
+                url = paddle.portal_url(s.paddle_env, s.paddle_api_key, user.paddle_customer_id, subs)
+            except Exception:  # noqa: BLE001
+                log.exception("Portal de Paddle")
+                raise ServiceError(502, "No se pudo abrir el portal de pagos. Inténtalo más tarde.")
+            if not url:
+                raise ServiceError(502, "No se pudo abrir el portal de pagos")
+            return {"url": url}
+
+    @app.post("/api/v1/billing/change")
+    async def billing_change(request: Request):
+        """Cambiar entre Normal y Pro con la suscripción ya activa (prorrateado por Paddle)."""
+        data = await body_json(request)
+        target = data.get("plan")
+        with Session_() as db:
+            user = auth(request, db)
+            sub = active_sub(user)
+            price = plans(s).get(target).paddle_price_id if target in (p for p in ORDER if p != FREE) else None
+            if sub is None or not price or not s.paddle_api_key:
+                raise ServiceError(400, "No se puede cambiar de plan así")
+            if target == sub.plan:
+                return {"ok": True}
+            new_limit = plans(s)[target].max_sessions
+            if service.session_count(db, user) > new_limit:
+                raise ServiceError(409, f"Tienes más de {new_limit} sesiones: borra algunas antes de "
+                                        "bajar de plan")
+            try:
+                paddle.change_plan(s.paddle_env, s.paddle_api_key, sub.id, price)
+            except Exception:  # noqa: BLE001
+                log.exception("Cambio de plan en Paddle")
+                raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.")
+            return {"ok": True, "pending": True}   # el plan cambia al llegar el webhook
+
+    @app.post("/api/paddle/webhook")
+    async def paddle_webhook(request: Request):
+        raw = await request.body()
+        if not paddle.verify_signature(s.paddle_webhook_secret or "", request.headers.get("paddle-signature"), raw):
+            return err(401, "firma no válida")
+        try:
+            event = json.loads(raw.decode())
+        except ValueError:
+            return err(400, "JSON no válido")
+        with Session_() as db:
+            result = service.handle_paddle_event(s, db, event)
+        log.info("Paddle %s: %s", event.get("event_type"), result)
+        return {"ok": True}
+
+    # ------------------------------------------------------------ revisión (dueño)
+    def serve_asset(cs: CloudSession, kind: str):
+        f = (cs.files or {}).get(kind)
+        if f is None:
+            raise ServiceError(404, "No existe")
+        if kind == "audio":
+            return RedirectResponse(store.download_url(f["key"], s.audio_url_ttl_s, f["content_type"]),
+                                    status_code=302)
+        return Response(store.read(f["key"]), media_type=f["content_type"])
+
+    @app.get("/r")
+    def review_redirect():
+        return RedirectResponse("/r/", status_code=301)
+
+    @app.get("/r/", response_class=HTMLResponse)
+    def review_mine(request: Request):
+        with Session_() as db:
+            if auth(request, db, required=False) is None:
+                return RedirectResponse("/?entrar=1", status_code=303)
+        return review_page('<div style="padding:8px 16px;background:#1b1e24;border-bottom:1px solid #2f343d">'
+                           '<a href="/cuenta" style="color:#ff8a1f">← Mi cuenta</a></div>')
+
+    @app.get("/r/api/sessions")
+    def review_list(request: Request):
+        with Session_() as db:
+            user = auth(request, db)
+            rows = db.scalars(select(CloudSession).where(CloudSession.user_id == user.id,
+                                                         CloudSession.status == "ready")
+                              .order_by(CloudSession.started_at.desc(), CloudSession.created_at.desc())).all()
+            return JSONResponse([service.review_list_item(cs) for cs in rows])
+
+    @app.get("/r/api/session/{cs_id}")
+    def review_session(request: Request, cs_id: str):
+        with Session_() as db:
+            return JSONResponse(service.session_json_for_review(own_session(db, auth(request, db), cs_id)))
+
+    @app.get("/r/{kind}/{cs_id}")
+    def review_asset(request: Request, kind: str, cs_id: str):
+        if kind not in ("audio", "peaks", "mixer"):
+            raise ServiceError(404, "No existe")
+        with Session_() as db:
+            return serve_asset(own_session(db, auth(request, db), cs_id), kind)
+
+    # ------------------------------------------------------------ enlaces compartidos
+    def view_cookie(link: ShareLink) -> str:
+        return f"rkbx_view_{link.id}"
+
+    def shared(request: Request, db, token: str, need_view: bool) -> ShareLink:
+        limit(request, "share", 240, 60)
+        link = db.scalar(select(ShareLink).where(ShareLink.token == token))
+        if link is None or link.session.status != "ready":
+            raise ServiceError(404, "Este enlace no existe")
+        state = service.share_state(link)
+        if need_view:
+            # Audio, forma de onda y mezclador: solo con la visita contada (cookie firmada)
+            v = request.cookies.get(view_cookie(link), "")
+            exp, _, sig = v.partition(".")
+            ok = state in ("ok", "used_up") and exp.isdigit() and int(exp) > time.time() and \
+                check_sign(s.secret_key, sig, "view", link.id, exp)
+            if not ok:
+                raise ServiceError(410, "Este enlace ya no está disponible")
+        elif state != "ok":
+            raise ServiceError(410, "Este enlace ya no está disponible")
+        return link
+
+    @app.get("/s/{token}")
+    def share_redirect(token: str):
+        return RedirectResponse(f"/s/{token}/", status_code=301)
+
+    @app.get("/s/{token}/", response_class=HTMLResponse)
+    def share_page(request: Request, token: str):
+        with Session_() as db:
+            try:
+                shared(request, db, token, need_view=False)
+            except ServiceError as exc:
+                if exc.status in (404, 410):
+                    return page("gone.html", status=exc.status)
+                raise
+        return review_page('<div style="padding:8px 16px;background:#1b1e24;border-bottom:1px solid #2f343d;'
+                           'color:#8c94a1">Sesión compartida contigo de forma privada · solo para escuchar · '
+                           'no reenvíes este enlace</div>')
+
+    @app.get("/s/{token}/api/sessions")
+    def share_list(request: Request, token: str):
+        with Session_() as db:
+            link = shared(request, db, token, need_view=False)
+            return JSONResponse([service.review_list_item(link.session)])
+
+    @app.get("/s/{token}/api/session/{cs_id}")
+    def share_session(request: Request, token: str, cs_id: str):
+        with Session_() as db:
+            link = shared(request, db, token, need_view=False)
+            if cs_id != link.session_id:
+                raise ServiceError(404, "No existe")
+            link.views += 1                  # una visita = cargar la sesión
+            db.commit()
+            resp = JSONResponse(service.session_json_for_review(link.session))
+            exp = str(int(time.time()) + s.audio_url_ttl_s)
+            resp.set_cookie(view_cookie(link), f"{exp}.{sign(s.secret_key, 'view', link.id, exp)}",
+                            max_age=s.audio_url_ttl_s, httponly=True, secure=s.secure_cookies,
+                            samesite="lax", path=f"/s/{token}/")
+            return resp
+
+    @app.get("/s/{token}/{kind}/{cs_id}")
+    def share_asset(request: Request, token: str, kind: str, cs_id: str):
+        if kind not in ("audio", "peaks", "mixer"):
+            raise ServiceError(404, "No existe")
+        with Session_() as db:
+            link = shared(request, db, token, need_view=True)
+            if cs_id != link.session_id:
+                raise ServiceError(404, "No existe")
+            return serve_asset(link.session, kind)
+
+    # ------------------------------------------------------------ almacenamiento local
+    if isinstance(store, LocalStorage):
+        @app.put("/storage/{key:path}")
+        async def storage_put(request: Request, key: str):
+            key = unquote(key)
+            q = request.query_params
+            if not valid_key(key) or not store.check("PUT", key, q.get("exp", ""), q.get("x", ""), q.get("sig", "")):
+                return err(403, "URL no válida o caducada")
+            size_s, _, ctype = q.get("x", "").partition(":")
+            if request.headers.get("content-type", "").split(";")[0] != ctype:
+                return err(400, "Content-Type distinto del firmado")
+            expected = int(size_s)
+            path = store.path(key)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".part")
+            got = 0
+            with tmp.open("wb") as f:
+                async for chunk in request.stream():
+                    got += len(chunk)
+                    if got > expected:
+                        break
+                    f.write(chunk)
+            if got != expected:
+                tmp.unlink(missing_ok=True)
+                return err(400, f"Tamaño distinto del declarado ({got} ≠ {expected})")
+            tmp.replace(path)
+            return Response(status_code=200)
+
+        @app.get("/storage/{key:path}")
+        def storage_get(request: Request, key: str):
+            key = unquote(key)
+            q = request.query_params
+            if not valid_key(key) or not store.check("GET", key, q.get("exp", ""), q.get("x", ""), q.get("sig", "")):
+                return err(403, "URL no válida o caducada")
+            ctype, _, filename = q.get("x", "").partition(":")
+            path = store.path(key)
+            if not path.is_file():
+                return err(404, "No existe")
+            return ranged_file(request, path, ctype or "application/octet-stream", filename or None)
+
+    return app
+
+
+def ranged_file(request: Request, path: Path, ctype: str, filename: str | None) -> Response:
+    """Archivo con peticiones por rangos (el reproductor salta a cualquier punto)."""
+    size = path.stat().st_size
+    start, end, status = 0, size - 1, 200
+    rng = request.headers.get("range")
+    if rng:
+        m = re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
+        if not m or (not m.group(1) and not m.group(2)):
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        if m.group(1):
+            start = int(m.group(1))
+            end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+        else:
+            start = max(0, size - int(m.group(2)))
+        if start > end:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        status = 206
+    length = end - start + 1
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
+    if status == 206:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    if filename:
+        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+
+    def gen():
+        with path.open("rb") as f:
+            f.seek(start)
+            left = length
+            while left > 0:
+                chunk = f.read(min(CHUNK, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+                yield chunk
+    return StreamingResponse(gen(), status_code=status, media_type=ctype, headers=headers)
