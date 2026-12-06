@@ -17,7 +17,7 @@ body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); 
   background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
   background-size: 56px 56px; display: flex; flex-direction: column; }
 a { color: var(--cyan); } a:hover { color: var(--pink); }
-header { border-bottom: 1px solid var(--line); padding: 20px 24px; }
+header { border-bottom: 1px solid var(--line); padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); font: 800 22px Unbounded, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
 .brand:hover { color: var(--text); }
 .logo { display: flex; align-items: center; gap: 3px; height: 28px; }
@@ -48,6 +48,7 @@ input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rg
 <body>
 <header>
   <a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--pink)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--pink)"></i></span>{{BRAND}}</a>
+  {{LANGS}}
 </header>
 <main>
   <div class="blur" aria-hidden="true" style="inset:20% 25%;background:var(--pink);opacity:.18"></div>

@@ -32,11 +32,12 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
                                StreamingResponse)
 from sqlalchemy import select
 
-from . import mail, paddle, service
+from . import i18n, mail, paddle, service
 from .db import AuthToken, CloudSession, ShareLink, User, make_engine, make_sessionmaker, utcnow, aware
 from .plans import FREE, ORDER, check_pricing, plans
 from .security import (MIN_PASSWORD, RateLimiter, check_sign, hash_password, new_token, sign,
                        token_hash, verify_password)
+from .i18n import t as tr
 from .service import ServiceError
 from .settings import Settings
 from .storage import LocalStorage, Storage, make_storage, valid_key
@@ -95,7 +96,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             raise ServiceError(429, "Demasiados intentos. Espera un poco.")
 
     def err(status: int, message: str, **extra) -> JSONResponse:
-        return JSONResponse({"error": message, **extra}, status_code=status)
+        return JSONResponse({"error": tr(message), **extra}, status_code=status)
 
     async def body_json(request: Request) -> dict:
         try:
@@ -106,9 +107,26 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             raise ServiceError(400, "JSON no válido")
         return data
 
-    def page(name: str, status: int = 200) -> HTMLResponse:
-        html = (WEB / name).read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("{{BRAND}}", escape(s.brand_name)), status_code=status)
+    def here(request: Request) -> str:
+        """Dirección tal como la ve el navegador (con ``/en`` si lo llevaba)."""
+        return i18n.prefix() + request.url.path
+
+    def page(name: str, request: Request, status: int = 200, index: bool = False) -> HTMLResponse:
+        """Página de ``web/`` en el idioma de la petición (ver :mod:`.i18n`)."""
+        src = WEB / name
+        en_file = src.with_name(src.stem + ".en.html")
+        if i18n.is_en() and en_file.is_file():          # textos legales: página propia en inglés
+            html = i18n.translate_html(en_file.read_text(encoding="utf-8"), ())
+        else:
+            html = i18n.translate_html(src.read_text(encoding="utf-8"),
+                                       i18n.load_pairs(WEB / "i18n" / f"{src.stem}.en.json"))
+        html = html.replace("{{LANGS}}", i18n.lang_switch(here(request)))
+        if index:
+            es_path = i18n.es_url(here(request))
+            html = html.replace("</head>", i18n.hreflang_links(s.base_url, es_path) + "</head>", 1)
+        resp = HTMLResponse(html.replace("{{BRAND}}", escape(s.brand_name)), status_code=status)
+        resp.headers["Content-Language"] = i18n.current()
+        return resp
 
     def auth(request: Request, db, required: bool = True) -> User | None:
         """Usuario de la petición (Bearer de la app o cookie del navegador)."""
@@ -157,7 +175,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         try:
             response = await call_next(request)
         except ServiceError as exc:
-            response = err(exc.status, exc.message, **exc.extra)
+            response = err(exc.status, exc.localized(), **exc.extra)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")   # el token del enlace no sale
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -170,31 +188,43 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.exception_handler(ServiceError)
     async def service_error(_request: Request, exc: ServiceError):
-        return err(exc.status, exc.message, **exc.extra)
+        return err(exc.status, exc.localized(), **exc.extra)
 
     # ------------------------------------------------------------ páginas
     @app.get("/", response_class=HTMLResponse)
-    def index():
-        return page("landing.html")
+    def index(request: Request):
+        resp = page("landing.html", request, index=True)
+        resp.headers["Vary"] = "Accept-Language, Cookie"
+        return resp
 
     @app.get("/entrar", response_class=HTMLResponse)
-    def enter():
-        return page("entrar.html")
+    def enter(request: Request):
+        return page("entrar.html", request, index=True)
 
     @app.get("/cuenta", response_class=HTMLResponse)
     def account_page(request: Request):
         with Session_() as db:
             if auth(request, db, required=False) is None:
-                return RedirectResponse("/entrar", status_code=303)
-        return page("account.html")
+                return RedirectResponse(i18n.url("/entrar"), status_code=303)
+        return page("account.html", request)
 
     @app.get("/terminos", response_class=HTMLResponse)
-    def terms():
-        return page("terms.html")
+    def terms(request: Request):
+        return page("terms.html", request, index=True)
 
     @app.get("/privacidad", response_class=HTMLResponse)
-    def privacy():
-        return page("privacy.html")
+    def privacy(request: Request):
+        return page("privacy.html", request, index=True)
+
+    @app.get("/lang/{code}")
+    def choose_lang(code: str, next: str = "/"):
+        """Selector ES · EN: guarda la elección (cookie) y vuelve a la misma página en ese idioma."""
+        if code not in i18n.LANGS:
+            raise ServiceError(404, "No existe")
+        resp = RedirectResponse(i18n.safe_next(next), status_code=303)
+        resp.set_cookie(i18n.COOKIE, code, max_age=365 * 86400, secure=s.secure_cookies,
+                        samesite="lax", path="/")
+        return resp
 
     @app.get("/static/{name}")
     def static(name: str):
@@ -211,15 +241,27 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/robots.txt")
     def robots():
-        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\n",
+        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\nDisallow: /lang/\n"
+                        "Disallow: /en/s/\nDisallow: /en/r/\nDisallow: /en/account\n",
                         media_type="text/plain")
 
-    def review_page(banner: str, index: bool = False) -> HTMLResponse:
-        html = Path(s.review_html).read_text(encoding="utf-8")
+    def review_page(request: Request, banner: str, index: bool = False) -> HTMLResponse:
+        """Página de revisión (la misma que en el PC) en el idioma de la petición, con su cabecera."""
+        src = Path(s.review_html)
+        html = i18n.translate_html(src.read_text(encoding="utf-8"),
+                                   i18n.load_pairs(src.with_name(src.stem + ".en.json")))
         if not index:
             html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
+        else:
+            html = html.replace("</head>", i18n.hreflang_links(s.base_url, i18n.es_url(here(request)))
+                                + "</head>", 1)
+        banner = ('<div style="padding:8px 16px;background:#0E0C16;border-bottom:1px solid #2A2638;display:flex;'
+                  'flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between">'
+                  f'{banner}{i18n.lang_switch(here(request))}</div>')
         html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + banner, html, count=1)
-        return HTMLResponse(html)
+        resp = HTMLResponse(html)
+        resp.headers["Content-Language"] = i18n.current()
+        return resp
 
     # ------------------------------------------------------------ API: cuenta
     @app.get("/api/v1/plans")
@@ -237,7 +279,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         if not EMAIL_RE.match(email):
             raise ServiceError(400, "Correo no válido")
         if len(password) < MIN_PASSWORD:
-            raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+            raise ServiceError(400, "La contraseña debe tener al menos {n} caracteres", params={"n": MIN_PASSWORD})
         if data.get("accept_terms") is not True:
             raise ServiceError(400, "Hay que aceptar los términos de uso y la política de privacidad")
         with Session_() as db:
@@ -280,12 +322,12 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             for t in same:                       # el mismo PC vuelve a entrar: no ocupa otro hueco
                 db.delete(t)
             if len(apps) - len(same) >= s.max_app_devices:
-                raise ServiceError(409, f"Ya tienes {s.max_app_devices} equipos conectados a esta cuenta. "
-                                        "Desconecta uno en «Mi cuenta» (en la web) y vuelve a intentarlo.",
+                raise ServiceError(409, "Ya tienes {n} equipos conectados a esta cuenta. Desconecta uno en «Mi cuenta» "
+                                        "(en la web) y vuelve a intentarlo.", params={"n": s.max_app_devices},
                                    max_devices=s.max_app_devices)
             tok = new_token()
             db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="app", device_id=device,
-                             name=str(data.get("name") or "App de escritorio")[:120]))
+                             name=str(data.get("name") or tr("App de escritorio"))[:120]))
             db.commit()
             return {"token": tok, "account": service.account_info(s, db, user)}
 
@@ -312,7 +354,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 raise ServiceError(401, "La contraseña actual no es correcta")
             new = str(data.get("new") or "")
             if len(new) < MIN_PASSWORD:
-                raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+                raise ServiceError(400, "La contraseña debe tener al menos {n} caracteres", params={"n": MIN_PASSWORD})
             user.password_hash = hash_password(new)
             db.commit()
             return {"ok": True}
@@ -322,8 +364,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         limit(request, "auth", 10, 600)
         data = await body_json(request)
         if not mail.enabled(s):
-            raise ServiceError(503, "La recuperación por correo no está disponible: escribe al "
-                                    "administrador para restablecer la contraseña")
+            raise ServiceError(503, "La recuperación por correo no está disponible: escribe al administrador para "
+                                    "restablecer la contraseña")
         email = str(data.get("email") or "").strip().lower()
         with Session_() as db:
             user = db.scalar(select(User).where(User.email == email))
@@ -332,9 +374,10 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="reset",
                                  expires_at=utcnow() + timedelta(hours=1)))
                 db.commit()
-                mail.send(s, email, "Restablecer la contraseña",
-                          f"Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n"
-                          f"{s.base_url}/entrar?reset={tok}\n\nSi no lo has pedido tú, ignora este correo.")
+                mail.send(s, email, tr("Restablecer la contraseña"),
+                          tr("Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n{link}\n\n"
+                            "Si no lo has pedido tú, ignora este correo.",
+                            link=f"{s.base_url}{i18n.url('/entrar')}?reset={tok}"))
         return {"ok": True}     # misma respuesta exista o no la cuenta
 
     @app.post("/api/v1/auth/reset")
@@ -343,7 +386,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         data = await body_json(request)
         new = str(data.get("password") or "")
         if len(new) < MIN_PASSWORD:
-            raise ServiceError(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+            raise ServiceError(400, "La contraseña debe tener al menos {n} caracteres", params={"n": MIN_PASSWORD})
         with Session_() as db:
             row = db.scalar(select(AuthToken).where(
                 AuthToken.token_hash == token_hash(str(data.get("token") or "")), AuthToken.kind == "reset"))
@@ -402,8 +445,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             active = [x for x in user.subscriptions
                       if x.status in paddle.ACTIVE_STATUSES and x.scheduled_change != "cancel"]
             if active:
-                raise ServiceError(409, "Cancela antes la suscripción (Gestionar suscripción) y "
-                                        "vuelve a intentarlo")
+                raise ServiceError(409, "Cancela antes la suscripción (Gestionar suscripción) y vuelve a intentarlo")
             store.delete_prefix(f"u/{user.id}/")
             db.delete(user)
             db.commit()
@@ -533,8 +575,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 return {"ok": True}
             new_limit = plans(s)[target].max_sessions
             if service.session_count(db, user) > new_limit:
-                raise ServiceError(409, f"Tienes más de {new_limit} sesiones: borra algunas antes de "
-                                        "bajar de plan")
+                raise ServiceError(409, "Tienes más de {n} sesiones: borra algunas antes de bajar de plan",
+                                   params={"n": new_limit})
             try:
                 paddle.change_plan(s.paddle_env, s.paddle_api_key, sub.id, price)
             except Exception:  # noqa: BLE001
@@ -568,15 +610,14 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/r")
     def review_redirect():
-        return RedirectResponse("/r/", status_code=301)
+        return RedirectResponse(i18n.prefix() + "/r/", status_code=301)
 
     @app.get("/r/", response_class=HTMLResponse)
     def review_mine(request: Request):
         with Session_() as db:
             if auth(request, db, required=False) is None:
-                return RedirectResponse("/entrar", status_code=303)
-        return review_page('<div style="padding:8px 16px;background:#0E0C16;border-bottom:1px solid #2A2638">'
-                           '<a href="/cuenta" style="color:#22E5FF">← Mi cuenta</a></div>')
+                return RedirectResponse(i18n.url("/entrar"), status_code=303)
+        return review_page(request, f'<a href="{i18n.url("/cuenta")}" style="color:#22E5FF">{tr("← Mi cuenta")}</a>')
 
     @app.get("/r/api/sessions")
     def review_list(request: Request):
@@ -604,7 +645,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     def demo_info():
         with Session_() as db:
             cs = service.demo_session(db)
-            return {"available": cs is not None, "url": "/demo/" if cs is not None else None}
+            return {"available": cs is not None, "url": i18n.url("/demo/") if cs is not None else None}
 
     @app.post("/api/v1/sessions/{cs_id}/demo")
     def set_demo(request: Request, cs_id: str):
@@ -615,7 +656,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 raise ServiceError(403, "Solo un administrador puede elegir la demo pública")
             cs = own_session(db, user, cs_id)
             service.set_demo_session(db, cs.id)
-            return {"ok": True, "url": f"{s.base_url}/demo/"}
+            return {"ok": True, "url": f"{s.base_url}{i18n.prefix()}/demo/"}
 
     @app.delete("/api/v1/demo")
     def unset_demo(request: Request):
@@ -635,21 +676,21 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/demo")
     def demo_redirect():
-        return RedirectResponse("/demo/", status_code=301)
+        return RedirectResponse(i18n.prefix() + "/demo/", status_code=301)
 
     @app.get("/demo/", response_class=HTMLResponse)
     def demo_page(request: Request):
         with Session_() as db:
             if service.demo_session(db) is None:
-                return RedirectResponse("/", status_code=303)
+                return RedirectResponse(i18n.url("/"), status_code=303)
         brand = escape(s.brand_name)
         return review_page(
-            '<div style="padding:10px 16px;background:#0E0C16;border-bottom:1px solid #2A2638;display:flex;'
-            'flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between">'
-            f'<a href="/" style="color:#22E5FF;font-weight:600">← {brand}</a>'
-            '<span style="color:#A9A6BD">Sesión de ejemplo grabada con la app, con música sin copyright. '
-            'Pulsa ▶ Play y prueba la vista <b style="color:#F4F2FF">Real</b>.</span>'
-            '<a href="/entrar?registro=1" style="color:#22E5FF">Crear cuenta gratis</a></div>', index=True)
+            request,
+            f'<a href="{i18n.url("/")}" style="color:#22E5FF;font-weight:600">← {brand}</a>'
+            '<span style="color:#A9A6BD">' + tr('Sesión de ejemplo grabada con la app, con música sin copyright. '
+                                                'Pulsa ▶ Play y prueba la vista <b style="color:#F4F2FF">Real</b>.')
+            + f'</span><a href="{i18n.url("/entrar?registro=1")}" style="color:#22E5FF">{tr("Crear cuenta gratis")}</a>',
+            index=True)
 
     @app.get("/demo/api/sessions")
     def demo_list(request: Request):
@@ -698,7 +739,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/s/{token}")
     def share_redirect(token: str):
-        return RedirectResponse(f"/s/{token}/", status_code=301)
+        return RedirectResponse(f"{i18n.prefix()}/s/{token}/", status_code=301)
 
     @app.get("/s/{token}/", response_class=HTMLResponse)
     def share_page(request: Request, token: str):
@@ -707,11 +748,10 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 shared(request, db, token, need_view=False)
             except ServiceError as exc:
                 if exc.status in (404, 410):
-                    return page("gone.html", status=exc.status)
+                    return page("gone.html", request, status=exc.status)
                 raise
-        return review_page('<div style="padding:8px 16px;background:#0E0C16;border-bottom:1px solid #2A2638;'
-                           'color:#A9A6BD">Sesión compartida contigo de forma privada · solo para escuchar · '
-                           'no reenvíes este enlace</div>')
+        return review_page(request, '<span style="color:#A9A6BD">' + tr(
+            "Sesión compartida contigo de forma privada · solo para escuchar · no reenvíes este enlace") + "</span>")
 
     @app.get("/s/{token}/api/sessions")
     def share_list(request: Request, token: str):
@@ -731,7 +771,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             exp = str(int(time.time()) + s.audio_url_ttl_s)
             resp.set_cookie(view_cookie(link), f"{exp}.{sign(s.secret_key, 'view', link.id, exp)}",
                             max_age=s.audio_url_ttl_s, httponly=True, secure=s.secure_cookies,
-                            samesite="lax", path=f"/s/{token}/")
+                            samesite="lax", path=f"{i18n.prefix()}/s/{token}/")
             return resp
 
     @app.get("/s/{token}/{kind}/{cs_id}")
@@ -768,7 +808,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                     f.write(chunk)
             if got != expected:
                 tmp.unlink(missing_ok=True)
-                return err(400, f"Tamaño distinto del declarado ({got} ≠ {expected})")
+                return err(400, tr("Tamaño distinto del declarado ({got} ≠ {expected})", got=got, expected=expected))
             tmp.replace(path)
             return Response(status_code=200)
 
@@ -784,6 +824,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 return err(404, "No existe")
             return ranged_file(request, path, ctype or "application/octet-stream", filename or None)
 
+    app.add_middleware(i18n.LangMiddleware)     # el más externo: fija el idioma de toda la petición
     return app
 
 

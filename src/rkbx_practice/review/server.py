@@ -27,9 +27,27 @@ from urllib.parse import unquote, urlparse
 log = logging.getLogger(__name__)
 
 PAGE = Path(__file__).with_name("review.html")
+PAGE_EN = Path(__file__).with_name("review.en.json")   # parejas español → inglés (también las usa la nube)
 ID_RE = re.compile(r"^session-[0-9A-Za-z_-]+$")
 AUDIO_TYPES = {".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".mp3": "audio/mpeg"}
 CHUNK = 256 * 1024
+
+
+def page_html(language: str = "es") -> bytes:
+    """La página en el idioma de la app (``ui.language``). Misma traducción que en la nube:
+    parejas de ``review.en.json`` aplicadas de la más larga a la más corta."""
+    html = PAGE.read_text(encoding="utf-8")
+    if language == "en" and PAGE_EN.is_file():
+        try:
+            pairs = json.loads(PAGE_EN.read_text(encoding="utf-8"))
+        except ValueError:
+            log.exception("review.en.json no válido")
+            pairs = {}
+        for es, en in sorted(((k, v) for k, v in pairs.items() if not k.startswith("//")),
+                             key=lambda kv: -len(kv[0])):
+            html = html.replace(es, en)
+        html = html.replace('<html lang="es">', '<html lang="en">', 1)
+    return html.encode("utf-8")
 
 
 def session_list(history_dir: Path) -> list[dict]:
@@ -58,6 +76,7 @@ def session_list(history_dir: Path) -> list[dict]:
 class _Handler(BaseHTTPRequestHandler):
     server_version = "rkbx-review"
     history_dir: Path = Path("history")
+    language: str = "es"
 
     def log_message(self, fmt, *args):  # noqa: D401 - silencio en consola
         log.debug("review: " + fmt, *args)
@@ -151,7 +170,7 @@ class _Handler(BaseHTTPRequestHandler):
         parts = [unquote(p) for p in urlparse(self.path).path.split("/") if p]
         try:
             if not parts:
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                self._send(200, page_html(self.language), "text/html; charset=utf-8")
             elif parts == ["api", "sessions"]:
                 self._json(session_list(self.history_dir))
             elif len(parts) == 3 and parts[:2] == ["api", "session"]:
@@ -191,8 +210,10 @@ class _QuietServer(ThreadingHTTPServer):
 
 
 class ReviewServer:
-    def __init__(self, history_dir: str | Path, host: str = "127.0.0.1", port: int = 8766):
+    def __init__(self, history_dir: str | Path, host: str = "127.0.0.1", port: int = 8766,
+                 language: str = "es"):
         self.history_dir = Path(history_dir)
+        self.language = language
         self.host, self.port = host, port
         self._httpd: ThreadingHTTPServer | None = None
         self.external = False     # el puerto ya lo usaba otra copia de la app: se usa esa
@@ -202,7 +223,7 @@ class ReviewServer:
         return f"http://{self.host}:{self.port}/"
 
     def start(self) -> None:
-        handler = type("Handler", (_Handler,), {"history_dir": self.history_dir})
+        handler = type("Handler", (_Handler,), {"history_dir": self.history_dir, "language": self.language})
         try:
             self._httpd = _QuietServer((self.host, self.port), handler)
         except OSError:

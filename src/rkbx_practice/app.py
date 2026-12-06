@@ -59,7 +59,8 @@ class PracticeController:
         from .review import ReviewServer
         if self._review is None:
             self._review = ReviewServer(self.cfg.resolve_path(self.cfg.history.dir),
-                                        port=self.cfg.audio.review_http_port)
+                                        port=self.cfg.audio.review_http_port,
+                                        language=self.cfg.ui.language)
             self._review.start()
         return self._review.url
 

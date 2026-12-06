@@ -1,0 +1,315 @@
+"""Web en dos idiomas (español e inglés). Decisión del usuario: «la web tiene que estar en dos
+idiomas mínimo», con direcciones ``/en/…`` y selector ES/EN.
+
+- Español en ``/``, ``/entrar``, ``/cuenta``, ``/terminos``, ``/privacidad``; inglés en ``/en/``,
+  ``/en/login``, ``/en/account``, ``/en/terms``, ``/en/privacy``. ``/en/r/``, ``/en/demo/``,
+  ``/en/s/<token>/`` también existen. :class:`LangMiddleware` quita el prefijo ``/en`` (las rutas
+  de FastAPI no cambian) y deja el idioma en :func:`current`.
+- Los enlaces compartidos ``/s/<token>/``, ``/r/``, ``/demo/`` y la API no llevan idioma: se usa la
+  cookie ``lang`` (el selector), si no ``X-Lang`` (la web) o ``Accept-Language`` (la app).
+- La primera visita a ``/`` con el navegador en otro idioma que no sea español va a ``/en/``; quien
+  eligió idioma con el selector (cookie) no se redirige nunca, y los buscadores tampoco.
+- Las páginas están escritas en español; :func:`translate_html` aplica las parejas
+  ``web/i18n/<página>.en.json`` (texto en español → inglés, también las de su JavaScript) y pasa
+  los enlaces internos a su versión en inglés. Los textos legales en inglés son páginas aparte
+  (``terms.en.html``, ``privacy.en.html``).
+- Los mensajes del servidor (errores de la API) se escriben en español y se traducen con :func:`t`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from contextvars import ContextVar
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import quote
+
+LANGS = ("es", "en")
+DEFAULT = "es"
+COOKIE = "lang"
+_lang: ContextVar[str] = ContextVar("lang", default=DEFAULT)
+_prefixed: ContextVar[bool] = ContextVar("lang_prefixed", default=False)
+
+# Páginas con dirección propia en cada idioma (español → inglés)
+SLUGS = {"entrar": "login", "cuenta": "account", "terminos": "terms", "privacidad": "privacy"}
+SLUGS_EN = {v: k for k, v in SLUGS.items()}
+ES_PAGES = {"/", *("/" + k for k in SLUGS)}
+
+
+def current() -> str:
+    return _lang.get()
+
+
+def is_en() -> bool:
+    return _lang.get() == "en"
+
+
+def prefix() -> str:
+    """``/en`` si la petición llegó por ``/en/…`` (para cookies con ruta y redirecciones)."""
+    return "/en" if _prefixed.get() else ""
+
+
+def url(path: str, lang: str | None = None) -> str:
+    """Dirección de una página en un idioma: ``url("/entrar", "en")`` → ``/en/login``."""
+    lang = lang or current()
+    if lang != "en":
+        return path
+    base, sep, rest = path.partition("?")
+    head, slash, tail = base.lstrip("/").partition("/")
+    return "/en/" + SLUGS.get(head, head) + slash + tail + sep + rest
+
+
+def es_url(path_en: str) -> str:
+    """Dirección en español de una dirección ``/en/…`` (para el selector)."""
+    rest = path_en[3:] if path_en.startswith("/en") else path_en
+    if not rest or rest == "/":
+        return "/"
+    head, sep, tail = rest.lstrip("/").partition("/")
+    return "/" + SLUGS_EN.get(head, head) + (sep + tail if sep else "")
+
+
+# ------------------------------------------------------------ detección
+def from_accept_language(value: str | None) -> str | None:
+    """Primer idioma admitido de ``Accept-Language`` (por orden de preferencia)."""
+    best: list[tuple[float, int, str]] = []
+    for i, part in enumerate((value or "").split(",")):
+        code, _, params = part.strip().partition(";")
+        q = 1.0
+        m = re.search(r"q=([0-9.]+)", params)
+        if m:
+            try:
+                q = float(m.group(1))
+            except ValueError:
+                q = 0.0
+        lang = code.strip().lower()[:2]
+        if lang and q > 0:
+            best.append((-q, i, lang))
+    for _, _, lang in sorted(best):
+        if lang in LANGS:
+            return lang
+    return None
+
+
+def _cookie(headers: dict[str, str], name: str) -> str | None:
+    for part in headers.get("cookie", "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return None
+
+
+def detect(headers: dict[str, str]) -> str:
+    """Idioma de una petición sin prefijo: cookie del selector → X-Lang → Accept-Language."""
+    for v in (_cookie(headers, COOKIE), headers.get("x-lang")):
+        if v in LANGS:
+            return v
+    return from_accept_language(headers.get("accept-language")) or DEFAULT
+
+
+def _is_bot(headers: dict[str, str]) -> bool:
+    ua = headers.get("user-agent", "").lower()
+    return any(w in ua for w in ("bot", "crawl", "spider", "slurp", "preview"))
+
+
+class LangMiddleware:
+    """Middleware ASGI: ``/en/…`` → idioma inglés y ruta sin prefijo; detección en el resto."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        prefixed = False
+        if path == "/en":
+            return await _redirect(send, "/en/")
+        if path.startswith("/en/"):
+            lang, prefixed = "en", True
+            rest = path[3:]
+            head, sep, tail = rest.lstrip("/").partition("/")
+            if head in SLUGS:                       # /en/entrar → /en/login (una sola dirección)
+                return await _redirect(send, url("/" + head + sep + tail, "en") + _qs(scope))
+            path = "/" + SLUGS_EN.get(head, head) + (sep + tail if sep else "")
+            scope = dict(scope, path=path, raw_path=path.encode())
+        elif path in ES_PAGES:
+            # Páginas en español: quien eligió inglés en el selector va a la suya; la primera visita
+            # a la portada sigue el idioma del navegador.
+            chosen = _cookie(headers, COOKIE)
+            want = chosen if chosen in LANGS else None
+            if want is None and path == "/" and not _is_bot(headers):
+                want = from_accept_language(headers.get("accept-language"))
+            if want == "en" and scope.get("method") in ("GET", "HEAD"):
+                return await _redirect(send, url(path, "en") + _qs(scope))
+            lang = "es"
+        else:
+            lang = detect(headers)
+        t1, t2 = _lang.set(lang), _prefixed.set(prefixed)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _lang.reset(t1)
+            _prefixed.reset(t2)
+
+
+def _qs(scope) -> str:
+    q = scope.get("query_string", b"").decode("latin-1")
+    return "?" + q if q else ""
+
+
+async def _redirect(send, location: str) -> None:
+    await send({"type": "http.response.start", "status": 302,
+                "headers": [(b"location", location.encode("latin-1")), (b"vary", b"Accept-Language, Cookie"),
+                            (b"content-length", b"0")]})
+    await send({"type": "http.response.body", "body": b""})
+
+
+def safe_next(path: str | None) -> str:
+    """Solo direcciones de esta web (evita redirecciones abiertas)."""
+    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return "/"
+    return path
+
+
+# ------------------------------------------------------------ páginas
+@lru_cache(maxsize=64)
+def _pairs(path: str, mtime: float) -> tuple[tuple[str, str], ...]:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    pairs = [(k, v) for k, v in data.items() if not k.startswith("//")]
+    return tuple(sorted(pairs, key=lambda kv: -len(kv[0])))   # las más largas primero
+
+
+def load_pairs(path: Path) -> tuple[tuple[str, str], ...]:
+    if not path.is_file():
+        return ()
+    return _pairs(str(path), path.stat().st_mtime)
+
+
+# Enlaces internos entre comillas: "/entrar", '/cuenta', `/r/?id=…`, "/" …
+_LINK = re.compile(r'''(?P<q>["'`])(?P<p>/(?:entrar|cuenta|terminos|privacidad|r/|demo/)?)(?=["'`?#])''')
+
+
+def translate_html(html: str, pairs, lang: str | None = None) -> str:
+    """Página en español → idioma pedido (parejas de texto + enlaces + ``lang`` del documento)."""
+    lang = lang or current()
+    if lang == "es":
+        return html
+    for es, en in pairs:
+        html = html.replace(es, en)
+    html = html.replace('<html lang="es">', f'<html lang="{lang}">', 1)
+    return _LINK.sub(lambda m: m.group("q") + url(m.group("p"), lang), html)
+
+
+def lang_switch(current_path: str) -> str:
+    """Selector ES · EN (enlaces a la misma página en el otro idioma; guardan la elección)."""
+    here = current()
+    es_path = es_url(current_path) if current_path.startswith("/en") else current_path
+    en_path = current_path if current_path.startswith("/en") else url(current_path, "en")
+    items = []
+    for code, target in (("es", es_path), ("en", en_path)):
+        on = code == here
+        style = ("padding:3px 9px;border-radius:999px;font:600 12px/1.4 'JetBrains Mono',ui-monospace,monospace;"
+                 "letter-spacing:.06em;text-decoration:none;"
+                 + ("background:#22E5FF;color:#07060B" if on else "color:#A9A6BD"))
+        current_attr = ' aria-current="true"' if on else ""
+        items.append(f'<a href="/lang/{code}?next={quote(target, safe="/?=&")}" hreflang="{code}" lang="{code}"'
+                     f'{current_attr} style="{style}">{code.upper()}</a>')
+    return ('<nav class="langs" aria-label="Idioma / Language" style="display:inline-flex;gap:2px;padding:2px;'
+            'border:1px solid #2A2638;border-radius:999px;vertical-align:middle">' + "".join(items) + "</nav>")
+
+
+def hreflang_links(base_url: str, es_path: str) -> str:
+    """``<link rel="alternate" hreflang>`` para que los buscadores indexen los dos idiomas."""
+    base = base_url.rstrip("/")
+    en_path = url(es_path, "en")
+    return (f'<link rel="alternate" hreflang="es" href="{base}{es_path}">\n'
+            f'<link rel="alternate" hreflang="en" href="{base}{en_path}">\n'
+            f'<link rel="alternate" hreflang="x-default" href="{base}{es_path}">\n')
+
+
+# ------------------------------------------------------------ mensajes del servidor
+# Clave = texto en español tal cual se escribe en el código (con {parámetros}).
+EN: dict[str, str] = {
+    "Demasiados intentos. Espera un poco.": "Too many attempts. Please wait a moment.",
+    "JSON no válido": "Invalid JSON",
+    "Inicia sesión": "Please sign in",
+    "Petición no permitida": "Request not allowed",
+    "No existe": "Not found",
+    "Correo no válido": "Invalid email address",
+    "La contraseña debe tener al menos {n} caracteres": "The password must be at least {n} characters long",
+    "Hay que aceptar los términos de uso y la política de privacidad":
+        "You must accept the terms of use and the privacy policy",
+    "Ya existe una cuenta con ese correo": "An account with that email already exists",
+    "Correo o contraseña incorrectos": "Wrong email or password",
+    "Ya tienes {n} equipos conectados a esta cuenta. Desconecta uno en «Mi cuenta» (en la web) y vuelve a intentarlo.":
+        "You already have {n} computers connected to this account. Disconnect one in “My account” "
+        "(on the website) and try again.",
+    "App de escritorio": "Desktop app",
+    "La contraseña actual no es correcta": "The current password is not correct",
+    "La recuperación por correo no está disponible: escribe al administrador para restablecer la contraseña":
+        "Password recovery by email is not available: contact the administrator to reset your password",
+    "El enlace ha caducado": "The link has expired",
+    "La contraseña no es correcta": "The password is not correct",
+    "Cancela antes la suscripción (Gestionar suscripción) y vuelve a intentarlo":
+        "Cancel your subscription first (Manage subscription) and try again",
+    "No hay ninguna suscripción que gestionar": "There is no subscription to manage",
+    "No se pudo abrir el portal de pagos. Inténtalo más tarde.":
+        "The payment portal could not be opened. Please try again later.",
+    "No se pudo abrir el portal de pagos": "The payment portal could not be opened",
+    "No se puede cambiar de plan así": "The plan cannot be changed this way",
+    "Tienes más de {n} sesiones: borra algunas antes de bajar de plan":
+        "You have more than {n} sessions: delete some before downgrading",
+    "No se pudo cambiar el plan. Inténtalo más tarde.": "The plan could not be changed. Please try again later.",
+    "firma no válida": "invalid signature",
+    "Solo un administrador puede elegir la demo pública": "Only an administrator can choose the public demo",
+    "Solo un administrador puede quitar la demo pública": "Only an administrator can remove the public demo",
+    "Todavía no hay sesión de demostración": "There is no demo session yet",
+    "Este enlace no existe": "This link does not exist",
+    "Este enlace ya no está disponible": "This link is no longer available",
+    "URL no válida o caducada": "Invalid or expired URL",
+    "Content-Type distinto del firmado": "Content-Type differs from the signed one",
+    "Tamaño distinto del declarado ({got} ≠ {expected})": "Size differs from the declared one ({got} ≠ {expected})",
+    # service.py
+    "Faltan los datos de la sesión": "The session data is missing",
+    "Los datos de la sesión son demasiado grandes": "The session data is too large",
+    "Tipo de archivo no admitido": "File type not supported",
+    "El audio debe subirse en FLAC (sin pérdida)": "Audio must be uploaded as FLAC (lossless)",
+    "La sesión dura más de {h} h": "The session is longer than {h} h",
+    "Tamaño no admitido para {kind}": "Size not allowed for {kind}",
+    "Esta sesión ya está en la nube": "This session is already in the cloud",
+    "Has llegado al límite de tu plan ({n} sesiones). Borra alguna o mejora el plan.":
+        "You have reached your plan's limit ({n} sessions). Delete one or upgrade your plan.",
+    "Has llegado al límite de tu plan ({n} sesiones)": "You have reached your plan's limit ({n} sessions)",
+    "Falta por subir {kind} (o llegó incompleto)": "{kind} has not been uploaded (or arrived incomplete)",
+    "El audio no es válido: {error}": "The audio is not valid: {error}",
+    "Como mucho {n} enlaces activos por sesión": "At most {n} active links per session",
+    # nombres de los planes
+    "Gratis": "Free",
+    # páginas generadas en el servidor
+    "← Mi cuenta": "← My account",
+    "Sesión de ejemplo grabada con la app, con música sin copyright. Pulsa ▶ Play y prueba la vista <b style=\"color:#F4F2FF\">Real</b>.":
+        "Example session recorded with the app, with copyright-free music. Press ▶ Play and try the "
+        "<b style=\"color:#F4F2FF\">Real</b> view.",
+    "Crear cuenta gratis": "Create a free account",
+    "Sesión compartida contigo de forma privada · solo para escuchar · no reenvíes este enlace":
+        "Session shared with you privately · listen only · please do not forward this link",
+    # correo
+    "Restablecer la contraseña": "Reset your password",
+    "Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n{link}\n\nSi no lo has pedido tú, ignora este correo.":
+        "To choose a new password, open this link (it expires in 1 hour):\n\n{link}\n\n"
+        "If you did not request it, ignore this email.",
+}
+
+
+def t(message: str, lang: str | None = None, **params) -> str:
+    """Mensaje del servidor en el idioma de la petición (sin traducción → español)."""
+    lang = lang or current()
+    text = EN.get(message, message) if lang == "en" else message
+    if params:
+        try:
+            text = text.format(**params)
+        except (KeyError, IndexError, ValueError):
+            text = message.format(**params)
+    return text

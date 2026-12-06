@@ -32,6 +32,7 @@ datas = [
     (str(ROOT / "data" / "offsets"), "data/offsets"),
     (str(ROOT / "data" / "demo_library.json"), "data"),
     (str(ROOT / "src" / "rkbx_practice" / "review" / "review.html"), "rkbx_practice/review"),
+    (str(ROOT / "src" / "rkbx_practice" / "review" / "review.en.json"), "rkbx_practice/review"),
 ]
 datas += collect_data_files("pyrekordbox")
 

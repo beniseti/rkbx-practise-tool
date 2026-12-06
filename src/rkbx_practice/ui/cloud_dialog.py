@@ -153,7 +153,7 @@ class CloudDialog(QDialog):
             return
         self.info.setText(tr("Entrando…"))
         self._refresh_buttons(busy=True)
-        client = CloudClient(url)
+        client = CloudClient(url, language=self.cfg.ui.language)
 
         def done(res):
             self.creds.url, self.creds.email, self.creds.token = url, email, res["token"]

@@ -48,10 +48,20 @@ Decisiones del usuario:
 ## Landing
 
 `/` es la landing (`web/landing.html`): solo funciones reales de la app (sin luces). Nombre
-provisional «Pulso» (`BRAND_NAME`), botón de descarga con `DOWNLOAD_URL` («Próximamente» si
+«MixReplay» (`BRAND_NAME`), botón de descarga con `DOWNLOAD_URL` («Próximamente» si
 falta), y entrar / crear cuenta en `/entrar`. La demo de sesiones usa `web/demo_sessions.json`,
 generado con el motor de sesiones de la app y su biblioteca de ejemplo:
 `python cloud/tools/make_landing_demo.py` (desde la raíz; hay que rehacerlo si cambia el motor).
+
+## Idiomas
+
+La web está en **español** (`/`, `/entrar`, `/cuenta`…) e **inglés** (`/en/`, `/en/login`, `/en/account`…),
+con selector ES · EN en la cabecera. La primera visita a `/` sigue el idioma del navegador. Los
+enlaces compartidos (`/s/…`) se ven en el idioma de quien los abre. Las páginas se escriben en
+español y se traducen con `rkbx_cloud/web/i18n/<página>.en.json` (la revisión, con
+`src/rkbx_practice/review/review.en.json`); los textos legales en inglés son `terms.en.html` y
+`privacy.en.html`; los mensajes del servidor, `rkbx_cloud/i18n.py` (`EN`). Al cambiar un texto en
+español hay que cambiar su pareja: `pytest tests/test_cloud_i18n.py` avisa de lo que falte.
 
 ## Demo pública
 

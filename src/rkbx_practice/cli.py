@@ -280,7 +280,8 @@ def cmd_history_review(cfg, args) -> int:
     import time
     import webbrowser
     from .review import ReviewServer
-    srv = ReviewServer(cfg.resolve_path(cfg.history.dir), port=args.port or cfg.audio.review_http_port)
+    srv = ReviewServer(cfg.resolve_path(cfg.history.dir), port=args.port or cfg.audio.review_http_port,
+                       language=cfg.ui.language)
     srv.start()
     url = srv.url + (f"?s={Path(args.session).stem}" if args.session else "")
     if srv.external:
@@ -403,7 +404,7 @@ def cmd_cloud_login(cfg, args) -> int:
     email = args.email or input("Correo: ").strip()
     password = getpass.getpass("Contraseña: ")
     try:
-        res = CloudClient(url).login(email, password, device_id=creds.device_id)
+        res = CloudClient(url, language=cfg.ui.language).login(email, password, device_id=creds.device_id)
     except CloudError as exc:
         _out(f"No se pudo entrar: {exc}")
         return 1

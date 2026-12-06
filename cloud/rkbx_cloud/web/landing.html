@@ -218,6 +218,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       <a class="link" href="#sesiones">Sesiones</a>
       <a class="link" href="#como-funciona">Cómo funciona</a>
       <a class="link" href="#planes">Planes</a>
+      {{LANGS}}
       <a class="btn small" href="/entrar" id="navEnter">Entrar</a>
       <a class="btn small cyan" href="#descargar">Descargar</a>
     </div>
@@ -432,6 +433,11 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const LANG = document.documentElement.lang === "en" ? "en" : "es";
+  // Relación Camelot de la demo (viene en español en demo_sessions.json): en inglés se busca por su primera palabra
+  const REL_EN = {misma: "same key", vecina: "adjacent (±1)", relativa: "relative", energy: "energy boost (+2)",
+    subida: "semitone up (+7)", incompatible: "incompatible"};
+  const relText = (r) => (LANG === "en" && REL_EN[String(r).split(" ")[0]]) || r;
   const C = {cyan: "#22E5FF", pink: "#FF2BD6", violet: "#9B7BFF", green: "#3DFFA2", amber: "#FFC83D", text: "#F4F2FF"};
 
   // Números pseudoaleatorios repetibles (la misma forma de onda en cada visita)
@@ -558,11 +564,11 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       // Los saltos que se salen de los ajustes se pueden hacer: se avisa del motivo (decisión del usuario)
       const mult = t.mult === 2 ? " · a doble tempo" : t.mult === 0.5 ? " · a mitad de tempo" : "";
       const warns = [];
-      if (t.key_warn) warns.push(`cambio de tonalidad (${esc(t.from_key || "?")} → ${esc(t.key || "?")}${t.rel && t.rel !== "incompatible" ? ", " + esc(t.rel) : ""})`);
+      if (t.key_warn) warns.push(`cambio de tonalidad (${esc(t.from_key || "?")} → ${esc(t.key || "?")}${t.rel && t.rel !== "incompatible" ? ", " + esc(relText(t.rel)) : ""})`);
       if (t.bpm_warn) warns.push(`cambio de BPM grande (Δ ${t.diff} %)`);
       const rel = i === 0 ? "" : warns.length
         ? `⚠ Aviso: ${warns.join(" y ")}${t.bpm_warn ? "" : ` · Δ ${t.diff} % BPM`}${mult}`
-        : `← ${t.rel ? esc(t.rel) + " · " : ""}Δ ${t.diff} % BPM${mult}`;
+        : `← ${t.rel ? esc(relText(t.rel)) + " · " : ""}Δ ${t.diff} % BPM${mult}`;
       return `<li class="${warns.length ? "warnrow" : ""}"><span class="n">${String(i + 1).padStart(2, "0")}</span>` +
         `<span class="title">${esc(t.title)} <small>· ${esc(t.artist)}</small></span>` +
         `<span class="bpm" style="color:${C.cyan}">${t.bpm.toFixed(1)} BPM</span><span class="key">${esc(t.key || "–")}</span>` +
@@ -587,8 +593,8 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
     .catch(() => { $("tracks").innerHTML = ""; $("sessNote").textContent = "No se pudo cargar la demo."; });
 
   // ---------------------------------------------------------- planes y descarga (del servidor)
-  const eur = (v) => v.toLocaleString("es-ES", {style: "currency", currency: "EUR"});
-  fetch("/api/v1/plans").then((r) => r.json()).then((d) => {
+  const eur = (v) => v.toLocaleString(LANG === "en" ? "en-GB" : "es-ES", {style: "currency", currency: "EUR"});
+  fetch("/api/v1/plans", {headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => {
     const hours = Math.round(d.max_session_s / 3600);
     $("plans").innerHTML = d.plans.map((p) => `<div class="plan${p.key === "pro" ? " hot" : ""}">
       <span class="kicker${p.key === "normal" ? " cyan" : ""}">${esc(p.label)}</span>
@@ -604,12 +610,12 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
   }).catch(() => {});
 
   // Demo en directo: los botones solo aparecen si hay una sesión elegida
-  fetch("/api/v1/demo").then((r) => r.json()).then((d) => {
+  fetch("/api/v1/demo", {headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => {
     if (d.available) for (const a of document.querySelectorAll("[data-demo]")) a.hidden = false;
   }).catch(() => {});
 
   // Ya ha entrado: «Entrar» lleva a su cuenta
-  fetch("/api/v1/me", {credentials: "same-origin"}).then((r) => { if (r.ok) { $("navEnter").textContent = "Mi cuenta"; $("navEnter").href = "/cuenta"; } }).catch(() => {});
+  fetch("/api/v1/me", {credentials: "same-origin", headers: {"X-Lang": LANG}}).then((r) => { if (r.ok) { $("navEnter").textContent = "Mi cuenta"; $("navEnter").href = "/cuenta"; } }).catch(() => {});
 })();
 </script>
 </body>

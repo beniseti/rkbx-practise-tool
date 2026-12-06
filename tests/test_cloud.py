@@ -125,7 +125,7 @@ def test_register_login_and_csrf(env):
 def test_pages_render(env):
     s, app, c = env
     home = c.get("/")
-    assert "Planes" in home.text and "{{BRAND}}" not in home.text and "Pulso" in home.text
+    assert "Planes" in home.text and "{{BRAND}}" not in home.text and "MixReplay" in home.text
     assert "luces" not in home.text.lower()                    # pedido del usuario: nada de luces
     assert "Crear cuenta" in c.get("/entrar").text
     assert c.get("/static/demo_sessions.json").json()["playlists"]

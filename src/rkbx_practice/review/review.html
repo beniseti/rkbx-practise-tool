@@ -184,6 +184,26 @@ function fmt(s) {
   return (neg ? "-" : "") + (h ? `${h}:${String(m).padStart(2, "0")}` : m) + ":" + String(x).padStart(2, "0");
 }
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+// Textos que la app escribe en español dentro de la sesión (errores de audio, del servidor local):
+// en inglés si la página está en inglés. Expresiones regulares para que la traducción de la página no las toque.
+const DATA_EN = [
+  [/^no sonó nada mientras se grababa$/, "nothing was heard while recording"],
+  [/^la captura no respondió al parar$/, "the capture did not respond when stopping"],
+  [/^no se pudo empezar a grabar audio: /, "could not start recording audio: "],
+  [/^la grabación de audio se cortó: /, "the audio recording was interrupted: "],
+  [/^falta la librería «(\w+)»/, "the «$1» library is missing"],
+  [/^no se pudo iniciar el audio de Windows: /, "could not start Windows audio: "],
+  [/^no hay ningún dispositivo que contenga «(.*?)» \(hay: /, "there is no device containing «$1» (available: "],
+  [/^no se pudo abrir el dispositivo de audio: /, "could not open the audio device: "],
+  [/^no se pudo crear (\S+): /, "could not create $1: "],
+  [/^no existe$/, "not found"],
+  [/^sin registro del mezclador$/, "no mixer log"],
+];
+const dataText = (s) => {
+  if (s == null || document.documentElement.lang !== "en") return s;
+  for (const [re, en] of DATA_EN) if (re.test(s)) return String(s).replace(re, en);
+  return s;
+};
 const name = (o) => o ? ([o.artist, o.title].filter(Boolean).join(" – ") || o.id || "?") : "?";
 const hasAudio = () => !!(S && S.audio && S.audio.file && !audio.error && audio.src);
 const now = () => hasAudio() ? audio.currentTime : fakeTime;
@@ -233,7 +253,7 @@ async function loadSession(id) {
   buildMixer();
   applyView();
   $("noaudio").hidden = !!a.file;
-  $("noaudio").textContent = a.file ? "" : `Esta sesión no tiene audio grabado${a.error ? " (" + a.error + ")" : ""}: solo se pueden ver las marcas.`;
+  $("noaudio").textContent = a.file ? "" : `Esta sesión no tiene audio grabado${a.error ? " (" + dataText(a.error) + ")" : ""}: solo se pueden ver las marcas.`;
   $("info").textContent = `${S.tracks.length} temas · ${S.transitions.length} transiciones · ` +
     `${S.fader_cuts.length} ráfagas de cortes · ${S.bass_swaps.length} bass swaps` +
     (a.device ? ` · audio: ${a.device}` : "");
@@ -744,7 +764,7 @@ audio.addEventListener("loadedmetadata", () => { if (isFinite(audio.duration) &&
 for (const ev of ["play", "pause", "seeked"]) audio.addEventListener(ev, draw);
 window.addEventListener("resize", draw);
 (function tick() { if (S && hasAudio() && !audio.paused) draw(); requestAnimationFrame(tick); })();
-loadList().catch((e) => { $("empty").hidden = false; $("empty").textContent = "No se pudo cargar: " + (e.message || e); });
+loadList().catch((e) => { $("empty").hidden = false; $("empty").textContent = "No se pudo cargar: " + dataText(e.message || String(e)); });
 </script>
 </body>
 </html>

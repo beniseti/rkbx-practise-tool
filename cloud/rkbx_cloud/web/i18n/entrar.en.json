@@ -1,0 +1,21 @@
+{
+ "<title>Entrar — {{BRAND}}</title>": "<title>Sign in — {{BRAND}}</title>",
+ "Entra en tu cuenta": "Sign in to your account",
+ "aria-label=\"Entrar o crear cuenta\"": "aria-label=\"Sign in or create an account\"",
+ ">Entrar<": ">Sign in<",
+ ">Crear cuenta gratis<": ">Create a free account<",
+ ">Crear cuenta<": ">Create account<",
+ "<label>Correo <input": "<label>Email <input",
+ "<label>Contraseña <input": "<label>Password <input",
+ "<label>Contraseña (mínimo 8 caracteres) <input": "<label>Password (at least 8 characters) <input",
+ "<label>Contraseña nueva <input": "<label>New password <input",
+ ">He olvidado la contraseña<": ">I forgot my password<",
+ "Acepto los <a href=\"/terminos\" target=\"_blank\">términos de uso</a> y la <a href=\"/privacidad\" target=\"_blank\">política de privacidad</a>. Solo subiré grabaciones de mis propias prácticas.": "I accept the <a href=\"/terminos\" target=\"_blank\">terms of use</a> and the <a href=\"/privacidad\" target=\"_blank\">privacy policy</a>. I will only upload recordings of my own practice sessions.",
+ "El plan gratis incluye 1 sesión en la nube. La app funciona en tu PC sin cuenta.": "The free plan includes 1 session in the cloud. The app works on your PC without an account.",
+ ">Guardar contraseña<": ">Save password<",
+ "\"Crea tu cuenta\"": "\"Create your account\"",
+ "\"Elige una contraseña nueva\"": "\"Choose a new password\"",
+ "\"Escribe tu correo y vuelve a pulsar «He olvidado la contraseña».\"": "\"Enter your email and click “I forgot my password” again.\"",
+ "\"Si existe una cuenta con ese correo, te hemos enviado un enlace para elegir otra contraseña.\"": "\"If an account with that email exists, we have sent you a link to choose a new password.\"",
+ "\"Contraseña cambiada. Ya puedes entrar.\"": "\"Password changed. You can sign in now.\""
+}

@@ -38,7 +38,7 @@ def _bool(name: str, default: bool) -> bool:
 @dataclass
 class Settings:
     base_url: str = "http://127.0.0.1:8000"
-    brand_name: str = "Pulso"                   # nombre en la landing (provisional: el producto aún no tiene nombre)
+    brand_name: str = "MixReplay"               # nombre en la web (decisión del usuario)
     download_url: str | None = None             # instalador de la app para Windows (sin él: «Próximamente»)
     secret_key: str = ""
     database_url: str = "sqlite:///./data/cloud.db"

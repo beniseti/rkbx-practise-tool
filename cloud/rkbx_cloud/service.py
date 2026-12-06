@@ -15,6 +15,7 @@ from .db import (AuthToken, CloudSession, ShareLink, SiteSetting, Subscription, 
 from .flac import HEADER_BYTES, parse_header
 from .plans import FREE, ORDER, plan_for_price, plans
 from .security import new_token
+from .i18n import t
 from .settings import Settings
 from .storage import Storage
 
@@ -30,9 +31,18 @@ FILE_KINDS = {
 
 
 class ServiceError(Exception):
-    def __init__(self, status: int, message: str, **extra):
-        super().__init__(message)
-        self.status, self.message, self.extra = status, message, extra
+    """Error para el usuario. ``message`` en español con ``{parámetros}`` (en ``params``): se
+    traduce al idioma de la petición al responder (:mod:`.i18n`)."""
+
+    def __init__(self, status: int, message: str, *, params: dict | None = None, **extra):
+        self.template, self.params = message, dict(params or {})
+        text = message.format(**self.params) if self.params else message
+        super().__init__(text)
+        self.status, self.message, self.extra = status, text, extra
+
+    def localized(self) -> str:
+        from .i18n import t
+        return t(self.template, **self.params)
 
 
 # ---------------------------------------------------------------- planes
@@ -76,7 +86,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
         "user_id": user.id,
         "email": user.email,
         "plan": plan_key,
-        "plan_label": plan.label,
+        "plan_label": t(plan.label),
         "max_sessions": plan.max_sessions,
         "used_sessions": used,
         "max_session_s": s.max_session_s,
@@ -92,7 +102,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
 
 
 def plans_public(s: Settings) -> list[dict]:
-    return [{"key": p.key, "label": p.label, "max_sessions": p.max_sessions,
+    return [{"key": p.key, "label": t(p.label), "max_sessions": p.max_sessions,
              "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
             for p in plans(s).values()]
 
@@ -172,16 +182,16 @@ def begin_upload(s: Settings, db: Session, storage: Storage, user: User, payload
             raise ServiceError(415, "El audio debe subirse en FLAC (sin pérdida)")
         dur = float(audio.get("duration_s") or 0)
         if dur > s.max_session_s + AUDIO_MARGIN_S:
-            raise ServiceError(422, f"La sesión dura más de {s.max_session_s // 3600} h", limit_s=s.max_session_s)
+            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600}, limit_s=s.max_session_s)
     else:
         span = _span_s(data)
         if span is not None and span > s.max_session_s + SPAN_MARGIN_S:
-            raise ServiceError(422, f"La sesión dura más de {s.max_session_s // 3600} h", limit_s=s.max_session_s)
+            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600}, limit_s=s.max_session_s)
     limits = {"audio": s.max_audio_bytes, "peaks": s.max_peaks_bytes, "mixer": s.max_mixer_bytes}
     for kind, f in files.items():
         size = int(f.get("size") or 0)
         if size <= 0 or size > limits[kind]:
-            raise ServiceError(413, f"Tamaño no admitido para {kind}")
+            raise ServiceError(413, "Tamaño no admitido para {kind}", params={"kind": kind})
 
     existing = db.scalar(select(CloudSession).where(CloudSession.user_id == user.id,
                                                     CloudSession.stem == stem))
@@ -194,8 +204,8 @@ def begin_upload(s: Settings, db: Session, storage: Storage, user: User, payload
 
     plan = plans(s)[effective_plan(s, user)]
     if session_count(db, user) >= plan.max_sessions:
-        raise ServiceError(402, f"Has llegado al límite de tu plan ({plan.max_sessions} sesiones). "
-                                "Borra alguna o mejora el plan.", plan=plan.key)
+        raise ServiceError(402, "Has llegado al límite de tu plan ({n} sesiones). Borra alguna o mejora el plan.",
+                           params={"n": plan.max_sessions}, plan=plan.key)
 
     cs = CloudSession(user_id=user.id, stem=stem, status="uploading", data="{}", files={})
     db.add(cs)
@@ -229,25 +239,25 @@ def complete_upload(s: Settings, db: Session, storage: Storage, user: User, cs_i
     for kind, f in (cs.files or {}).items():
         size = storage.size(f["key"])
         if size != f["size"]:
-            raise ServiceError(409, f"Falta por subir {kind} (o llegó incompleto)", kind=kind)
+            raise ServiceError(409, "Falta por subir {kind} (o llegó incompleto)", params={"kind": kind}, kind=kind)
         total += size
     if "audio" in (cs.files or {}):
         try:
             info = parse_header(storage.read(cs.files["audio"]["key"], 0, HEADER_BYTES - 1))
         except ValueError as exc:
             _discard(db, storage, cs)
-            raise ServiceError(415, f"El audio no es válido: {exc}") from exc
+            raise ServiceError(415, "El audio no es válido: {error}", params={"error": str(exc)}) from exc
         dur = info.duration_s
         if dur is None or dur > s.max_session_s + AUDIO_MARGIN_S:
             _discard(db, storage, cs)
-            raise ServiceError(422, f"La sesión dura más de {s.max_session_s // 3600} h",
+            raise ServiceError(422, "La sesión dura más de {h} h", params={"h": s.max_session_s // 3600},
                                limit_s=s.max_session_s)
         cs.duration_s = round(dur, 3)
     plan = plans(s)[effective_plan(s, user)]
     ready = session_count(db, user, include_uploading=False)
     if ready >= plan.max_sessions:
         _discard(db, storage, cs)
-        raise ServiceError(402, f"Has llegado al límite de tu plan ({plan.max_sessions} sesiones)",
+        raise ServiceError(402, "Has llegado al límite de tu plan ({n} sesiones)", params={"n": plan.max_sessions},
                            plan=plan.key)
     cs.total_bytes = total + len(cs.data.encode())
     cs.status = "ready"
@@ -297,7 +307,7 @@ def create_share(s: Settings, db: Session, cs: CloudSession, days: int | None,
     now = utcnow()
     active = [x for x in cs.shares if share_state(x, now) == "ok"]
     if len(active) >= s.share_max_links_per_session:
-        raise ServiceError(409, f"Como mucho {s.share_max_links_per_session} enlaces activos por sesión")
+        raise ServiceError(409, "Como mucho {n} enlaces activos por sesión", params={"n": s.share_max_links_per_session})
     days = max(1, min(int(days or s.share_default_days), s.share_max_days))
     views = max(1, min(int(max_views or s.share_default_views), s.share_max_views))
     link = ShareLink(token=new_token(), session_id=cs.id, expires_at=now + timedelta(days=days),

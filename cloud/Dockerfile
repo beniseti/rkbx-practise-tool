@@ -5,7 +5,7 @@ WORKDIR /srv
 COPY cloud/pyproject.toml cloud/pyproject.toml
 COPY cloud/rkbx_cloud cloud/rkbx_cloud
 RUN pip install --no-cache-dir ./cloud
-COPY src/rkbx_practice/review/review.html /srv/review.html
+COPY src/rkbx_practice/review/review.html src/rkbx_practice/review/review.en.json /srv/
 ENV REVIEW_HTML=/srv/review.html PYTHONUNBUFFERED=1
 RUN useradd --create-home app
 USER app

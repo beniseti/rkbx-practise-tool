@@ -100,17 +100,19 @@ class _Reader:
 
 
 class CloudClient:
-    def __init__(self, url: str, token: str | None = None, opener=None):
+    def __init__(self, url: str, token: str | None = None, opener=None, language: str = "es"):
         if not url:
             raise CloudError("Falta la dirección del servidor (cloud.url en config.json)")
         self.url = url.rstrip("/")
         self.token = token
+        self.language = language      # el servidor responde los errores en este idioma (es / en)
         self._open = opener or urllib.request.urlopen
 
     # ------------------------------------------------------------------ HTTP
     def _request(self, method: str, path: str, body: dict | None = None, auth: bool = True) -> dict:
         data = None if body is None else json.dumps(body).encode()
-        headers = {"Accept": "application/json", "User-Agent": "rkbx-practice"}
+        headers = {"Accept": "application/json", "User-Agent": "rkbx-practice",
+                   "Accept-Language": self.language or "es"}
         if data is not None:
             headers["Content-Type"] = "application/json"
         if auth and self.token:
@@ -267,7 +269,7 @@ def client_for(cfg, creds: Credentials | None = None) -> CloudClient:
         raise CloudError("Configura la dirección del servidor (cloud.url) o entra con «cloud login --url …»")
     if not creds.token:
         raise CloudError("No has iniciado sesión en la nube")
-    return CloudClient(url, creds.token)
+    return CloudClient(url, creds.token, language=getattr(cfg.ui, "language", "es"))
 
 
 def upload_session(cfg, json_path: str | Path, progress=None) -> dict:

@@ -7,7 +7,7 @@ Genera dos instaladores en `packaging\Output`:
 | `<APP_ID>-Setup-<versión>.exe` | La app de práctica en `Archivos de programa\<APP_NAME>` (menú Inicio, desinstalador). |
 | `<APP_ID>-Luces-<versión>.exe` | El **complemento de luces** (opcional; decisión del usuario: módulo aparte). Necesita la app instalada; la añade en `<app>\addons\lights` y al abrir la app aparece el módulo Luces. |
 
-Nombre y versión: `src/rkbx_practice/branding.py` (**provisional**: el nombre aún no está decidido).
+Nombre y versión: `src/rkbx_practice/branding.py` (**MixReplay**, decisión del usuario).
 
 ## Cómo generarlo (en Windows)
 
