@@ -169,6 +169,24 @@ Notas de Rocky:
   firewalld no los tenga; por eso PostgreSQL no publica ningún puerto. No añadas `ports:` a `db`.
 - Si algún contenedor no tiene red tras activar firewalld: `systemctl restart docker`.
 
+## Correo (Brevo)
+
+Decisión del usuario: enviar con **Brevo** (gratis, SMTP) y recibir con Cloudflare Email Routing.
+En Brevo: autenticar `mixreplay.com` (DKIM y código de verificación en Cloudflare), remitente
+`no-reply@mixreplay.com` y una *SMTP key* (SMTP & API → SMTP). Un solo registro SPF en `@`:
+`v=spf1 include:_spf.mx.cloudflare.net include:spf.brevo.com ~all`; DMARC en `_dmarc`:
+`v=DMARC1; p=none; rua=mailto:hola@mixreplay.com`. En `cloud/.env`:
+
+```
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=<login SMTP de Brevo>
+SMTP_PASSWORD=<SMTP key>
+SMTP_FROM=MixReplay <no-reply@mixreplay.com>
+```
+
+Hetzner bloquea la salida por los puertos 25 y 465 en cuentas nuevas: usar el 587 (STARTTLS).
+
 ## Administración
 
 ```bash
