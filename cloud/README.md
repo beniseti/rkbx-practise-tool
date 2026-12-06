@@ -111,7 +111,8 @@ Tests (desde la raíz del repositorio): `pytest tests/test_cloud.py tests/test_c
 Como root, en un VPS recién creado (Hetzner: imagen Rocky Linux 9 con tu clave SSH):
 
 ```bash
-dnf -y update && dnf -y install dnf-plugins-core git
+dnf -y update && dnf -y install dnf-plugins-core git cronie
+systemctl enable --now crond
 # Docker oficial (no el podman que trae Rocky)
 dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
@@ -121,8 +122,9 @@ useradd -m -G wheel,docker deploy
 mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/
 chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh
 passwd deploy        # contraseña para sudo
-sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
-systemctl restart sshd   # antes, comprueba en otra ventana que entras como deploy
+# (archivo propio en sshd_config.d: la imagen de la nube trae otro que podría volver a permitir contraseñas)
+printf 'PasswordAuthentication no\nPermitRootLogin no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-hardening.conf
+sshd -t && systemctl restart sshd   # antes, comprueba en otra ventana que entras como deploy
 # Cortafuegos
 systemctl enable --now firewalld
 firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https && firewall-cmd --reload
@@ -135,6 +137,24 @@ systemctl enable --now dnf-automatic.timer
 Después, como `deploy`: `git clone` del repositorio, `cloud/.env` (ver «Desplegar»), comprobar
 precios con `docker compose -f cloud/docker-compose.yml --env-file cloud/.env run --rm app python -m
 rkbx_cloud prices` y arrancar con el `up -d --build`.
+
+Copia diaria de la base de datos (como `deploy`; guarda 14 días en `~/backups`):
+
+```bash
+mkdir -p ~/backups
+cat > ~/backup.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+cd ~/rkbx-practise-tool
+docker compose -f cloud/docker-compose.yml --env-file cloud/.env exec -T db pg_dump -U rkbx rkbx \
+  | gzip > ~/backups/rkbx-$(date +%F).sql.gz
+find ~/backups -name 'rkbx-*.sql.gz' -mtime +14 -delete
+SH
+chmod +x ~/backup.sh
+(crontab -l 2>/dev/null; echo "30 4 * * * $HOME/backup.sh") | crontab -
+```
+
+Actualizar: `cd ~/rkbx-practise-tool && git pull && docker compose -f cloud/docker-compose.yml --env-file cloud/.env up -d --build`.
 
 Notas de Rocky:
 - **SELinux** se queda activado (`enforcing`). El compose solo usa volúmenes con nombre, que no necesitan
