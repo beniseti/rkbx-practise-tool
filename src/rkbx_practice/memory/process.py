@@ -71,6 +71,7 @@ class PymemAccess:
     pm: object
     module_base: int
     pointer_size: int = 8
+    module_size: int = 0          # SizeOfImage del módulo (0 = desconocido); lo usan las firmas
 
     def read_bytes(self, address: int, size: int) -> bytes:
         try:
@@ -123,6 +124,7 @@ def attach(process_name: str = "rekordbox.exe", module_name: str | None = None) 
     exe_path = _process_image_path(pm.process_handle)
     version = get_file_version(exe_path) if exe_path else None
     pointer_size = 8 if getattr(pm, "is_64_bit", True) else 4
-    access = PymemAccess(pm=pm, module_base=int(module.lpBaseOfDll), pointer_size=pointer_size)
+    access = PymemAccess(pm=pm, module_base=int(module.lpBaseOfDll), pointer_size=pointer_size,
+                         module_size=int(getattr(module, "SizeOfImage", 0) or 0))
     log.info("Conectado a %s (pid %s, versión %s)", process_name, pm.process_id, version)
     return RekordboxProcess(access=access, exe_path=exe_path, version=version, pid=int(pm.process_id))

@@ -98,9 +98,10 @@ def read_field(mem: MemoryAccess, spec: FieldSpec):
 class FakeMemory:
     """Memoria simulada para tests y para la herramienta de offsets."""
 
-    def __init__(self, module_base: int = 0x140000000, pointer_size: int = 8):
+    def __init__(self, module_base: int = 0x140000000, pointer_size: int = 8, module_size: int = 0):
         self.module_base = module_base
         self.pointer_size = pointer_size
+        self.module_size = module_size    # tamaño de la imagen del módulo (0 = desconocido)
         self._regions: dict[int, bytearray] = {}
 
     def map(self, address: int, size: int) -> None:

@@ -38,7 +38,14 @@ Campos opcionales para la revisión de mezclas: por deck `gain` (TRIM) y `color_
 `beat_fx_level` (0..1) y `beat_fx_channel`. Los loops no necesitan offsets: se deducen de la
 posición (`detection/loops.py`).
 Archivos cuyo nombre empieza por `_` (plantillas) o termina en `.candidates.json` (datos de
-trabajo del asistente) se ignoran.
+trabajo del asistente) se ignoran, igual que `signatures.json`.
+
+Firmas de código (`signatures.json`, ver `memory/signatures.py`): para no depender de un archivo
+por versión, la base de cada cadena (dirección de una global del módulo) se puede encontrar
+buscando el código x64 que la usa (patrón de bytes con comodines + `disp32` relativo a RIP). El
+resto de la cadena se conserva. `SignatureSet.resolve` devuelve un diccionario en este mismo
+formato (con `"_source": "signatures"`), listo para `OffsetTable.from_dict`. Se generan con
+`python -m tools.offset_detect --make-signatures` a partir de un `<versión>.json` que funciona.
 """
 
 from __future__ import annotations

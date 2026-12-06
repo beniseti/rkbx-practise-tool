@@ -33,7 +33,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .i18n import tr
@@ -302,10 +302,8 @@ class CalibrateDialog(QDialog):
         self.step_label.setWordWrap(True)
         self.step_label.setMinimumHeight(70)
         self.step_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        f = QFont(self.step_label.font())
-        f.setPointSize(max(f.pointSize(), 9) + 5)
-        f.setBold(True)
-        self.step_label.setFont(f)
+        # Con hoja de estilos (la del tema manda sobre setFont).
+        self.step_label.setStyleSheet("font-size: 15pt; font-weight: 600;")
         sl.addWidget(self.step_label)
         arow = QHBoxLayout()
         self.answer_edit = QLineEdit()
@@ -318,8 +316,9 @@ class CalibrateDialog(QDialog):
         arow.addWidget(self.accept_btn)
         sl.addLayout(arow)
         self.done_btn = QPushButton(tr("Hecho"))
-        self.done_btn.setProperty("role", "bigToggle")
+        self.done_btn.setProperty("role", "primary")
         self.done_btn.setMinimumHeight(48)
+        self.done_btn.setStyleSheet("font-size: 13pt;")
         self.done_btn.clicked.connect(self._done)
         sl.addWidget(self.done_btn)
         lay.addWidget(step)
@@ -330,7 +329,10 @@ class CalibrateDialog(QDialog):
         f = QFont("Consolas")
         f.setStyleHint(QFont.Monospace)
         self.log_view.setFont(f)
-        lay.addWidget(self.log_view, 1)
+        self.split = QSplitter(Qt.Vertical)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(self.log_view)
+        lay.addWidget(self.split, 1)
 
         # --- probar ---
         self.probe_table = QTableWidget(0, 1)
@@ -338,8 +340,8 @@ class CalibrateDialog(QDialog):
         self.probe_table.verticalHeader().setVisible(True)
         self.probe_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.probe_table.setVisible(False)
-        self.probe_table.setMinimumHeight(220)
-        lay.addWidget(self.probe_table, 1)
+        self.probe_table.setMinimumHeight(160)
+        self.split.addWidget(self.probe_table)
 
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
@@ -445,7 +447,7 @@ class CalibrateDialog(QDialog):
         for c in [self.chk_basic, self.chk_fx, self.chk_cross, *self.deck_checks]:
             c.setEnabled(not running)
         self.done_btn.setEnabled(self._mode == "action")
-        self.done_btn.setVisible(self._mode != "ask")
+        self.done_btn.setVisible(self._mode in ("action", "busy"))
         self.answer_edit.setVisible(self._mode == "ask")
         self.accept_btn.setVisible(self._mode == "ask")
 
@@ -719,6 +721,11 @@ class CalibrateDialog(QDialog):
         dest = dest_dir / src.name
         try:
             merge_into_file(dest, json.loads(src.read_text(encoding="utf-8")))
+            # Calibrado y probado en este PC: pasa a ser un archivo propio (memory/offset_store.py
+            # prefiere los propios; uno marcado "signatures" o "download" se trataría distinto).
+            data = json.loads(dest.read_text(encoding="utf-8"))
+            data["_source"] = "calibrated"
+            dest.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             cands = self.work_dir / f"{self.version}.candidates.json"
             if cands.exists():
                 save_candidates(dest_dir / cands.name, load_candidates(cands))

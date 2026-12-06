@@ -7,6 +7,8 @@ Uso (Windows, con Rekordbox abierto):
     python -m tools.offset_detect --recheck      # tras reiniciar Rekordbox: deja solo cadenas estables
     python -m tools.offset_detect --fields fx     # TRIM, COLOR y Beat FX de la controladora (DDJ-FLX4)
     python -m tools.offset_detect --watch 0x58b3300 0x58b3500 --watch-type u8   # vigilar una zona
+    python -m tools.offset_detect --make-signatures   # firmas de código (signatures.json) desde <versión>.json
+    python -m tools.offset_detect --test-signatures   # resuelve signatures.json y lo compara con <versión>.json
 
 El asistente pide UNA acción cada vez y espera a que pulses Enter. Solo LEE la
 memoria de Rekordbox: nunca escribe en ella.
@@ -639,6 +641,7 @@ class _Access:
     def __init__(self, mem: Memory):
         self.mem = mem
         self.module_base = mem.module_base
+        self.module_size = getattr(mem, "module_size", 0)
         self.pointer_size = mem.pointer_size
 
     def read_bytes(self, a: int, n: int) -> bytes:
@@ -1126,6 +1129,68 @@ def compare_decks(console: Console, out_dir: Path, version: str, field: str,
     return pairs
 
 
+# ---------------------------------------------------------------------------
+# Firmas de código (signatures.json): sobreviven a las actualizaciones de Rekordbox
+# ---------------------------------------------------------------------------
+def _offsets_for(console: Console, out_dir: Path, version: str, from_file: str | None) -> dict | None:
+    path = Path(from_file) if from_file else Path(out_dir) / f"{version}.json"
+    if not path.is_file():
+        console.say(f"No existe {path}. Hace falta un archivo de offsets que funcione (usa --from).")
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def make_signatures_file(console: Console, mem: Memory, version: str, out_dir: Path,
+                    from_file: str | None = None, alternatives: int = 3) -> Path | None:
+    """Genera/mezcla `<out_dir>/signatures.json` a partir del `<versión>.json` que funciona."""
+    from rkbx_practice.memory.signatures import SIGNATURES_FILE, SignatureSet
+    from . import sigmaker
+    offsets = _offsets_for(console, out_dir, version, from_file)
+    if offsets is None:
+        return None
+    path = Path(out_dir) / SIGNATURES_FILE
+    console.say(f"Buscando las instrucciones que usan cada dirección (versión {version})…")
+    acc = _Access(mem)
+    data = sigmaker.make_signatures(acc, offsets, version, alternatives, say=console.say,
+                                    existing=sigmaker.load_json(path))
+    sigmaker.write_signatures(path, data)
+    console.say(f"\n✓ Guardado {path} (versiones {data['min_version']} a "
+                f"{data['max_version'] or str(data['min_version']).split('.')[0] + '.x'})")
+    console.say("Comprobación con la memoria actual:")
+    sigset = SignatureSet.from_dict(data)
+    resolved, problems = sigset.resolve(acc, version)
+    ok, lines = sigmaker.compare(offsets, resolved, problems, sigset)
+    for line in lines:
+        console.say(line)
+    console.say("✓ Todas las firmas dan las mismas direcciones." if ok else
+                "✗ Hay firmas que no coinciden: revisa los campos marcados.")
+    return path
+
+
+def check_signatures(console: Console, mem: Memory, version: str, out_dir: Path,
+                    from_file: str | None = None) -> bool:
+    """Resuelve `signatures.json` en el proceso y lo compara con `<versión>.json`. True si todo coincide."""
+    from rkbx_practice.memory.signatures import load_signatures
+    from . import sigmaker
+    sigset = load_signatures(out_dir)
+    if sigset is None:
+        console.say(f"No hay {Path(out_dir) / 'signatures.json'} válido (genéralo con --make-signatures).")
+        return False
+    if not sigset.applies_to(version):
+        console.say(f"Aviso: las firmas son para {sigset.min_version}…{sigset.max_version or 'misma versión principal'}"
+                    f" y Rekordbox es {version}; se prueban igualmente.")
+    offsets = _offsets_for(console, out_dir, version, from_file) or {"decks": {}, "global": {}}
+    import time
+    t0 = time.perf_counter()
+    resolved, problems = sigset.resolve(_Access(mem), version)
+    console.say(f"Firmas resueltas en {time.perf_counter() - t0:.1f} s:")
+    ok, lines = sigmaker.compare(offsets, resolved, problems, sigset)
+    for line in lines:
+        console.say(line)
+    console.say("✓ Todo coincide." if ok else "✗ Hay diferencias.")
+    return ok
+
+
 def main(argv: list[str] | None = None) -> int:
     from rkbx_practice.memory.offsets import normalize_version
     from .memscan import WinProcessMemory
@@ -1155,6 +1220,15 @@ def main(argv: list[str] | None = None) -> int:
                         "del deck (no necesita Rekordbox)")
     p.add_argument("--recheck", action="store_true",
                    help="Tras reiniciar Rekordbox: filtra las cadenas candidatas y se queda con las estables")
+    p.add_argument("--make-signatures", action="store_true",
+                   help="Genera signatures.json (firmas de código que sobreviven a las actualizaciones) "
+                        "a partir del archivo de offsets de la versión abierta (o --from)")
+    p.add_argument("--from", dest="from_file", metavar="ARCHIVO",
+                   help="Archivo de offsets que funciona (por defecto <out-dir>/<versión>.json)")
+    p.add_argument("--alternatives", type=int, default=3,
+                   help="Firmas alternativas por campo (por defecto 3)")
+    p.add_argument("--test-signatures", action="store_true",
+                   help="Resuelve signatures.json con Rekordbox abierto y lo compara con el archivo de offsets")
     args = p.parse_args(argv)
     SEARCH["max_depth"], SEARCH["max_offset"] = args.depth, args.max_offset
     fields = expand_fields(args.fields)
@@ -1184,6 +1258,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.validate:
         validate_file(console, mem, Path(args.validate))
         return 0
+    if args.make_signatures:
+        return 0 if make_signatures_file(console, mem, version, Path(args.out_dir), args.from_file,
+                                    args.alternatives) else 1
+    if args.test_signatures:
+        return 0 if check_signatures(console, mem, version, Path(args.out_dir), args.from_file) else 1
     if args.recheck:
         only = None if args.fields == ALL_FIELDS else fields
         recheck(console, mem, version, Path(args.out_dir), only, args.decks)

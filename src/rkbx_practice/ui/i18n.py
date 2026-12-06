@@ -177,6 +177,101 @@ EN: dict[str, str] = {
     "Asistente de práctica para Rekordbox: sesiones y grabación de mezclas.":
         "Practice assistant for Rekordbox: sessions and mix recording.",
     "Neón": "Neon",
+    # --- menú Opciones: calibrar Rekordbox (los mensajes del asistente siguen en español) ---
+    "&Opciones": "&Options",
+    "&Calibrar Rekordbox…": "&Calibrate Rekordbox…",
+    "Busca los offsets de tu versión de Rekordbox, pruébalos y guárdalos":
+        "Find the offsets for your Rekordbox version, test them and save them",
+    "Calibrar Rekordbox": "Calibrate Rekordbox",
+    "La calibración solo funciona en Windows, con Rekordbox abierto.":
+        "Calibration only works on Windows, with Rekordbox open.",
+    "sí": "yes",
+    "no": "no",
+    "Si tu versión de Rekordbox no tiene offsets, la app no puede ver qué pasa en los decks. Este "
+    "asistente los busca: te pedirá acciones (cargar un tema, mover un fader…) y leerá la memoria de "
+    "Rekordbox para encontrarlos. Solo lee: nunca cambia nada de Rekordbox.":
+        "If your Rekordbox version has no offsets, the app cannot see what is happening on the decks. "
+        "This wizard finds them: it will ask you to do things (load a track, move a fader…) and read "
+        "Rekordbox's memory to locate them. It only reads: it never changes anything in Rekordbox.",
+    "Buscar de nuevo": "Search again",
+    "Qué calibrar": "What to calibrate",
+    "Lo básico (tema cargado, BPM, posición, faders, EQ)":
+        "The basics (loaded track, BPM, position, faders, EQ)",
+    "TRIM y efectos (Beat FX, Color FX)": "TRIM and effects (Beat FX, Colour FX)",
+    "Crossfader": "Crossfader",
+    "Decks:": "Decks:",
+    "Deck {n}": "Deck {n}",
+    "Pulsa «Empezar calibración». Ten Rekordbox abierto y la controladora conectada.":
+        "Press “Start calibration”. Keep Rekordbox open and the controller connected.",
+    "Escribe aquí (p. ej. 128.00 o 1:05.3)": "Type here (e.g. 128.00 or 1:05.3)",
+    "Aceptar": "OK",
+    "Hecho": "Done",
+    "Empezar calibración": "Start calibration",
+    "Comprobar tras reiniciar Rekordbox": "Check after restarting Rekordbox",
+    "Una dirección encontrada puede dejar de valer cuando Rekordbox se cierra y se vuelve a abrir. "
+    "Tras guardar, cierra y abre Rekordbox y pulsa aquí: repetirás unas pocas acciones y solo se "
+    "conservarán las direcciones que siguen funcionando. Repítelo tras otro reinicio para más seguridad.":
+        "An address that was found may stop working once Rekordbox is closed and opened again. After "
+        "saving, close and reopen Rekordbox and press here: you will repeat a few actions and only the "
+        "addresses that still work will be kept. Repeat it after another restart to be safer.",
+    "Probar": "Test",
+    "Lee los decks unos segundos con lo calibrado: mueve faders y knobs de la controladora y comprueba "
+    "que los valores cambian.":
+        "Reads the decks for a few seconds with the calibration: move the controller's faders and "
+        "knobs and check that the values change.",
+    "Guardar": "Save",
+    "Cancelar": "Cancel",
+    "Parar": "Stop",
+    "Trabajando…": "Working…",
+    "Calibración": "Calibration",
+    "Comprobación tras reiniciar": "Check after restart",
+    "Cancelando…": "Cancelling…",
+    "Probando: mueve los faders y los knobs de la controladora y mira si los valores cambian "
+    "(✗ = no se puede leer). Quedan {s} s.":
+        "Testing: move the controller's faders and knobs and watch whether the values change "
+        "(✗ = cannot be read). {s} s left.",
+    "Prueba terminada.": "Test finished.",
+    "Guardado en {path}. La detección en vivo se reconecta para usarlo.":
+        "Saved to {path}. Live detection reconnects to use it.",
+    "Guardado. Para más seguridad: cierra y abre Rekordbox y pulsa «Comprobar tras reiniciar Rekordbox».":
+        "Saved. To be safer: close and reopen Rekordbox and press “Check after restarting Rekordbox”.",
+    "Falta una dependencia para calibrar ({name}). Instálala con: pip install numpy pymem":
+        "A dependency needed for calibration is missing ({name}). Install it with: pip install numpy pymem",
+    "Rekordbox no está abierto (o no se puede leer su memoria). Ábrelo y pulsa «Buscar de nuevo».":
+        "Rekordbox is not open (or its memory cannot be read). Open it and press “Search again”.",
+    "No se pudo leer la versión de Rekordbox.": "Could not read the Rekordbox version.",
+    "No se pudo abrir Rekordbox: {error}": "Could not open Rekordbox: {error}",
+    "Elige qué calibrar y al menos un deck.": "Choose what to calibrate and at least one deck.",
+    "La calibración está en curso. ¿Cancelarla y cerrar?": "Calibration is in progress. Cancel it and close?",
+    "Hay una calibración sin guardar. ¿Cerrar y descartarla?":
+        "There is an unsaved calibration. Close and discard it?",
+    "Terminado. Pulsa «Probar» para ver si los valores se mueven y «Guardar» para usarlo.":
+        "Finished. Press “Test” to see whether the values move and “Save” to use it.",
+    "Terminado, pero no hay nada que guardar.": "Finished, but there is nothing to save.",
+    "Cancelado. No se ha guardado nada.": "Cancelled. Nothing has been saved.",
+    "Error en la calibración: {error}": "Calibration error: {error}",
+    "Archivo de offsets no válido: {error}": "Invalid offsets file: {error}",
+    "Error leyendo: {error}": "Read error: {error}",
+    "No se pudo guardar: {error}": "Could not save: {error}",
+    "Rekordbox {version} detectado.": "Rekordbox {version} detected.",
+    "Ya hay offsets para esta versión: lo que calibres se añadirá o sustituirá.":
+        "There are already offsets for this version: whatever you calibrate will be added or replaced.",
+    "Aún no hay offsets para esta versión.": "There are no offsets for this version yet.",
+    "Tema cargado": "Loaded track",
+    "Posición": "Position",
+    "Fader": "Fader",
+    "EQ agudos": "EQ high",
+    "EQ medios": "EQ mid",
+    "EQ graves": "EQ low",
+    "TRIM": "TRIM",
+    "COLOR": "COLOUR",
+    "Master": "Master",
+    "Tipo de Color FX": "Colour FX type",
+    "Beat FX encendido": "Beat FX on",
+    "Beat FX (efecto)": "Beat FX (effect)",
+    "Beat FX (beat)": "Beat FX (beat)",
+    "Beat FX (nivel)": "Beat FX (level)",
+    "Beat FX (canal)": "Beat FX (channel)",
 }
 
 
