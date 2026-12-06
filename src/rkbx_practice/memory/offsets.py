@@ -214,7 +214,8 @@ def load_offsets_dir(directory: str | Path) -> dict[str, OffsetTable]:
         return tables
     for path in sorted(directory.glob("*.json")):
         # `_*.json` son plantillas; `*.candidates.json` son datos de trabajo de offset_detect.
-        if path.name.startswith("_") or path.name.endswith(".candidates.json"):
+        if (path.name.startswith("_") or path.name.endswith(".candidates.json")
+                or path.name == "signatures.json"):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))

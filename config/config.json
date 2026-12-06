@@ -2,7 +2,11 @@
   "rekordbox": {
     "process_name": "rekordbox.exe",
     "decks": 2,
-    "offsets_dir": "data/offsets"
+    "offsets_dir": "data/offsets",
+    "offsets_url": null,
+    "download_offsets": true,
+    "use_signatures": true,
+    "disable_field_after": 100
   },
   "library": {
     "master_db_path": null,

@@ -215,6 +215,11 @@ class PracticeController:
         self.poller.start()
         return self.poller
 
+    def reconnect_live(self) -> None:
+        """Vuelve a conectar con Rekordbox (recarga los offsets) sin parar el bucle en vivo."""
+        if self.poller is not None:
+            self.poller.reconnect()
+
     def stop_live(self) -> None:
         if self.poller is not None:
             self.poller.stop()

@@ -16,7 +16,8 @@ from typing import Callable, Iterable, Protocol
 
 from ..config import AppConfig
 from ..memory.deck_reader import DeckReader, ReadResult
-from ..memory.offsets import find_offsets, normalize_version
+from ..memory.offset_store import find_table
+from ..memory.offsets import normalize_version
 from ..state import ConnectionMode, ConnectionStatus, DeckState, MixerState
 
 log = logging.getLogger(__name__)
@@ -49,24 +50,33 @@ class MemorySource:
         except proc_mod.ProcessNotFound as exc:
             raise SourceError(str(exc)) from exc
         self.version = normalize_version(self._proc.version)
-        offsets_dir = self.cfg.resolve_path(self.cfg.rekordbox.offsets_dir)
-        table = find_offsets(offsets_dir, self.version)
-        if table is None:
+        found = find_table(self.cfg, self.version, getattr(self._proc, "access", None))
+        if found is None:
             self._reader = None
             return ConnectionStatus(
                 ConnectionMode.LIMITED, self.version,
-                f"No hay offsets para Rekordbox {self.version or '(versión desconocida)'} en "
-                f"{offsets_dir}. Biblioteca y sesiones disponibles; sin detección en vivo.")
+                f"No hay offsets para Rekordbox {self.version or '(versión desconocida)'} (ni descargados "
+                "ni con firmas). Biblioteca y sesiones disponibles; sin detección en vivo. Puedes "
+                "calibrarlo en Opciones → Calibrar Rekordbox…")
+        table = found.table
         if table.pointer_size != self._proc.access.pointer_size:
             self._reader = None
             return ConnectionStatus(ConnectionMode.LIMITED, self.version,
                                     "El tamaño de puntero de los offsets no coincide con el proceso.")
         self._reader = DeckReader(self._proc.access, table, self.cfg.rekordbox.decks,
-                                  self.cfg.mixer.crossfader_enabled)
+                                  self.cfg.mixer.crossfader_enabled,
+                                  disable_after=self.cfg.rekordbox.disable_field_after)
+        msg = "Lectura en vivo activa." if found.source == "local" else f"Lectura en vivo activa ({found.label})."
+        if found.source != "local":
+            # Offsets que no se han probado en este PC: lo imposible se desactiva desde el principio.
+            bad = self._reader.check_now()
+            if bad:
+                msg += " Desactivado por valores imposibles: " + ", ".join(sorted(bad)) + "."
         missing = table.missing_fields(self.cfg.rekordbox.decks)
-        msg = "Lectura en vivo activa."
         if missing:
             msg += " Faltan offsets: " + ", ".join(missing)
+        if found.notes:
+            log.info("Firmas: %s", "; ".join(found.notes))
         return ConnectionStatus(ConnectionMode.FULL, self.version, msg)
 
     def read(self) -> ReadResult:

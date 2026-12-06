@@ -27,6 +27,11 @@ class RekordboxConfig:
     process_name: str = "rekordbox.exe"
     decks: int = 2
     offsets_dir: str = "data/offsets"
+    # Versiones sin archivo propio (memory/offset_store.py): descarga y firmas
+    offsets_url: str | None = None        # null = <cloud.url>/api/v1/offsets (si hay nube)
+    download_offsets: bool = True
+    use_signatures: bool = True
+    disable_field_after: int = 100        # lecturas imposibles seguidas antes de desactivar un dato
 
 
 @dataclass

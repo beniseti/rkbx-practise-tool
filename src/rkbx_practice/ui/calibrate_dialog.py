@@ -1,0 +1,756 @@
+"""Calibrar Rekordbox desde la ventana (menú Opciones → «Calibrar Rekordbox…»).
+
+Pedido del usuario: que quien tenga una versión de Rekordbox sin offsets pueda calibrarla él
+mismo, **probar** el resultado y **guardarlo**, sin consola. Es el mismo asistente que
+``python -m tools.offset_detect`` (``rkbx_practice.offset_detect.wizard``), con su consola
+sustituida por :class:`GuiConsole`:
+
+- ``action(texto)`` muestra la instrucción en grande y espera al botón «Hecho»;
+- ``ask(texto)`` / ``ask_float(texto)`` piden un valor en un campo de texto («Aceptar»);
+- ``say(texto)`` va al registro.
+
+El asistente corre en otro hilo; la consola lo bloquea hasta que el usuario responde.
+«Cancelar» hace que la siguiente llamada a la consola lance :class:`CalibrationCancelled`.
+Los mensajes del asistente siguen en español (son de diagnóstico).
+
+Todo se escribe primero en una carpeta temporal (con una copia de los offsets que ya hubiera,
+para que se conserven los campos que no se calibran). «Guardar» lo mezcla en
+``paths.user_offsets_dir()/<versión>.json`` y pide a la ventana que vuelva a conectar.
+Solo se LEE la memoria de Rekordbox: nunca se escribe en ella.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
+                               QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+from .i18n import tr
+from ..config import AppConfig
+
+log = logging.getLogger(__name__)
+
+# Qué calibrar (casillas) → campos del asistente. El deck master no se pide (CLAUDE.md §13).
+BASIC_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low"]
+FX_FIELDS = ["gain", "color_fx", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
+             "beat_fx_channel", "beat_fx_level"]
+CROSSFADER_FIELDS = ["crossfader"]
+
+# Filas de la tabla de «Probar»: (campo de offsets, atributo de DeckState/MixerState, etiqueta)
+DECK_ROWS = [("track_path", "track_path", "Tema cargado"), ("bpm", "bpm", "BPM"),
+             ("position", "position_s", "Posición"), ("fader", "fader", "Fader"),
+             ("eq_high", "eq_high", "EQ agudos"), ("eq_mid", "eq_mid", "EQ medios"),
+             ("eq_low", "eq_low", "EQ graves"), ("gain", "gain", "TRIM"),
+             ("color_fx", "color_fx", "COLOR"), ("is_master", "is_master", "Master")]
+GLOBAL_ROWS = [("crossfader", "Crossfader"), ("color_fx_type", "Tipo de Color FX"),
+               ("beat_fx_on", "Beat FX encendido"), ("beat_fx_type", "Beat FX (efecto)"),
+               ("beat_fx_beat", "Beat FX (beat)"), ("beat_fx_level", "Beat FX (nivel)"),
+               ("beat_fx_channel", "Beat FX (canal)")]
+PERCENT_FIELDS = {"fader", "eq_high", "eq_mid", "eq_low", "gain", "color_fx", "crossfader",
+                  "beat_fx_level"}
+
+
+class CalibrationCancelled(Exception):
+    """El usuario pulsó «Cancelar»: el asistente se detiene en el siguiente paso."""
+
+
+class CalibrationUnavailable(RuntimeError):
+    """No se puede calibrar aquí (no es Windows, Rekordbox cerrado, falta numpy…)."""
+
+
+# ---------------------------------------------------------------------------
+# Consola del asistente → ventana
+# ---------------------------------------------------------------------------
+class GuiConsole(QObject):
+    """Misma interfaz que ``wizard.Console``, pero responde el usuario desde la ventana.
+
+    Se llama desde el hilo del asistente; las señales llegan al hilo de la ventana.
+    """
+    said = Signal(str)
+    action_requested = Signal(str)
+    ask_requested = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._answered = threading.Event()
+        self._cancelled = threading.Event()
+        self._answer: str | None = None
+
+    # --- desde la ventana ---
+    def answer(self, value: str | None = None) -> None:
+        self._answer = value
+        self._answered.set()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+        self._answered.set()
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
+    # --- desde el asistente ---
+    def _check(self) -> None:
+        if self._cancelled.is_set():
+            raise CalibrationCancelled()
+
+    def _wait(self, signal, text: str) -> str:
+        self._check()
+        self._answered.clear()
+        self._answer = None
+        signal.emit(text)
+        self._answered.wait()
+        self._check()
+        return self._answer or ""
+
+    def say(self, text: str) -> None:
+        self._check()
+        self.said.emit(text)
+
+    def action(self, text: str) -> None:
+        self._wait(self.action_requested, text)
+
+    def ask(self, text: str) -> str:
+        return self._wait(self.ask_requested, text).strip()
+
+    def ask_float(self, text: str) -> float:
+        from ..offset_detect.wizard import parse_time_or_float
+        while True:
+            raw = self.ask(text).replace(",", ".")
+            try:
+                return parse_time_or_float(raw)
+            except ValueError:
+                self.say("    Valor no válido, prueba otra vez (ej.: 128.00 o 1:05.3)")
+
+
+class _Runner(QObject):
+    """Ejecuta el asistente en otro hilo y devuelve el final al hilo de la ventana."""
+    done = Signal(object)
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def run(self, fn: Callable[[], object]) -> threading.Thread:
+        def target():
+            try:
+                self.done.emit(fn())
+            except CalibrationCancelled:
+                self.cancelled.emit()
+            except Exception as exc:  # noqa: BLE001  (se muestra en la ventana)
+                log.exception("Error en la calibración")
+                self.failed.emit(f"{type(exc).__name__}: {exc}")
+        t = threading.Thread(target=target, name="rkbx-calibrate", daemon=True)
+        t.start()
+        return t
+
+
+# ---------------------------------------------------------------------------
+# Acceso a Rekordbox (inyectable para los tests)
+# ---------------------------------------------------------------------------
+def default_memory_factory(cfg: AppConfig):
+    """Memoria del proceso para el escáner (``memscan.Memory``) o CalibrationUnavailable."""
+    if sys.platform != "win32":
+        raise CalibrationUnavailable(tr("La calibración solo funciona en Windows, con Rekordbox abierto."))
+    try:
+        import numpy  # noqa: F401
+        import pymem  # noqa: F401
+    except ImportError as exc:
+        raise CalibrationUnavailable(tr("Falta una dependencia para calibrar ({name}). Instálala con: "
+                                        "pip install numpy pymem", name=exc.name or "numpy")) from exc
+    from ..offset_detect.memscan import WinProcessMemory
+    try:
+        return WinProcessMemory(cfg.rekordbox.process_name)
+    except Exception as exc:  # noqa: BLE001
+        raise CalibrationUnavailable(tr("Rekordbox no está abierto (o no se puede leer su memoria). "
+                                        "Ábrelo y pulsa «Buscar de nuevo».")) from exc
+
+
+def default_access_factory(cfg: AppConfig):
+    from ..memory.process import attach
+    return attach(cfg.rekordbox.process_name)
+
+
+def _close(obj) -> None:
+    for target, name in ((obj, "close"), (getattr(obj, "pm", None), "close_process")):
+        fn = getattr(target, name, None) if target is not None else None
+        if callable(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
+            return
+
+
+def _version_of(mem) -> str | None:
+    from ..memory.offsets import normalize_version
+    v = getattr(mem, "version", None)
+    try:
+        v = v() if callable(v) else v
+    except Exception:  # noqa: BLE001
+        v = None
+    return normalize_version(v) if v else None
+
+
+def _fmt(field: str, value) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return tr("sí") if value else tr("no")
+    if field == "track_path":
+        parts = [p for p in str(value).replace("\\", "/").split("/") if p]
+        return "…/" + "/".join(parts[-3:-1]) if len(parts) > 2 else str(value)
+    if field == "position":
+        v = float(value)
+        return f"{int(v // 60)}:{v % 60:04.1f}"
+    if field == "bpm":
+        return f"{float(value):.2f}"
+    if field in PERCENT_FIELDS and isinstance(value, (int, float)):
+        return f"{float(value) * 100:.0f} %"
+    if isinstance(value, float):
+        return f"{value:.3g}"
+    return str(value)
+
+
+# ---------------------------------------------------------------------------
+# Ventana
+# ---------------------------------------------------------------------------
+class CalibrateDialog(QDialog):
+    #: (tipo, texto) cada vez que se muestra un paso: "action" o "ask" (útil para los tests).
+    step_shown = Signal(str, str)
+    #: Al terminar una ejecución: "done", "cancelled" o "failed".
+    finished_run = Signal(str)
+
+    def __init__(self, cfg: AppConfig, parent=None, memory_factory=None, access_factory=None,
+                 on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 10.0):
+        super().__init__(parent)
+        self.cfg = cfg
+        self.memory_factory = memory_factory or (lambda: default_memory_factory(cfg))
+        self.access_factory = access_factory or (lambda: default_access_factory(cfg))
+        self.on_saved = on_saved
+        self.probe_seconds = probe_seconds
+        self.version: str | None = None
+        self.work_dir = Path(tempfile.mkdtemp(prefix="rkbx-calibrate-"))
+        self.result_ready = False          # hay algo nuevo en la carpeta temporal sin guardar
+        self.console: GuiConsole | None = None
+        self._runner: _Runner | None = None
+        self._thread: threading.Thread | None = None
+        self._mode = "idle"                # "idle", "action", "ask", "busy"
+        self._probe = None
+        self._probe_timer = QTimer(self)
+        self._probe_timer.timeout.connect(self._probe_tick)
+        self._probe_left = 0.0
+        self._mem = None
+
+        self.setWindowTitle(tr("Calibrar Rekordbox"))
+        self.resize(720, 760)
+        lay = QVBoxLayout(self)
+
+        intro = QLabel(tr("Si tu versión de Rekordbox no tiene offsets, la app no puede ver qué pasa en los "
+                          "decks. Este asistente los busca: te pedirá acciones (cargar un tema, mover un "
+                          "fader…) y leerá la memoria de Rekordbox para encontrarlos. Solo lee: nunca "
+                          "cambia nada de Rekordbox."))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        # --- versión ---
+        row = QHBoxLayout()
+        self.version_label = QLabel()
+        self.version_label.setWordWrap(True)
+        row.addWidget(self.version_label, 1)
+        self.detect_btn = QPushButton(tr("Buscar de nuevo"))
+        self.detect_btn.clicked.connect(self.detect)
+        row.addWidget(self.detect_btn)
+        lay.addLayout(row)
+
+        # --- qué calibrar ---
+        box = QGroupBox(tr("Qué calibrar"))
+        bl = QVBoxLayout(box)
+        self.chk_basic = QCheckBox(tr("Lo básico (tema cargado, BPM, posición, faders, EQ)"))
+        self.chk_basic.setChecked(True)
+        self.chk_fx = QCheckBox(tr("TRIM y efectos (Beat FX, Color FX)"))
+        self.chk_cross = QCheckBox(tr("Crossfader"))
+        for c in (self.chk_basic, self.chk_fx, self.chk_cross):
+            bl.addWidget(c)
+        drow = QHBoxLayout()
+        drow.addWidget(QLabel(tr("Decks:")))
+        self.deck_checks: list[QCheckBox] = []
+        for n in range(1, max(2, cfg.rekordbox.decks) + 1):
+            c = QCheckBox(tr("Deck {n}", n=n))
+            c.setChecked(n <= 2)
+            self.deck_checks.append(c)
+            drow.addWidget(c)
+        drow.addStretch(1)
+        bl.addLayout(drow)
+        lay.addWidget(box)
+
+        # --- paso actual ---
+        step = QFrame()
+        step.setObjectName("suggestionPanel")
+        sl = QVBoxLayout(step)
+        self.step_label = QLabel(tr("Pulsa «Empezar calibración». Ten Rekordbox abierto y la controladora "
+                                    "conectada."))
+        self.step_label.setWordWrap(True)
+        self.step_label.setMinimumHeight(70)
+        self.step_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        f = QFont(self.step_label.font())
+        f.setPointSize(max(f.pointSize(), 9) + 5)
+        f.setBold(True)
+        self.step_label.setFont(f)
+        sl.addWidget(self.step_label)
+        arow = QHBoxLayout()
+        self.answer_edit = QLineEdit()
+        self.answer_edit.setPlaceholderText(tr("Escribe aquí (p. ej. 128.00 o 1:05.3)"))
+        self.answer_edit.returnPressed.connect(self._accept_answer)
+        arow.addWidget(self.answer_edit, 1)
+        self.accept_btn = QPushButton(tr("Aceptar"))
+        self.accept_btn.setProperty("role", "primary")
+        self.accept_btn.clicked.connect(self._accept_answer)
+        arow.addWidget(self.accept_btn)
+        sl.addLayout(arow)
+        self.done_btn = QPushButton(tr("Hecho"))
+        self.done_btn.setProperty("role", "bigToggle")
+        self.done_btn.setMinimumHeight(48)
+        self.done_btn.clicked.connect(self._done)
+        sl.addWidget(self.done_btn)
+        lay.addWidget(step)
+
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(5000)
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.Monospace)
+        self.log_view.setFont(f)
+        lay.addWidget(self.log_view, 1)
+
+        # --- probar ---
+        self.probe_table = QTableWidget(0, 1)
+        self.probe_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.probe_table.verticalHeader().setVisible(True)
+        self.probe_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.probe_table.setVisible(False)
+        self.probe_table.setMinimumHeight(220)
+        lay.addWidget(self.probe_table, 1)
+
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        self.status_label.setProperty("role", "dim")
+        lay.addWidget(self.status_label)
+
+        # --- botones ---
+        brow = QHBoxLayout()
+        self.start_btn = QPushButton(tr("Empezar calibración"))
+        self.start_btn.setProperty("role", "primary")
+        self.start_btn.clicked.connect(self.start)
+        self.recheck_btn = QPushButton(tr("Comprobar tras reiniciar Rekordbox"))
+        self.recheck_btn.setToolTip(tr(
+            "Una dirección encontrada puede dejar de valer cuando Rekordbox se cierra y se vuelve a abrir. "
+            "Tras guardar, cierra y abre Rekordbox y pulsa aquí: repetirás unas pocas acciones y solo se "
+            "conservarán las direcciones que siguen funcionando. Repítelo tras otro reinicio para más "
+            "seguridad."))
+        self.recheck_btn.clicked.connect(self.start_recheck)
+        self.probe_btn = QPushButton(tr("Probar"))
+        self.probe_btn.setToolTip(tr("Lee los decks unos segundos con lo calibrado: mueve faders y knobs "
+                                     "de la controladora y comprueba que los valores cambian."))
+        self.probe_btn.clicked.connect(self.toggle_probe)
+        self.save_btn = QPushButton(tr("Guardar"))
+        self.save_btn.clicked.connect(self.save)
+        self.cancel_btn = QPushButton(tr("Cancelar"))
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.close_btn = QPushButton(tr("Cerrar"))
+        self.close_btn.clicked.connect(self.close)
+        for b in (self.start_btn, self.recheck_btn, self.probe_btn, self.save_btn):
+            brow.addWidget(b)
+        brow.addStretch(1)
+        brow.addWidget(self.cancel_btn)
+        brow.addWidget(self.close_btn)
+        lay.addLayout(brow)
+
+        self.unavailable: str | None = None
+        self.detect()
+
+    # --- entorno ---------------------------------------------------------------
+    def _offsets_dirs(self) -> list[Path]:
+        """Carpetas con offsets: primero la configurada y luego la del usuario (esta manda)."""
+        from ..paths import user_offsets_dir
+        out: list[Path] = []
+        for d in (self.cfg.resolve_path(self.cfg.rekordbox.offsets_dir), user_offsets_dir()):
+            if d not in out:
+                out.append(d)
+        return out
+
+    def saved_file(self) -> Path | None:
+        if not self.version:
+            return None
+        for d in reversed(self._offsets_dirs()):
+            p = d / f"{self.version}.json"
+            if p.exists():
+                return p
+        return None
+
+    def detect(self) -> None:
+        """Comprueba que se puede calibrar y lee la versión de Rekordbox."""
+        self.unavailable = None
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.unavailable = tr("Falta una dependencia para calibrar ({name}). Instálala con: "
+                                  "pip install numpy pymem", name="numpy")
+        mem = None
+        if self.unavailable is None:
+            try:
+                mem = self.memory_factory()
+            except CalibrationUnavailable as exc:
+                self.unavailable = str(exc)
+            except Exception as exc:  # noqa: BLE001
+                self.unavailable = tr("No se pudo abrir Rekordbox: {error}", error=exc)
+        if mem is not None:
+            self.version = _version_of(mem) or self.version
+            _close(mem)
+            if not self.version:
+                self.unavailable = tr("No se pudo leer la versión de Rekordbox.")
+        if self.unavailable:
+            self.version_label.setText("⚠ " + self.unavailable)
+        else:
+            existing = self.saved_file()
+            self.version_label.setText(
+                tr("Rekordbox {version} detectado.", version=self.version) + " "
+                + (tr("Ya hay offsets para esta versión: lo que calibres se añadirá o sustituirá.")
+                   if existing else tr("Aún no hay offsets para esta versión.")))
+        self._update_buttons()
+
+    # --- estado de los botones -------------------------------------------------
+    def running(self) -> bool:
+        return self._mode != "idle" or (self._thread is not None and self._thread.is_alive())
+
+    def _update_buttons(self) -> None:
+        running = self._mode != "idle"
+        ok = self.unavailable is None
+        self.start_btn.setEnabled(ok and not running)
+        self.recheck_btn.setEnabled(ok and not running and self._has_candidates())
+        self.probe_btn.setEnabled(not running and (self.result_ready or self.saved_file() is not None)
+                                  and self.version is not None)
+        self.save_btn.setEnabled(not running and self.result_ready)
+        self.cancel_btn.setEnabled(running)
+        self.detect_btn.setEnabled(not running)
+        for c in [self.chk_basic, self.chk_fx, self.chk_cross, *self.deck_checks]:
+            c.setEnabled(not running)
+        self.done_btn.setEnabled(self._mode == "action")
+        self.done_btn.setVisible(self._mode != "ask")
+        self.answer_edit.setVisible(self._mode == "ask")
+        self.accept_btn.setVisible(self._mode == "ask")
+
+    def _has_candidates(self) -> bool:
+        if not self.version:
+            return False
+        name = f"{self.version}.candidates.json"
+        return (self.work_dir / name).exists() or any((d / name).exists() for d in self._offsets_dirs())
+
+    # --- selección ---------------------------------------------------------------
+    def selected_fields(self) -> list[str]:
+        out: list[str] = []
+        if self.chk_basic.isChecked():
+            out += BASIC_FIELDS
+        if self.chk_fx.isChecked():
+            out += FX_FIELDS
+        if self.chk_cross.isChecked():
+            out += CROSSFADER_FIELDS
+        return out
+
+    def selected_decks(self) -> list[int]:
+        return [i + 1 for i, c in enumerate(self.deck_checks) if c.isChecked()]
+
+    # --- carpeta temporal --------------------------------------------------------
+    def _prepare_work_dir(self) -> None:
+        """Copia los offsets (y candidatas) que ya hubiera, si aún no hay trabajo sin guardar."""
+        if self.result_ready:
+            return
+        for name in (f"{self.version}.json", f"{self.version}.candidates.json"):
+            target = self.work_dir / name
+            if target.exists():
+                target.unlink()
+            for d in self._offsets_dirs():           # la del usuario, la última, manda
+                src = d / name
+                if src.exists():
+                    shutil.copyfile(src, target)
+
+    # --- ejecutar el asistente ------------------------------------------------------
+    def _launch(self, job: Callable[[object, GuiConsole], object], title: str) -> None:
+        if self.running():
+            return
+        self._stop_probe()
+        try:
+            mem = self.memory_factory()
+        except Exception as exc:  # noqa: BLE001
+            self.unavailable = str(exc)
+            self.version_label.setText("⚠ " + self.unavailable)
+            self._update_buttons()
+            return
+        version = _version_of(mem)
+        if version and version != self.version:
+            # Otra versión (actualizó Rekordbox con la ventana abierta): se empieza de cero.
+            self.version = version
+            self.result_ready = False
+        self._prepare_work_dir()
+        console = GuiConsole(self)
+        console.said.connect(self._on_say)
+        console.action_requested.connect(self._on_action)
+        console.ask_requested.connect(self._on_ask)
+        self.console = console
+        runner = _Runner(self)
+        runner.done.connect(lambda _r: self._finished("done"))
+        runner.failed.connect(lambda msg: self._finished("failed", msg))
+        runner.cancelled.connect(lambda: self._finished("cancelled"))
+        self._runner = runner
+        self._mem = mem
+        self._mode = "busy"
+        self.log_view.appendPlainText(f"\n=== {title} ===")
+        self.step_label.setText(tr("Trabajando…"))
+        self.status_label.setText("")
+        self._update_buttons()
+        self._thread = runner.run(lambda: job(mem, console))
+
+    def start(self) -> None:
+        fields, decks = self.selected_fields(), self.selected_decks()
+        if not fields or not decks:
+            QMessageBox.information(self, tr("Calibrar Rekordbox"),
+                                    tr("Elige qué calibrar y al menos un deck."))
+            return
+        from ..offset_detect import wizard
+        work = self.work_dir
+
+        def job(mem, console):
+            return wizard.run(mem, self.version, decks, fields, console, work)
+        self._launch(job, tr("Calibración"))
+
+    def start_recheck(self) -> None:
+        from ..offset_detect import wizard
+        work = self.work_dir
+        fields = self.selected_fields() or None
+        decks = self.selected_decks() or None
+        if fields is not None and "eq_low" in fields:
+            fields = fields + ["is_master", "master_deck"]   # también se comprueban si existen
+
+        def job(mem, console):
+            wizard.recheck(console, mem, self.version, work, fields, decks)
+            return work / f"{self.version}.json"
+        self._launch(job, tr("Comprobación tras reiniciar"))
+
+    def cancel(self) -> None:
+        if self.console is not None and self._mode != "idle":
+            self.console.cancel()
+            self.step_label.setText(tr("Cancelando…"))
+            self.done_btn.setEnabled(False)
+            self.cancel_btn.setEnabled(False)
+
+    # --- señales de la consola (hilo de la ventana) ------------------------------
+    def _on_say(self, text: str) -> None:
+        self.log_view.appendPlainText(text)
+
+    def _on_action(self, text: str) -> None:
+        self._mode = "action"
+        self.step_label.setText(text)
+        self.log_view.appendPlainText(f">>> {text}")
+        self._update_buttons()
+        self.done_btn.setFocus()
+        self.step_shown.emit("action", text)
+
+    def _on_ask(self, text: str) -> None:
+        self._mode = "ask"
+        self.step_label.setText(text)
+        self.log_view.appendPlainText(f">>> {text}")
+        self.answer_edit.clear()
+        self._update_buttons()
+        self.answer_edit.setFocus()
+        self.step_shown.emit("ask", text)
+
+    def _done(self) -> None:
+        if self._mode != "action" or self.console is None:
+            return
+        self._mode = "busy"
+        self.step_label.setText(tr("Trabajando…"))
+        self._update_buttons()
+        self.console.answer()
+
+    def _accept_answer(self) -> None:
+        if self._mode != "ask" or self.console is None:
+            return
+        value = self.answer_edit.text()
+        self.log_view.appendPlainText(f"    {value}")
+        self._mode = "busy"
+        self.step_label.setText(tr("Trabajando…"))
+        self._update_buttons()
+        self.console.answer(value)
+
+    def _finished(self, how: str, message: str = "") -> None:
+        self._mode = "idle"
+        mem = getattr(self, "_mem", None)
+        if mem is not None:
+            _close(mem)
+            self._mem = None
+        if how == "done":
+            produced = (self.work_dir / f"{self.version}.json").exists()
+            self.result_ready = self.result_ready or produced
+            self.step_label.setText(tr("Terminado. Pulsa «Probar» para ver si los valores se mueven y "
+                                       "«Guardar» para usarlo.") if produced else
+                                    tr("Terminado, pero no hay nada que guardar."))
+        elif how == "cancelled":
+            self.step_label.setText(tr("Cancelado. No se ha guardado nada."))
+            self.log_view.appendPlainText(tr("Cancelado. No se ha guardado nada."))
+        else:
+            self.step_label.setText(tr("Error en la calibración: {error}", error=message))
+            self.log_view.appendPlainText(message)
+        self.console = None
+        self._update_buttons()
+        self.finished_run.emit(how)
+
+    # --- probar ----------------------------------------------------------------
+    def table_file(self) -> Path | None:
+        p = self.work_dir / f"{self.version}.json"
+        if self.result_ready and p.exists():
+            return p
+        return self.saved_file()
+
+    def toggle_probe(self) -> None:
+        if self._probe is not None:
+            self._stop_probe()
+            return
+        from ..memory.deck_reader import DeckReader
+        from ..memory.offsets import OffsetTable
+        path = self.table_file()
+        if path is None:
+            return
+        try:
+            table = OffsetTable.from_dict(json.loads(path.read_text(encoding="utf-8")), source=path)
+        except (OSError, ValueError) as exc:
+            self.status_label.setText(tr("Archivo de offsets no válido: {error}", error=exc))
+            return
+        try:
+            handle = self.access_factory()
+        except Exception as exc:  # noqa: BLE001
+            self.status_label.setText(tr("No se pudo abrir Rekordbox: {error}", error=exc))
+            return
+        access = getattr(handle, "access", handle)
+        decks = max(table.supported_decks() or [2])
+        reader = DeckReader(access, table, decks, crossfader_enabled=True)
+        self._probe = (handle, reader, table, decks)
+        self._build_probe_table(table, decks)
+        self._probe_left = self.probe_seconds
+        self.probe_table.setVisible(True)
+        self.probe_btn.setText(tr("Parar"))
+        self._probe_tick()
+        self._probe_timer.start(200)
+
+    def _build_probe_table(self, table, decks: int) -> None:
+        rows = [(f, a, label) for f, a, label in DECK_ROWS
+                if any(f in table.deck_fields(n) for n in range(1, decks + 1))]
+        grows = [(f, label) for f, label in GLOBAL_ROWS if f in table.globals]
+        self._probe_rows = rows
+        self._probe_grows = grows
+        t = self.probe_table
+        cols = [tr("Deck {n}", n=n) for n in range(1, decks + 1)]
+        t.clear()
+        t.setColumnCount(len(cols))
+        t.setHorizontalHeaderLabels(cols)
+        t.setRowCount(len(rows) + len(grows))
+        t.setVerticalHeaderLabels([tr(label) for _f, _a, label in rows] + [tr(label) for _f, label in grows])
+        for r in range(t.rowCount()):
+            for c in range(t.columnCount()):
+                t.setItem(r, c, QTableWidgetItem("—"))
+
+    def _probe_tick(self) -> None:
+        if self._probe is None:
+            return
+        handle, reader, table, decks = self._probe
+        try:
+            res = reader.read()
+        except Exception as exc:  # noqa: BLE001
+            self.status_label.setText(tr("Error leyendo: {error}", error=exc))
+            self._stop_probe()
+            return
+        errors = {e.split(":", 1)[0] for e in res.errors}
+        t = self.probe_table
+        for r, (f, attr, _label) in enumerate(self._probe_rows):
+            for n in range(1, decks + 1):
+                if f not in table.deck_fields(n):
+                    text = ""
+                elif f"deck{n}.{f}" in errors:
+                    text = "✗"
+                else:
+                    text = _fmt(f, getattr(res.decks[n - 1], attr, None))
+                t.item(r, n - 1).setText(text)
+        base = len(self._probe_rows)
+        for i, (f, _label) in enumerate(self._probe_grows):
+            text = "✗" if f in errors else _fmt(f, getattr(res.mixer, f, None))
+            t.item(base + i, 0).setText(text)
+        self._probe_left -= 0.2
+        self.status_label.setText(tr("Probando: mueve los faders y los knobs de la controladora y mira si "
+                                     "los valores cambian (✗ = no se puede leer). Quedan {s} s.",
+                                     s=max(0, round(self._probe_left))))
+        if self._probe_left <= 0:
+            self._stop_probe()
+
+    def _stop_probe(self) -> None:
+        self._probe_timer.stop()
+        if self._probe is not None:
+            _close(self._probe[0])
+            self._probe = None
+            self.status_label.setText(tr("Prueba terminada."))
+        self.probe_btn.setText(tr("Probar"))
+
+    # --- guardar ---------------------------------------------------------------
+    def save(self) -> Path | None:
+        from ..offset_detect.wizard import load_candidates, merge_into_file, save_candidates
+        from ..paths import user_offsets_dir
+        src = self.work_dir / f"{self.version}.json"
+        if not self.result_ready or not src.exists():
+            return None
+        dest_dir = user_offsets_dir()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        try:
+            merge_into_file(dest, json.loads(src.read_text(encoding="utf-8")))
+            cands = self.work_dir / f"{self.version}.candidates.json"
+            if cands.exists():
+                save_candidates(dest_dir / cands.name, load_candidates(cands))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Calibrar Rekordbox"), tr("No se pudo guardar: {error}", error=exc))
+            return None
+        self.result_ready = False
+        self.status_label.setText(tr("Guardado en {path}. La detección en vivo se reconecta para usarlo.",
+                                     path=dest))
+        self.step_label.setText(tr("Guardado. Para más seguridad: cierra y abre Rekordbox y pulsa "
+                                   "«Comprobar tras reiniciar Rekordbox»."))
+        if self.on_saved is not None:
+            try:
+                self.on_saved(dest)
+            except Exception:  # noqa: BLE001
+                log.exception("Error al reconectar tras guardar los offsets")
+        self._update_buttons()
+        return dest
+
+    # --- cerrar ----------------------------------------------------------------
+    def done(self, r: int) -> None:  # noqa: D401  (QDialog.done: Cerrar, Esc o la X de la ventana)
+        if self._mode != "idle" and self.console is not None:
+            ans = QMessageBox.question(self, tr("Calibrar Rekordbox"),
+                                       tr("La calibración está en curso. ¿Cancelarla y cerrar?"))
+            if ans != QMessageBox.Yes:
+                return
+            self.console.cancel()
+        elif self.result_ready:
+            ans = QMessageBox.question(self, tr("Calibrar Rekordbox"),
+                                       tr("Hay una calibración sin guardar. ¿Cerrar y descartarla?"))
+            if ans != QMessageBox.Yes:
+                return
+        self._stop_probe()
+        shutil.rmtree(self.work_dir, ignore_errors=True)
+        super().done(r)

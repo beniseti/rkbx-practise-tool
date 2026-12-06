@@ -746,6 +746,10 @@ class MainWindow(QMainWindow):
             tgroup.addAction(act)
             tm.addAction(act)
 
+        m = mb.addMenu(tr("&Opciones"))
+        self._action(m, "&Calibrar Rekordbox…", self.show_calibrate,
+                     tip="Busca los offsets de tu versión de Rekordbox, pruébalos y guárdalos")
+
         m = mb.addMenu(tr("&Idioma"))
         group = QActionGroup(self)
         for code, name in LANGUAGES.items():
@@ -782,6 +786,11 @@ class MainWindow(QMainWindow):
     def show_cloud(self) -> None:
         from .cloud_dialog import CloudDialog
         CloudDialog(self.cfg, self).exec()
+
+    def show_calibrate(self) -> None:
+        from .calibrate_dialog import CalibrateDialog
+        # Al guardar, la lectura en vivo se reconecta y carga los offsets nuevos.
+        CalibrateDialog(self.cfg, self, on_saved=lambda _p: self.ctl.reconnect_live()).exec()
 
     def show_history(self) -> None:
         HistoryDialog(self.cfg, self, open_review=self.ctl.open_review).exec()

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..state import DeckState, MixerState
 from .offsets import OffsetTable
 from .reader import MemoryAccess, MemoryReadError, read_field
+from .validation import FieldGuard
 
 log = logging.getLogger(__name__)
 
@@ -40,15 +41,59 @@ class ReadResult:
     mixer: MixerState
     errors: list[str] = field(default_factory=list)
     fields_read: int = 0
+    disabled: tuple[str, ...] = ()        # campos desactivados por leer valores imposibles
 
 
 class DeckReader:
     def __init__(self, mem: MemoryAccess, table: OffsetTable, decks: int,
-                 crossfader_enabled: bool = False):
+                 crossfader_enabled: bool = False, disable_after: int = 100):
         self.mem = mem
         self.table = table
         self.decks = decks
         self.crossfader_enabled = crossfader_enabled
+        self.guard = FieldGuard(disable_after)
+        self._raw_specs: dict[int, object] = {}
+
+    def _get(self, key: str, name: str, spec):
+        """Lee un campo, comprueba que el valor tiene sentido y lo normaliza (`map`, `scale`…).
+        Un valor imposible se devuelve como None (y tras muchas seguidas, el campo se desactiva)."""
+        if key in self.guard.disabled:
+            return None
+        raw_spec = self._raw_specs.get(id(spec))
+        if raw_spec is None:
+            raw_spec = replace(spec, map_range=None, invert=False, scale=1.0)
+            self._raw_specs[id(spec)] = raw_spec
+        raw = read_field(self.mem, raw_spec)
+        if not self.guard.check(key, name, spec, raw):
+            return None
+        if raw is None or isinstance(raw, (str, bool)):
+            return raw
+        if spec.map_range is not None or spec.invert or spec.scale != 1.0:
+            return spec.normalize(float(raw))
+        return raw
+
+    def check_now(self) -> dict[str, str]:
+        """Una lectura de prueba al conectar: los campos con valores imposibles se desactivan ya
+        (con offsets de una firma o descargados, mejor no usarlos que usar basura)."""
+        for n in range(1, self.decks + 1):
+            for name, spec in self.table.deck_fields(n).items():
+                key = f"deck{n}.{name}"
+                try:
+                    raw = read_field(self.mem, replace(spec, map_range=None, invert=False, scale=1.0))
+                except (MemoryReadError, ValueError, TypeError):
+                    continue          # un puntero que aún no existe (deck vacío) no es prueba
+                from .validation import plausible
+                if not plausible(name, spec, raw):
+                    self.guard.disable(key, f"valor imposible al conectar ({raw!r})")
+        for name, spec in self.table.globals.items():
+            try:
+                raw = read_field(self.mem, replace(spec, map_range=None, invert=False, scale=1.0))
+            except (MemoryReadError, ValueError, TypeError):
+                continue
+            from .validation import plausible
+            if not plausible(name, spec, raw):
+                self.guard.disable(name, f"valor imposible al conectar ({raw!r})")
+        return dict(self.guard.disabled)
 
     def read(self) -> ReadResult:
         errors: list[str] = []
@@ -57,7 +102,7 @@ class DeckReader:
         mspec = self.table.globals.get("master_deck")
         if mspec is not None:
             try:
-                raw = read_field(self.mem, mspec)
+                raw = self._get("master_deck", "master_deck", mspec)
                 if raw is not None:
                     master_deck = int(raw) - mspec.index_base + 1
                 ok += 1
@@ -69,7 +114,7 @@ class DeckReader:
             values: dict = {"deck": n}
             for name, spec in self.table.deck_fields(n).items():
                 try:
-                    v = read_field(self.mem, spec)
+                    v = self._get(f"deck{n}.{name}", name, spec)
                     ok += 1
                 except (MemoryReadError, ValueError) as exc:
                     errors.append(f"deck{n}.{name}: {exc}")
@@ -87,7 +132,7 @@ class DeckReader:
         cspec = self.table.globals.get("crossfader")
         if self.crossfader_enabled and cspec is not None:
             try:
-                mixer["crossfader"] = read_field(self.mem, cspec)
+                mixer["crossfader"] = self._get("crossfader", "crossfader", cspec)
                 ok += 1
             except MemoryReadError as exc:
                 errors.append(f"crossfader: {exc}")
@@ -96,8 +141,9 @@ class DeckReader:
             if spec is None:
                 continue
             try:
-                mixer[name] = _fx_value(name, spec, read_field(self.mem, spec))
+                mixer[name] = _fx_value(name, spec, self._get(name, name, spec))
                 ok += 1
             except (MemoryReadError, ValueError, TypeError) as exc:
                 errors.append(f"{name}: {exc}")
-        return ReadResult(tuple(decks), MixerState(**mixer), errors, ok)
+        return ReadResult(tuple(decks), MixerState(**mixer), errors, ok,
+                          tuple(sorted(self.guard.disabled)))

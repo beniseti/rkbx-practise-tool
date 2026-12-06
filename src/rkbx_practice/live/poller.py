@@ -48,6 +48,7 @@ class LivePoller:
         self.status = ConnectionStatus(ConnectionMode.DISCONNECTED, None, "Buscando Rekordbox…")
         self._lock = threading.Lock()
         self._errors = 0
+        self._reconnect = threading.Event()
 
     # --- control ------------------------------------------------------
     def start(self) -> None:
@@ -62,6 +63,11 @@ class LivePoller:
         if self._thread:
             self._thread.join(timeout)
         self._disconnect("Detenido")
+
+    def reconnect(self) -> None:
+        """Pide (desde cualquier hilo) cerrar la conexión y volver a conectar en el siguiente paso
+        del bucle: así se cargan offsets nuevos (p. ej. tras calibrar desde la ventana)."""
+        self._reconnect.set()
 
     def flush_pipeline(self) -> list[LiveEvent]:
         with self._lock:
@@ -106,6 +112,10 @@ class LivePoller:
 
     def step(self) -> None:
         """Una iteración del bucle (público para tests)."""
+        if self._reconnect.is_set():
+            self._reconnect.clear()
+            if self._source is not None:
+                self._disconnect("Recargando offsets…")
         if self._source is None:
             if not self._try_connect():
                 self._sleep(self.cfg.live.reconnect_interval_s)
@@ -144,6 +154,13 @@ class LivePoller:
             return
         if res is None:
             return
+        if res.disabled != getattr(self, "_disabled", ()):
+            self._disabled = res.disabled
+            if res.disabled and self.status.mode == ConnectionMode.FULL:
+                base = self.status.message.split(" Desactivado por valores imposibles:")[0]
+                self._set_status(ConnectionStatus(
+                    self.status.mode, self.status.version,
+                    f"{base} Desactivado por valores imposibles: {', '.join(res.disabled)}."))
         with self._lock:
             snap = self.enricher.enrich(res, self.clock())
             events = self.pipeline.process(snap)

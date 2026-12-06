@@ -6,7 +6,8 @@ COPY cloud/pyproject.toml cloud/pyproject.toml
 COPY cloud/rkbx_cloud cloud/rkbx_cloud
 RUN pip install --no-cache-dir ./cloud
 COPY src/rkbx_practice/review/review.html src/rkbx_practice/review/review.en.json /srv/
-ENV REVIEW_HTML=/srv/review.html PYTHONUNBUFFERED=1
+COPY data/offsets /srv/offsets
+ENV REVIEW_HTML=/srv/review.html OFFSETS_DIR=/srv/offsets PYTHONUNBUFFERED=1
 RUN useradd --create-home app
 USER app
 EXPOSE 8000

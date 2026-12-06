@@ -108,6 +108,8 @@ class Settings:
     smtp_from: str | None = None
 
     review_html: str = str(REPO_ROOT / "src" / "rkbx_practice" / "review" / "review.html")
+    # Offsets de Rekordbox que descarga la app (`<versión>.json` y `signatures.json`)
+    offsets_dir: str = str(REPO_ROOT / "data" / "offsets")
     extra: dict = field(default_factory=dict)
 
     @property
@@ -164,6 +166,7 @@ class Settings:
             smtp_password=_env("SMTP_PASSWORD"),
             smtp_from=_env("SMTP_FROM"),
             review_html=_env("REVIEW_HTML", d.review_html),
+            offsets_dir=_env("OFFSETS_DIR", d.offsets_dir),
         )
         return s
 

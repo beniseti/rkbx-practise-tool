@@ -235,6 +235,25 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         return Response((WEB / name).read_bytes(), media_type=types[name],
                         headers={"Cache-Control": "public, max-age=3600"})
 
+    # ------------------------------------------------------------ offsets de Rekordbox (públicos)
+    OFFSET_NAME = re.compile(r"^(\d+(?:\.\d+){1,3}|signatures)\.json$")
+
+    @app.get("/api/v1/offsets")
+    def offsets_index():
+        """Versiones de Rekordbox con offsets y si hay firmas (la app descarga lo que le falte)."""
+        d = Path(s.offsets_dir)
+        names = sorted(p.name for p in d.glob("*.json") if OFFSET_NAME.match(p.name)) if d.is_dir() else []
+        return {"versions": [n[:-5] for n in names if n != "signatures.json"],
+                "signatures": "signatures.json" in names}
+
+    @app.get("/api/v1/offsets/{name}")
+    def offsets_file(name: str):
+        path = Path(s.offsets_dir) / name
+        if not OFFSET_NAME.match(name) or not path.is_file():
+            raise ServiceError(404, "No existe")
+        return Response(path.read_bytes(), media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
     @app.get("/healthz")
     def healthz():
         return {"ok": True}
