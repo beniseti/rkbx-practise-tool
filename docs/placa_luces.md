@@ -70,6 +70,11 @@ tira 4 = 14) y pulsa **Guardar** (el ESP32 se reinicia). No hay que tocar el fir
    `HV1 HV2 HV GND HV3 HV4` y, enfrente, `LV1 LV2 LV GND LV3 LV4`, con **3 agujeros libres entre las dos
    filas** (10,16 mm). Ponlo sobre la placa: la fila LV en la columna 6 y la HV en la columna 2.
 
+**Ojo (visto en real):** hay módulos con el orden al revés (`HV4 HV3 GND HV HV2 HV1`). Montado así, los
+canales funcionan igual (cada fila entra y sale por la misma), pero **GND queda en la fila I y HV/LV en la J**:
+hay que cambiar la alimentación del módulo: 5 V a **J2** (puente J1–J2), GND a **I2** (I2–I3–J3), 3,3 V a **J6**
+(I5–J5–J6), y sin puentes I1–I2, J2–J3 ni I5–I6.
+
 Si algo no coincide, no sueldes y dime qué ves.
 
 ## 4. Dónde va cada pieza
