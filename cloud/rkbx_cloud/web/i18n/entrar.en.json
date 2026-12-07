@@ -10,7 +10,6 @@
  "<label>Contraseña (mínimo 8 caracteres) <input": "<label>Password (at least 8 characters) <input",
  "<label>Contraseña nueva <input": "<label>New password <input",
  ">He olvidado la contraseña<": ">I forgot my password<",
- "Acepto los <a href=\"/terminos\" target=\"_blank\">términos de uso</a> y la <a href=\"/privacidad\" target=\"_blank\">política de privacidad</a>. Solo subiré grabaciones de mis propias prácticas.": "I accept the <a href=\"/terminos\" target=\"_blank\">terms of use</a> and the <a href=\"/privacidad\" target=\"_blank\">privacy policy</a>. I will only upload recordings of my own practice sessions.",
  "El plan gratis incluye 1 sesión en la nube. La app funciona en tu PC sin cuenta.": "The free plan includes 1 session in the cloud. The app works on your PC without an account.",
  ">Guardar contraseña<": ">Save password<",
  "\"Crea tu cuenta\"": "\"Create your account\"",
@@ -19,5 +18,6 @@
  "\"Si existe una cuenta con ese correo, te hemos enviado un enlace para elegir otra contraseña.\"": "\"If an account with that email exists, we have sent you a link to choose a new password.\"",
  "\"Contraseña cambiada. Ya puedes entrar.\"": "\"Password changed. You can sign in now.\"",
  "\"Correo confirmado. Ya puedes entrar.\"": "\"Email confirmed. You can sign in now.\"",
- "\" Entra y pide otro enlace en «Mi cuenta».\"": "\" Sign in and ask for a new link in “My account”.\""
+ "\" Entra y pide otro enlace en «Mi cuenta».\"": "\" Sign in and ask for a new link in “My account”.\"",
+ "Acepto los <a href=\"/terminos\" target=\"_blank\">términos de uso</a> y la <a href=\"/privacidad\" target=\"_blank\">política de privacidad</a>. Declaro bajo mi responsabilidad que solo subiré grabaciones de mis propias prácticas, que tengo los derechos o licencias de las pistas y que no difundiré enlaces de forma pública ni masiva.": "I accept the <a href=\"/terminos\" target=\"_blank\">terms of use</a> and the <a href=\"/privacidad\" target=\"_blank\">privacy policy</a>. I declare under my own responsibility that I will only upload recordings of my own practice sessions, that I hold the rights or licences for the tracks, and that I will not distribute links publicly or widely."
 }

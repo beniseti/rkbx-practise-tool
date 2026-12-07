@@ -115,13 +115,16 @@ class CloudSession(Base):
     data: Mapped[str] = mapped_column(Text)                 # JSON de la sesión (con rutas de la nube)
     files: Mapped[dict] = mapped_column(JSON, default=dict)  # kind → {key, size, content_type}
     total_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Bloqueada por una solicitud de retirada (takedown): solo la ve su dueño y no se puede compartir
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped[User] = relationship(back_populates="sessions")
     shares: Mapped[list["ShareLink"]] = relationship(back_populates="session",
                                                      cascade="all, delete-orphan")
 
 
 class ShareLink(Base):
-    """Enlace privado: secreto, revocable, con caducidad y máximo de visitas."""
+    """Enlace privado: secreto, con contraseña (generada por el servidor), lista de invitados que
+    entran verificando su correo con un código, revocable, con caducidad corta y máximo de visitas."""
     __tablename__ = "share_links"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -132,7 +135,37 @@ class ShareLink(Base):
     views: Mapped[int] = mapped_column(Integer, default=0)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(String(120))
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    guests: Mapped[list] = mapped_column(JSON, default=list)        # correos invitados (minúsculas)
     session: Mapped[CloudSession] = relationship(back_populates="shares")
+    codes: Mapped[list["ShareCode"]] = relationship(back_populates="link", cascade="all, delete-orphan")
+
+
+class ShareCode(Base):
+    """Código de 6 cifras enviado al correo de un invitado para entrar en un enlace."""
+    __tablename__ = "share_codes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    link_id: Mapped[str] = mapped_column(ForeignKey("share_links.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    link: Mapped[ShareLink] = relationship(back_populates="codes")
+
+
+class TakedownRequest(Base):
+    """Solicitud de retirada de un titular de derechos (formulario público /retirada)."""
+    __tablename__ = "takedown_requests"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    session_id: Mapped[str | None] = mapped_column(String(32), index=True)   # sin FK: la sesión puede borrarse
+    url: Mapped[str] = mapped_column(String(600))
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(320))
+    work: Mapped[str] = mapped_column(Text)
+    details: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(12), default="open")   # open | removed | restored | dismissed
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 def make_engine(url: str):
@@ -156,13 +189,28 @@ def make_engine(url: str):
 def _migrate(engine) -> None:
     """Columnas añadidas después de crear la base (create_all no altera tablas existentes)."""
     from sqlalchemy import inspect, text
-    cols = {c["name"] for c in inspect(engine).get_columns("users")}
-    if "email_confirmed_at" not in cols:
-        kind = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
-        with engine.begin() as conn:
-            conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {kind}"))
+    ts = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+    insp = inspect(engine)
+
+    def cols(table):
+        return {c["name"] for c in insp.get_columns(table)}
+
+    with engine.begin() as conn:
+        if "email_confirmed_at" not in cols("users"):
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {ts}"))
             # las cuentas que ya existían se dan por confirmadas
             conn.execute(text("UPDATE users SET email_confirmed_at = created_at"))
+        if "blocked_at" not in cols("sessions"):
+            conn.execute(text(f"ALTER TABLE sessions ADD COLUMN blocked_at {ts}"))
+        have = cols("share_links")
+        if "password_hash" not in have:
+            conn.execute(text("ALTER TABLE share_links ADD COLUMN password_hash VARCHAR(255)"))
+        if "guests" not in have:
+            conn.execute(text("ALTER TABLE share_links ADD COLUMN guests " +
+                              ("JSON" if engine.dialect.name == "postgresql" else "TEXT")))
+        # Enlaces de antes (sin contraseña ni invitados): quedan anulados
+        conn.execute(text("UPDATE share_links SET revoked_at = CURRENT_TIMESTAMP "
+                          "WHERE password_hash IS NULL AND revoked_at IS NULL"))
 
 
 def make_sessionmaker(engine):

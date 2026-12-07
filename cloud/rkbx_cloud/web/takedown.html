@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retirada de contenido — {{BRAND}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--accent)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--accent)"></i></span>{{BRAND}}</a>{{LANGS}}</header>
+<main class="legal">
+<section class="card">
+<h1>Retirada de contenido</h1>
+<p>Si eres titular de derechos (o actúas en su nombre) y una sesión compartida con {{BRAND}} usa tu obra sin
+  permiso, rellena este formulario. <b>En cuanto lo envías, los enlaces de esa sesión dejan de funcionar</b> mientras lo
+  revisamos, y te respondemos por correo.</p>
+<form id="form">
+  <label>Nombre y apellidos (o empresa) <input id="name" maxlength="200" required></label>
+  <label>Correo de contacto <input type="email" id="email" maxlength="320" required></label>
+  <label>Dirección del contenido (el enlace compartido /s/… o /demo/) <input id="url" maxlength="600" required></label>
+  <label>Obra protegida (título, artista, sello, y en qué minuto suena) <textarea id="work" rows="4" maxlength="4000" required></textarea></label>
+  <label>Más detalles (opcional) <textarea id="details" rows="3" maxlength="8000"></textarea></label>
+  <label class="check"><input type="checkbox" id="goodFaith"> Declaro de buena fe que el uso denunciado no está
+    autorizado por el titular de los derechos, su representante ni la ley.</label>
+  <label class="check"><input type="checkbox" id="accurate"> Declaro que los datos de esta solicitud son exactos y que soy
+    el titular de los derechos o estoy autorizado para actuar en su nombre.</label>
+  <button class="primary" type="submit">Enviar solicitud</button>
+  <div class="msg" id="msg" role="status"></div>
+</form>
+<p class="hint">También puedes escribir a soporte desde el pie de la web. Los datos de esta solicitud solo se usan
+  para tramitarla (ver la <a href="/privacidad">política de privacidad</a>).</p>
+</section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api("POST", "/api/v1/takedown", {
+      name: $("name").value, email: $("email").value, url: $("url").value, work: $("work").value,
+      details: $("details").value, good_faith: $("goodFaith").checked, accurate: $("accurate").checked});
+    $("form").querySelectorAll("input, textarea, button").forEach((el) => { el.disabled = true; });
+    say($("msg"), (r.blocked ? "Solicitud recibida y contenido bloqueado mientras la revisamos. Referencia: "
+                              : "Solicitud recibida; la revisaremos a mano. Referencia: ") + r.ref, "ok");
+  } catch (err) { say($("msg"), err.message, "err"); }
+};
+</script>
+</body>
+</html>

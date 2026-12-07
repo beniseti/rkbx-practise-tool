@@ -32,7 +32,8 @@ _lang: ContextVar[str] = ContextVar("lang", default=DEFAULT)
 _prefixed: ContextVar[bool] = ContextVar("lang_prefixed", default=False)
 
 # Páginas con dirección propia en cada idioma (español → inglés)
-SLUGS = {"entrar": "login", "cuenta": "account", "terminos": "terms", "privacidad": "privacy"}
+SLUGS = {"entrar": "login", "cuenta": "account", "terminos": "terms", "privacidad": "privacy",
+         "retirada": "takedown"}
 SLUGS_EN = {v: k for k, v in SLUGS.items()}
 ES_PAGES = {"/", *("/" + k for k in SLUGS)}
 
@@ -293,9 +294,8 @@ EN: dict[str, str] = {
     "Gratis": "Free",
     # páginas generadas en el servidor
     "← Mi cuenta": "← My account",
-    "Sesión de ejemplo grabada con la app, con música sin copyright. Pulsa ▶ Play y prueba la vista <b style=\"color:#F4F2FF\">Real</b>.":
-        "Example session recorded with the app, with copyright-free music. Press ▶ Play and try the "
-        "<b style=\"color:#F4F2FF\">Real</b> view.",
+    "Sesión de ejemplo grabada con la app, con música sin copyright. Pulsa ▶ Play y mira cómo se mueven los knobs y faders.":
+        "Example session recorded with the app, with copyright-free music. Press ▶ Play and watch the knobs and faders move.",
     "Crear cuenta gratis": "Create a free account",
     "Sesión compartida contigo de forma privada · solo para escuchar · no reenvíes este enlace":
         "Session shared with you privately · listen only · please do not forward this link",
@@ -315,6 +315,46 @@ EN: dict[str, str] = {
         "Please confirm your email first: open the link we sent you (you can ask for another one in \u201cMy account\u201d).",
     "No se pudo enviar el correo. Inténtalo más tarde o escribe a {email}.":
         "The email could not be sent. Try again later or write to {email}.",
+    "Correo de invitado no válido: {email}": "Invalid guest email: {email}",
+    "Escribe el correo de al menos un invitado": "Enter the email of at least one guest",
+    "Como mucho {n} invitados por enlace": "Up to {n} guests per link",
+    "Esta sesión está en revisión por una solicitud de retirada: no se puede compartir":
+        "This session is under review following a removal request: it cannot be shared",
+    "Marca la declaración: tienes los derechos de las pistas y solo compartes para una revisión privada":
+        "Tick the declaration: you hold the rights to the tracks and are only sharing for private review",
+    "Compartir no está disponible: el servidor no tiene correo para enviar los códigos a los invitados":
+        "Sharing is not available: the server has no email set up to send codes to guests",
+    "Entra con la contraseña y el código que te llega al correo":
+        "Enter with the password and the code sent to your email",
+    "La contraseña del enlace no es correcta": "The link password is not correct",
+    "Ese correo no está invitado a este enlace. Pide a quien lo compartió que te añada.":
+        "That email is not invited to this link. Ask the person who shared it to add you.",
+    "Tu código para escuchar una sesión de {brand}": "Your code to listen to a {brand} session",
+    "Tu código es: {code}\n\nCaduca en {m} minutos. Si no lo has pedido tú, ignora este correo.\n\nDudas: {support}":
+        "Your code is: {code}\n\nIt expires in {m} minutes. If you did not request it, ignore this email.\n\n"
+        "Questions: {support}",
+    "El código ha caducado. Pide otro.": "The code has expired. Ask for another one.",
+    "Demasiados intentos. Pide otro código.": "Too many attempts. Ask for another code.",
+    "El código no es correcto": "The code is not correct",
+    "Rellena tu nombre, la dirección y la obra afectada": "Fill in your name, the address and the affected work",
+    "Hay que marcar las dos declaraciones": "You must tick both declarations",
+    "Solicitud de retirada sobre una de tus sesiones": "Removal request about one of your sessions",
+    "Hemos recibido una solicitud de retirada (referencia {ref}) sobre tu sesión del {date}. Mientras la revisamos, "
+    "sus enlaces compartidos quedan anulados; tú sigues viéndola en tu cuenta.\n\nSi crees que es un error, responde "
+    "a {support} con la referencia.":
+        "We have received a removal request (reference {ref}) about your session from {date}. While we review it, "
+        "its shared links are revoked; you can still see it in your account.\n\nIf you think this is a mistake, "
+        "write to {support} quoting the reference.",
+    "Solo un administrador puede hacer esto": "Only an administrator can do this",
+    "Acción no válida": "Invalid action",
+    "Hemos retirado una de tus sesiones": "We have removed one of your sessions",
+    "Tras revisar la solicitud de retirada {ref}, hemos borrado tu sesión del {date}.\n\nDudas: {support}":
+        "After reviewing removal request {ref}, we have deleted your session from {date}.\n\nQuestions: {support}",
+    "Tu sesión vuelve a estar disponible": "Your session is available again",
+    "Hemos revisado la solicitud de retirada {ref}: tu sesión del {date} vuelve a estar disponible. Los enlaces que "
+    "tenía siguen anulados; crea otros si los necesitas.":
+        "We have reviewed removal request {ref}: your session from {date} is available again. Its previous links "
+        "remain revoked; create new ones if you need them.",
 }
 
 

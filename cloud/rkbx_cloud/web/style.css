@@ -31,7 +31,7 @@ button.primary, .btn.primary { background: var(--accent); color: var(--bg); bord
 button.primary:hover, .btn.primary:hover { color: var(--bg); filter: brightness(1.08); }
 button.danger { border-color: var(--bad); color: var(--bad); }
 button:disabled { opacity: .5; cursor: default; }
-input, select { background: var(--deep); color: var(--text); border: 1px solid #3A3550; border-radius: 12px;
+input, select, textarea { background: var(--deep); color: var(--text); border: 1px solid #3A3550; border-radius: 12px;
   padding: 8px 10px; font: inherit; width: 100%; }
 label { display: grid; gap: 4px; margin-bottom: 10px; }
 label.check { display: flex; gap: 8px; align-items: flex-start; }

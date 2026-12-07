@@ -76,9 +76,13 @@ class Settings:
     # Al bajar de plan (o dejar de pagar): días en solo lectura antes de borrar lo que sobra
     grace_days: int = 60
 
-    # Enlaces privados para compartir
-    share_max_days: int = 30
-    share_default_days: int = 30
+    # Enlaces privados para compartir (decisión del usuario: contraseña generada, invitados por correo
+    # verificados con un código, caducidad corta)
+    share_max_days: int = 7
+    share_default_days: int = 7
+    share_max_guests: int = 5
+    share_code_minutes: int = 10          # validez del código que recibe el invitado
+    share_access_hours: int = 24          # tras verificar, el invitado entra sin código durante N h
     share_default_views: int = 50
     share_max_views: int = 200
     share_max_links_per_session: int = 5
@@ -154,6 +158,9 @@ class Settings:
             share_default_days=_int("SHARE_DEFAULT_DAYS", d.share_default_days),
             share_default_views=_int("SHARE_DEFAULT_VIEWS", d.share_default_views),
             share_max_views=_int("SHARE_MAX_VIEWS", d.share_max_views),
+            share_max_guests=_int("SHARE_MAX_GUESTS", d.share_max_guests),
+            share_code_minutes=_int("SHARE_CODE_MINUTES", d.share_code_minutes),
+            share_access_hours=_int("SHARE_ACCESS_HOURS", d.share_access_hours),
             share_max_links_per_session=_int("SHARE_MAX_LINKS_PER_SESSION", d.share_max_links_per_session),
             audio_url_ttl_s=_int("AUDIO_URL_TTL_S", d.audio_url_ttl_s),
             max_app_devices=_int("MAX_APP_DEVICES", d.max_app_devices),

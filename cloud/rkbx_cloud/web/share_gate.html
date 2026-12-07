@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sesión privada — {{BRAND}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--accent)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--accent)"></i></span>{{BRAND}}</a>{{LANGS}}</header>
+<main style="max-width:520px">
+  <section class="card">
+    <h2>Sesión compartida de forma privada</h2>
+    <p class="hint">Solo pueden escucharla las personas invitadas, para revisarla en privado. No se puede descargar
+      ni reenviar.</p>
+    <form id="step1">
+      <label>Contraseña del enlace <input id="pw" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <label>Tu correo (el que te invitaron) <input type="email" id="email" autocomplete="email" required></label>
+      <button class="primary" type="submit">Enviarme un código</button>
+    </form>
+    <form id="step2" hidden>
+      <p>Te hemos enviado un código de 6 cifras a <b id="sentTo"></b>.</p>
+      <label>Código <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+      <div class="row"><button class="primary" type="submit">Entrar</button><button type="button" id="back">Cambiar correo</button></div>
+    </form>
+    <div class="msg" id="msg" role="status"></div>
+  </section>
+</main>
+<footer><a href="/retirada">Solicitar la retirada de contenido</a></footer>
+<script src="/static/common.js"></script>
+<script>
+$("step1").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "api/code", {password: $("pw").value, email: $("email").value});
+    $("sentTo").textContent = $("email").value;
+    $("step1").hidden = true; $("step2").hidden = false; say($("msg"), "");
+    $("code").focus();
+  } catch (err) { say($("msg"), err.message, "err"); }
+};
+$("step2").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "api/verify", {email: $("email").value, code: $("code").value});
+    location.reload();
+  } catch (err) { say($("msg"), err.message, "err"); }
+};
+$("back").onclick = () => { $("step2").hidden = true; $("step1").hidden = false; say($("msg"), ""); };
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+ "<title>Retirada de contenido — {{BRAND}}</title>": "<title>Content removal — {{BRAND}}</title>",
+ "<h1>Retirada de contenido</h1>": "<h1>Content removal</h1>",
+ "Si eres titular de derechos (o actúas en su nombre) y una sesión compartida con {{BRAND}} usa tu obra sin\n  permiso, rellena este formulario. <b>En cuanto lo envías, los enlaces de esa sesión dejan de funcionar</b> mientras lo\n  revisamos, y te respondemos por correo.": "If you are a rights holder (or act on their behalf) and a session shared with {{BRAND}} uses your work without\n  permission, fill in this form. <b>As soon as you send it, that session's links stop working</b> while we\n  review it, and we will reply by email.",
+ "<label>Nombre y apellidos (o empresa) <input": "<label>Full name (or company) <input",
+ "<label>Correo de contacto <input": "<label>Contact email <input",
+ "<label>Dirección del contenido (el enlace compartido /s/… o /demo/) <input": "<label>Address of the content (the shared link /s/… or /demo/) <input",
+ "<label>Obra protegida (título, artista, sello, y en qué minuto suena) <textarea": "<label>Protected work (title, artist, label, and the minute where it plays) <textarea",
+ "<label>Más detalles (opcional) <textarea": "<label>Further details (optional) <textarea",
+ "Declaro de buena fe que el uso denunciado no está\n    autorizado por el titular de los derechos, su representante ni la ley.": "I declare in good faith that the reported use is not\n    authorised by the rights holder, their agent or the law.",
+ "Declaro que los datos de esta solicitud son exactos y que soy\n    el titular de los derechos o estoy autorizado para actuar en su nombre.": "I declare that the information in this request is accurate and that I am\n    the rights holder or am authorised to act on their behalf.",
+ ">Enviar solicitud<": ">Send request<",
+ "También puedes escribir a soporte desde el pie de la web. Los datos de esta solicitud solo se usan\n  para tramitarla (ver la <a href=\"/privacidad\">política de privacidad</a>).": "You can also write to support from the website footer. The details in this request are only used\n  to process it (see the <a href=\"/privacidad\">privacy policy</a>).",
+ "\"Solicitud recibida y contenido bloqueado mientras la revisamos. Referencia: \"": "\"Request received and content blocked while we review it. Reference: \"",
+ "\"Solicitud recibida; la revisaremos a mano. Referencia: \"": "\"Request received; we will review it manually. Reference: \""
+}

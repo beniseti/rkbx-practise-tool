@@ -16,8 +16,11 @@ escritorio). Las peticiones que cambian algo con cookie deben llevar ``X-Request
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import logging
+import secrets
 from html import escape
 import re
 import threading
@@ -33,7 +36,8 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
 from sqlalchemy import select
 
 from . import i18n, mail, paddle, service
-from .db import AuthToken, CloudSession, ShareLink, User, make_engine, make_sessionmaker, utcnow, aware
+from .db import (AuthToken, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
+                 make_sessionmaker, utcnow, aware)
 from .plans import FREE, ORDER, check_pricing, plans
 from .security import (MIN_PASSWORD, RateLimiter, check_sign, hash_password, new_token, sign,
                        token_hash, verify_password)
@@ -229,6 +233,98 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     @app.get("/privacidad", response_class=HTMLResponse)
     def privacy(request: Request):
         return page("privacy.html", request, noindex=True)
+
+    @app.get("/retirada", response_class=HTMLResponse)
+    def takedown_page(request: Request):
+        return page("takedown.html", request, index=True)
+
+    @app.post("/api/v1/takedown")
+    async def takedown(request: Request):
+        """Solicitud de retirada de un titular de derechos: se bloquea al momento la sesión denunciada
+        (enlaces anulados, fuera de la demo) y queda pendiente de revisión (decisión del usuario)."""
+        limit(request, "takedown", 5, 3600)
+        data = await body_json(request)
+        f = {k: str(data.get(k) or "").strip() for k in ("name", "email", "url", "work", "details")}
+        if not f["name"] or not f["work"] or not f["url"]:
+            raise ServiceError(400, "Rellena tu nombre, la dirección y la obra afectada")
+        if not EMAIL_RE.match(f["email"].lower()):
+            raise ServiceError(400, "Correo no válido")
+        if data.get("good_faith") is not True or data.get("accurate") is not True:
+            raise ServiceError(400, "Hay que marcar las dos declaraciones")
+        with Session_() as db:
+            cs = service.find_reported_session(s, db, f["url"])
+            req = TakedownRequest(session_id=cs.id if cs else None, url=f["url"][:600], name=f["name"][:200],
+                                  email=f["email"].lower()[:320], work=f["work"][:4000],
+                                  details=f["details"][:8000] or None)
+            db.add(req)
+            if cs is not None:
+                service.block_session(db, cs)
+            db.commit()
+            ref = req.id[:8].upper()
+            mail.send(s, s.support_email, f"[{s.brand_name}] Solicitud de retirada {ref}",
+                      f"Referencia: {ref}\nNombre: {req.name}\nCorreo: {req.email}\nDirección: {req.url}\n"
+                      f"Sesión: {cs.id + ' (bloqueada)' if cs else 'no encontrada'}\n\nObra:\n{req.work}\n\n"
+                      f"Detalles:\n{req.details or '—'}\n\nRevísala en {s.base_url}/cuenta")
+            if cs is not None:
+                owner = cs.user
+                mail.send(s, owner.email, tr("Solicitud de retirada sobre una de tus sesiones"),
+                          tr("Hemos recibido una solicitud de retirada (referencia {ref}) sobre tu sesión del {date}. "
+                             "Mientras la revisamos, sus enlaces compartidos quedan anulados; tú sigues viéndola en "
+                             "tu cuenta.\n\nSi crees que es un error, responde a {support} con la referencia.",
+                             ref=ref, date=(cs.started_at or "")[:10], support=s.support_email))
+            return {"ok": True, "ref": ref, "blocked": cs is not None}
+
+    def require_admin(request: Request, db) -> User:
+        user = auth(request, db)
+        if not user.is_admin:
+            raise ServiceError(403, "Solo un administrador puede hacer esto")
+        return user
+
+    @app.get("/api/v1/admin/takedowns")
+    def admin_takedowns(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+            rows = db.scalars(select(TakedownRequest).order_by(TakedownRequest.created_at.desc())).all()
+            out = []
+            for r in rows[:200]:
+                cs = db.get(CloudSession, r.session_id) if r.session_id else None
+                out.append({"id": r.id, "ref": r.id[:8].upper(), "created_at": aware(r.created_at).isoformat(),
+                            "status": r.status, "name": r.name, "email": r.email, "url": r.url, "work": r.work,
+                            "details": r.details, "session": None if cs is None else {
+                                "id": cs.id, "owner": cs.user.email, "started_at": cs.started_at,
+                                "blocked": cs.blocked_at is not None}})
+            return {"requests": out}
+
+    @app.post("/api/v1/admin/takedowns/{req_id}")
+    async def admin_takedown_action(request: Request, req_id: str):
+        """remove = borrar la sesión · restore = desbloquearla (los enlaces siguen anulados) · close = cerrar."""
+        data = await body_json(request)
+        action = data.get("action")
+        if action not in ("remove", "restore", "close"):
+            raise ServiceError(400, "Acción no válida")
+        with Session_() as db:
+            require_admin(request, db)
+            r = db.get(TakedownRequest, req_id)
+            if r is None:
+                raise ServiceError(404, "No existe")
+            cs = db.get(CloudSession, r.session_id) if r.session_id else None
+            if cs is not None and action == "remove":
+                owner = cs.user
+                service.delete_session(s, db, store, owner, cs)
+                mail.send(s, owner.email, tr("Hemos retirado una de tus sesiones"),
+                          tr("Tras revisar la solicitud de retirada {ref}, hemos borrado tu sesión del {date}.\n\n"
+                             "Dudas: {support}", ref=r.id[:8].upper(), date=(cs.started_at or "")[:10],
+                             support=s.support_email))
+            elif cs is not None and action == "restore":
+                cs.blocked_at = None
+                mail.send(s, cs.user.email, tr("Tu sesión vuelve a estar disponible"),
+                          tr("Hemos revisado la solicitud de retirada {ref}: tu sesión del {date} vuelve a estar "
+                             "disponible. Los enlaces que tenía siguen anulados; crea otros si los necesitas.",
+                             ref=r.id[:8].upper(), date=(cs.started_at or "")[:10]))
+            r.status = {"remove": "removed", "restore": "restored", "close": "dismissed"}[action]
+            r.resolved_at = utcnow()
+            db.commit()
+            return {"ok": True}
 
     @app.get("/lang/{code}")
     def choose_lang(code: str, next: str = "/"):
@@ -601,6 +697,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             cs = own_session(db, user, cs_id)
             return {"shares": [service.share_public(s, x) for x in cs.shares],
                     "limits": {"max_days": s.share_max_days, "default_days": s.share_default_days,
+                               "max_guests": s.share_max_guests,
                                "default_views": s.share_default_views, "max_views": s.share_max_views,
                                "max_links": s.share_max_links_per_session}}
 
@@ -611,8 +708,11 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             user = auth(request, db)
             cs = own_session(db, user, cs_id)
             require_confirmed(user)
-            link = service.create_share(s, db, cs, data.get("days"), data.get("max_views"), data.get("note"))
-            return JSONResponse(service.share_public(s, link), status_code=201)
+            link, password = service.create_share(s, db, cs, data.get("days"), data.get("guests"),
+                                                  data.get("note"), data.get("max_views"),
+                                                  declaration=data.get("declaration") is True,
+                                                  mail_ok=mail.enabled(s))
+            return JSONResponse(dict(service.share_public(s, link), password=password), status_code=201)
 
     @app.delete("/api/v1/shares/{share_id}")
     def revoke_share(request: Request, share_id: str):
@@ -748,6 +848,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             if not user.is_admin:
                 raise ServiceError(403, "Solo un administrador puede elegir la demo pública")
             cs = own_session(db, user, cs_id)
+            if cs.blocked_at is not None:
+                raise ServiceError(409, "Esta sesión está en revisión por una solicitud de retirada: no se puede compartir")
             service.set_demo_session(db, cs.id)
             return {"ok": True, "url": f"{s.base_url}{i18n.prefix()}/demo/"}
 
@@ -781,9 +883,9 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             request,
             f'<a href="{i18n.url("/")}" style="color:#22E5FF;font-weight:600">← {brand}</a>'
             '<span style="color:#A9A6BD">' + tr('Sesión de ejemplo grabada con la app, con música sin copyright. '
-                                                'Pulsa ▶ Play y prueba la vista <b style="color:#F4F2FF">Real</b>.')
-            + f'</span><a href="{i18n.url("/entrar?registro=1")}" style="color:#22E5FF">{tr("Crear cuenta gratis")}</a>',
-            index=True)
+                                                'Pulsa ▶ Play y mira cómo se mueven los knobs y faders.')
+            + f'</span><a href="{i18n.url("/entrar?registro=1")}" style="color:#22E5FF">{tr("Crear cuenta gratis")}</a>')
+            # sin indexar (decisión del usuario: nada abierto en los buscadores)
 
     @app.get("/demo/api/sessions")
     def demo_list(request: Request):
@@ -812,11 +914,30 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     def view_cookie(link: ShareLink) -> str:
         return f"rkbx_view_{link.id}"
 
-    def shared(request: Request, db, token: str, need_view: bool) -> ShareLink:
+    def guest_cookie(link: ShareLink) -> str:
+        return f"rkbx_guest_{link.id}"
+
+    def guest_email(request: Request, link: ShareLink) -> str | None:
+        """Correo del invitado que ya verificó su código en este enlace (cookie firmada)."""
+        v = request.cookies.get(guest_cookie(link), "")
+        parts = v.split(".")
+        if len(parts) != 3 or not parts[1].isdigit() or int(parts[1]) < time.time():
+            return None
+        try:
+            email = base64.urlsafe_b64decode(parts[0] + "==").decode()
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not check_sign(s.secret_key, parts[2], "guest", link.id, email, parts[1]):
+            return None
+        return email if email in (link.guests or []) else None
+
+    def shared(request: Request, db, token: str, need_view: bool, guest: bool = True) -> ShareLink:
         limit(request, "share", 240, 60)
         link = db.scalar(select(ShareLink).where(ShareLink.token == token))
         if link is None or link.session.status != "ready":
             raise ServiceError(404, "Este enlace no existe")
+        if guest and guest_email(request, link) is None:
+            raise ServiceError(403, "Entra con la contraseña y el código que te llega al correo")
         state = service.share_state(link, s=s)
         if need_view:
             # Audio, forma de onda y mezclador: solo con la visita contada (cookie firmada)
@@ -838,13 +959,73 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     def share_page(request: Request, token: str):
         with Session_() as db:
             try:
-                shared(request, db, token, need_view=False)
+                link = shared(request, db, token, need_view=False, guest=False)
             except ServiceError as exc:
                 if exc.status in (404, 410):
                     return page("gone.html", request, status=exc.status)
                 raise
+            if guest_email(request, link) is None:     # contraseña + código del correo
+                return page("share_gate.html", request)
         return review_page(request, '<span style="color:#A9A6BD">' + tr(
             "Sesión compartida contigo de forma privada · solo para escuchar · no reenvíes este enlace") + "</span>")
+
+    @app.post("/s/{token}/api/code")
+    async def share_code(request: Request, token: str):
+        """Paso 1 del invitado: contraseña del enlace + su correo → le llega un código."""
+        limit(request, "sharecode", 10, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            link = shared(request, db, token, need_view=False, guest=False)
+            if not limiter.allow("sharepw", link.id, 30, 3600):
+                raise ServiceError(429, "Demasiados intentos. Espera un poco.")
+            if not verify_password(str(data.get("password") or "").strip().lower(), link.password_hash or ""):
+                raise ServiceError(401, "La contraseña del enlace no es correcta")
+            email = str(data.get("email") or "").strip().lower()
+            if email not in (link.guests or []):
+                raise ServiceError(403, "Ese correo no está invitado a este enlace. Pide a quien lo compartió que te añada.")
+            for c in [x for x in link.codes if x.email == email]:
+                db.delete(c)
+            code = f"{secrets.randbelow(10 ** 6):06d}"
+            db.add(ShareCode(link_id=link.id, email=email, code_hash=token_hash(link.id + code),
+                             expires_at=utcnow() + timedelta(minutes=s.share_code_minutes)))
+            db.commit()
+            if not mail.send(s, email, tr("Tu código para escuchar una sesión de {brand}", brand=s.brand_name),
+                             tr("Tu código es: {code}\n\nCaduca en {m} minutos. Si no lo has pedido tú, ignora "
+                                "este correo.\n\nDudas: {support}", code=code, m=s.share_code_minutes,
+                                support=s.support_email)):
+                raise ServiceError(503, "No se pudo enviar el correo. Inténtalo más tarde o escribe a {email}.",
+                                   params={"email": s.support_email})
+            return {"ok": True}
+
+    @app.post("/s/{token}/api/verify")
+    async def share_verify(request: Request, token: str):
+        """Paso 2: el código del correo → cookie de invitado para este enlace."""
+        limit(request, "sharecode", 20, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            link = shared(request, db, token, need_view=False, guest=False)
+            email = str(data.get("email") or "").strip().lower()
+            row = next((x for x in link.codes if x.email == email), None)
+            if row is None or aware(row.expires_at) < utcnow():
+                raise ServiceError(400, "El código ha caducado. Pide otro.")
+            row.attempts += 1
+            if row.attempts > 5:
+                db.delete(row)
+                db.commit()
+                raise ServiceError(400, "Demasiados intentos. Pide otro código.")
+            got = token_hash(link.id + str(data.get("code") or "").strip())
+            if not hmac.compare_digest(got, row.code_hash):
+                db.commit()
+                raise ServiceError(400, "El código no es correcto")
+            db.delete(row)
+            db.commit()
+            exp = int(min(aware(link.expires_at).timestamp(), time.time() + s.share_access_hours * 3600))
+            e64 = base64.urlsafe_b64encode(email.encode()).decode().rstrip("=")
+            resp = JSONResponse({"ok": True})
+            resp.set_cookie(guest_cookie(link), f"{e64}.{exp}.{sign(s.secret_key, 'guest', link.id, email, str(exp))}",
+                            max_age=max(60, exp - int(time.time())), httponly=True, secure=s.secure_cookies,
+                            samesite="lax", path="/")
+            return resp
 
     @app.get("/s/{token}/api/sessions")
     def share_list(request: Request, token: str):

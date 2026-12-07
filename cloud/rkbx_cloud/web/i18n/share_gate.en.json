@@ -1,0 +1,13 @@
+{
+ "<title>Sesión privada — {{BRAND}}</title>": "<title>Private session — {{BRAND}}</title>",
+ "<h2>Sesión compartida de forma privada</h2>": "<h2>Session shared privately</h2>",
+ "Solo pueden escucharla las personas invitadas, para revisarla en privado. No se puede descargar\n      ni reenviar.": "Only invited people can listen to it, to review it privately. It cannot be downloaded\n      or forwarded.",
+ "<label>Contraseña del enlace <input": "<label>Link password <input",
+ "<label>Tu correo (el que te invitaron) <input": "<label>Your email (the one you were invited with) <input",
+ ">Enviarme un código<": ">Send me a code<",
+ "<p>Te hemos enviado un código de 6 cifras a <b id=\"sentTo\"></b>.</p>": "<p>We have sent a 6-digit code to <b id=\"sentTo\"></b>.</p>",
+ "<label>Código <input": "<label>Code <input",
+ ">Entrar<": ">Enter<",
+ ">Cambiar correo<": ">Change email<",
+ ">Solicitar la retirada de contenido<": ">Request content removal<"
+}
