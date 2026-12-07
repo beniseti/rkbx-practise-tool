@@ -95,9 +95,9 @@ def test_installed_paths(tmp_path, monkeypatch):
     assert cfg.cloud.credentials_file == str(paths.user_data_dir() / "cloud.local.json")
     from rkbx_practice.config import local_path, save_value
     assert local_path(cfg.source_path) == paths.user_data_dir() / "config.local.json"
-    save_value(cfg.source_path, ["ui", "theme"], "rekordbox")      # escribe en %APPDATA%, no junto al programa
+    save_value(cfg.source_path, ["ui", "theme"], "system")      # escribe en %APPDATA%, no junto al programa
     assert (paths.user_data_dir() / "config.local.json").is_file()
-    assert load_config().ui.theme == "rekordbox"
+    assert load_config().ui.theme == "system"
     (home / "Music").rmdir()
     assert paths.recordings_dir() == home / "Documents" / paths.APP_NAME
 
@@ -107,3 +107,22 @@ def test_developer_paths_unchanged(monkeypatch):
     cfg = load_config()
     assert cfg.history.dir == "history"
     assert cfg.resolve_path(cfg.history.dir) == paths.PROJECT_ROOT / "history"
+
+
+@pytest.mark.parametrize("old", ["material", "rekordbox", "inventado", None])
+def test_removed_themes_become_neon(old):
+    """Los temas Material y Rekordbox se quitaron: un valor guardado antiguo se trata como neón."""
+    from rkbx_practice.config import config_from_dict
+    from rkbx_practice.ui import theme
+    cfg = config_from_dict({"ui": {"theme": old}})
+    assert cfg.ui.theme == "neon"
+    assert config_from_dict({"ui": {"theme": "system"}}).ui.theme == "system"
+    assert theme.THEMES == ("neon", "system")
+    try:
+        assert theme.apply(old)              # hoja de estilos neón (no vacía)
+        assert theme.current == "neon" and theme.is_neon()
+        assert set(theme.ROW_STYLES) == {"loaded", "next", "wildcard", "skipped"}
+        assert theme.apply("system") == "" and theme.current == "system"
+        assert set(theme.ROW_STYLES) == {"loaded", "next", "wildcard", "skipped"}
+    finally:
+        theme.apply(theme.DEFAULT_THEME)

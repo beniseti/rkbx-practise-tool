@@ -32,8 +32,6 @@ EN: dict[str, str] = {
     "Siempre &visible": "Always on &top",
     "&Idioma": "&Language",
     "&Tema": "&Theme",
-    "Material Design": "Material Design",
-    "Rekordbox": "Rekordbox",
     "Sistema (Windows)": "System (Windows)",
     "Ay&uda": "&Help",
     "&Acerca de…": "&About…",

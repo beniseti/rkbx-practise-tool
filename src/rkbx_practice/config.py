@@ -130,10 +130,19 @@ class CloudConfig:
 class UiConfig:
     always_on_top: bool = True
     start_compact: bool = False
-    theme: str = "neon"        # "neon" (colores de la web), "material", "rekordbox" o "system"
+    theme: str = "neon"        # "neon" (colores de la web) o "system" (estilo de Windows)
     language: str = "es"       # "es" o "en" (menú Idioma)
     module: str = "all"        # módulo al abrir: "all" (pestañas), "practice" o "lights" (solo luces)
     light_view: bool = False   # panel lateral con las luces (simulador dentro de la ventana)
+
+    def __post_init__(self) -> None:
+        # Los temas «material» y «rekordbox» se quitaron (diciembre 2026): un valor antiguo
+        # guardado en config.json / config.local.json (o desconocido) pasa a neón.
+        if self.theme not in UI_THEMES:
+            self.theme = "neon"
+
+
+UI_THEMES = ("neon", "system")
 
 
 @dataclass

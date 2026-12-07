@@ -35,8 +35,6 @@ class NeonBackground(QWidget):
             p.fillRect(r, self.palette().window())
             return
         p.fillRect(r, QColor(theme.BG or "#07060B"))
-        if not theme.is_neon():
-            return
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = r.width(), r.height()
         for gx, gy, gr, color, alpha in self.glows:

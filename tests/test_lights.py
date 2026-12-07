@@ -545,12 +545,12 @@ def test_save_value_keeps_rest_of_config(tmp_path):
 
 def test_json_diff_and_deep_merge():
     from rkbx_practice.config import deep_merge, json_diff
-    base = {"ui": {"theme": "rekordbox", "language": "es"}, "lights": {"esp32_port": 4210}}
-    mine = {"ui": {"theme": "rekordbox", "language": "en", "light_view": True}, "lights": {"esp32_port": 4210}}
+    base = {"ui": {"theme": "system", "language": "es"}, "lights": {"esp32_port": 4210}}
+    mine = {"ui": {"theme": "system", "language": "en", "light_view": True}, "lights": {"esp32_port": 4210}}
     d = json_diff(base, mine)
     assert d == {"ui": {"language": "en", "light_view": True}}
-    assert deep_merge({"ui": {"theme": "material", "language": "es"}}, d) == {
-        "ui": {"theme": "material", "language": "en", "light_view": True}}
+    assert deep_merge({"ui": {"theme": "neon", "language": "es"}}, d) == {
+        "ui": {"theme": "neon", "language": "en", "light_view": True}}
 
 
 def test_start_simulator_reuses_running_one(library, tmp_path):

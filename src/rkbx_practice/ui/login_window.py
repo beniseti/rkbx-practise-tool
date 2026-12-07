@@ -108,16 +108,13 @@ class LoginWindow(QWidget):
             QWidget().setLayout(old)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        # Con los temas sin pantalla de inicio propia (Rekordbox, Material, Sistema): lo mínimo.
+        # Con el estilo del sistema (sin pantalla de inicio propia): lo mínimo, con los colores de Windows.
         if theme.is_neon():
             self.setStyleSheet("")
-        elif theme.current == "system":          # colores de Windows (paleta del sistema)
+        else:
             self.setStyleSheet(_FALLBACK_QSS.format(PANEL="palette(base)", BG="palette(window)", BORDER="palette(mid)",
                                                     ACCENT="palette(highlight)", ON="palette(highlighted-text)",
                                                     DIM="palette(dark)"))
-        else:
-            self.setStyleSheet(_FALLBACK_QSS.format(PANEL=theme.PANEL, BG=theme.BG, BORDER=theme.BORDER,
-                                                    ACCENT=theme.ACCENT, ON=theme.ON_ACCENT, DIM=theme.TEXT_DIM))
         self.bg = neon.NeonBackground(glows=[(0.42, 0.42, 0.42, theme.PINK, 0.20),
                                              (0.62, 0.66, 0.36, theme.CYAN, 0.16)])
         outer.addWidget(self.bg)

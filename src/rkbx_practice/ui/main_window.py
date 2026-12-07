@@ -135,10 +135,8 @@ class SuggestionPanel(QFrame):
                                f" QLabel {{ color: {theme.TEXT}; }}"
                                f" QLabel#sugHeader {{ color: {fg}; }}")
             return
-        border = "none" if theme.rounded() else f"1px solid {theme.BORDER}"
-        radius = 16 if theme.rounded() else 3
-        self.setStyleSheet(f"#suggestionPanel {{ background: {theme.PANEL}; border: {border};"
-                           f" border-left: 6px solid {fg}; border-radius: {radius}px; }}"
+        self.setStyleSheet(f"#suggestionPanel {{ background: {theme.PANEL}; border: 1px solid {theme.BORDER};"
+                           f" border-left: 6px solid {fg}; border-radius: 3px; }}"
                            f" QLabel {{ color: {theme.TEXT}; }}"
                            f" QLabel#sugHeader {{ color: {fg}; }}")
 
@@ -858,8 +856,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         tm = m.addMenu(tr("&Tema"))
         tgroup = QActionGroup(self)
-        for code, label in (("neon", "Neón"), ("material", "Material Design"), ("rekordbox", "Rekordbox"),
-                            ("system", "Sistema (Windows)")):
+        for code, label in (("neon", "Neón"), ("system", "Sistema (Windows)")):
             act = QAction(tr(label), self, checkable=True)
             act.setChecked(code == theme.current)
             act.triggered.connect(lambda _c=False, code=code: self.change_theme(code))

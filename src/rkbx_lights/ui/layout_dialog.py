@@ -52,8 +52,8 @@ class Stepper(QWidget):
             b.setFixedSize(30, 30)
             b.setAutoRepeat(True)
             b.setStyleSheet("font-size:16px; font-weight:bold;")
-        # El número es una etiqueta, no una casilla: con el tema Material, la casilla de edición
-        # interna heredaba el relleno de los campos de texto y el número no se veía (visto en real).
+        # El número es una etiqueta, no una casilla: con algunas hojas de estilo, la casilla de
+        # edición interna heredaba el relleno de los campos de texto y el número no se veía (visto en real).
         # Clic en el número = escribirlo.
         self._title = title
         self.label = QLabel()
