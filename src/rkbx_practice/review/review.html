@@ -66,23 +66,23 @@
   /* modo real: mesa de mezclas que se mueve con la sesión */
   #mixer { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 16px;
            background: radial-gradient(ellipse at top, #1A1530, var(--deep)); border: 1px solid var(--line); border-radius: 16px; }
-  .strip { flex: 0 1 150px; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px 12px;
+  .strip { flex: 0 1 120px; min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px 12px;
            display: flex; flex-direction: column; align-items: center; gap: 6px; transition: box-shadow .2s, border-color .2s; }
   .strip.on { border-color: var(--accent); box-shadow: 0 0 22px rgba(var(--accent-rgb),.3); }
   .strip .ch, .platter .pn { font: 700 12px var(--mono); letter-spacing: .12em; }
   .strip .tr { font-size: 11px; color: var(--muted); width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 15px; }
   .knob { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: var(--muted); }
-  .knob svg { width: 64px; height: 64px; display: block; }
+  .knob svg { width: 46px; height: 46px; display: block; }
   .knob .v { font-variant-numeric: tabular-nums; }
   .fadersec { display: flex; gap: 10px; align-items: stretch; height: 150px; margin-top: 4px; }
   .fadersec svg { height: 150px; width: 44px; display: block; }
   .meterv { width: 10px; background: var(--deep); border-radius: 3px; position: relative; overflow: hidden; }
   .meterv i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, #22E5FF 0%, #3DFFA2 55%, #FFC83D 80%, #FF2BD6 100%); box-shadow: 0 0 8px rgba(34,229,255,.5); }
-  .strip .fv { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .strip .fv { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .strip .air { font-size: 10px; letter-spacing: .1em; color: #555b66; }
   .strip.on .air { color: var(--accent); }
-  .platter { flex: 0 1 190px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: center; }
-  .platter svg { width: 100%; max-width: 190px; height: auto; display: block; }
+  .platter { flex: 0 1 250px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: center; }
+  .platter svg { width: 100%; max-width: 250px; height: auto; display: block; }
   .platter .pn { font-size: 12px; font-weight: 700; letter-spacing: .08em; }
   .platter .pt { font-size: 11px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .platter .ring { transition: stroke .2s, opacity .2s; }
@@ -91,7 +91,7 @@
   .mixstrips { display: flex; flex-wrap: nowrap; justify-content: center; gap: 14px; flex: 0 0 auto; }
   #mixer { align-items: center; }
   .strip.clash { border-color: #ffd43b; box-shadow: 0 0 18px rgba(255,212,59,.3); }
-  .knob.sm svg { width: 46px; height: 46px; }
+  .knob.sm svg { width: 36px; height: 36px; }
   .mixcol { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 0 0 auto; min-width: 0; }
   .fxpanel { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; max-width: 100%;
              background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; font-size: 11px; color: var(--muted);
@@ -105,11 +105,26 @@
   .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
   .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
   .dstat:empty { display: none; }
+  /* histórico de sesiones en un lateral (pantallas anchas); en el móvil, el desplegable */
+  #side { display: none; }
+  #side h2 { font: 700 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin: 2px 4px 10px; }
+  #sideList { display: flex; flex-direction: column; gap: 6px; }
+  #sideList button { text-align: left; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; }
+  #sideList button b { font: 700 13px var(--mono); }
+  #sideList button span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sideList button.cur { border-color: var(--accent); background: rgba(var(--accent-rgb),.12); box-shadow: inset 3px 0 0 var(--accent); }
+  @media (min-width: 1000px) {
+    main.withside { grid-template-columns: 270px minmax(0, 1fr); align-items: start; }
+    main.withside #side { display: block; grid-column: 1; grid-row: 1 / span 4; position: sticky; top: 12px;
+                          max-height: calc(100vh - 24px); overflow-y: auto; }
+    main.withside > section, main.withside > #empty { grid-column: 2; }
+    body.withside #sessions { display: none; }
+  }
   @media (max-width: 640px) { header, main { padding: 10px 16px; } #detail { height: 150px; }
-    #mixer { gap: 8px; padding: 10px 6px; } .platter { flex-basis: 42%; }
+    #mixer { gap: 8px; padding: 10px 6px; } .platter { flex-basis: 46%; }
     .mixcol { flex: 1 1 100%; } .mixstrips { width: 100%; gap: 8px; } .strip { flex: 1 1 0; }
-    .platter { order: 0 !important; } .mixcol { order: 1 !important; } .knob svg { width: 54px; height: 54px; }
-    .knob.sm svg { width: 42px; height: 42px; } }
+    .platter { order: 0 !important; } .mixcol { order: 1 !important; } .knob svg { width: 40px; height: 40px; }
+    .knob.sm svg { width: 32px; height: 32px; } }
 </style>
 </head>
 <body>
@@ -119,6 +134,7 @@
   <span id="info"></span>
 </header>
 <main>
+  <aside class="card" id="side" aria-label="Histórico"><h2>Histórico</h2><div id="sideList"></div></aside>
   <div id="empty" class="card" hidden>Todavía no hay sesiones grabadas. Pulsa «Iniciar grabación» en la app.</div>
   <section class="card" id="player" hidden>
     <canvas id="overview" title="Toda la sesión: clic para ir a ese punto"></canvas>
@@ -249,6 +265,11 @@ async function loadList() {
   const list = await res.json();
   const sel = $("sessions");
   sel.innerHTML = "";
+  const side = $("sideList");
+  side.innerHTML = "";
+  const many = list.length > 1;
+  document.querySelector("main").classList.toggle("withside", many);
+  document.body.classList.toggle("withside", many);
   if (!list.length) { $("empty").hidden = false; return; }
   for (const s of list) {
     const o = document.createElement("option");
@@ -257,6 +278,12 @@ async function loadList() {
     o.textContent = `${d} · ${s.source || "—"} · ${s.transitions} trans.` +
       (s.has_audio ? ` · ${fmt(s.duration_s)}` : " · sin audio");
     sel.appendChild(o);
+    const b = document.createElement("button");
+    b.dataset.id = s.id;
+    b.innerHTML = `<b>${esc(d)}</b><span>${esc(o.textContent.slice(d.length + 3))}</span>`;
+    b.title = o.textContent;
+    b.onclick = () => { sel.value = s.id; loadSession(s.id); };
+    side.appendChild(b);
   }
   const want = new URLSearchParams(location.search).get("s");
   if (want && list.some((s) => s.id === want)) sel.value = want;
@@ -268,6 +295,7 @@ async function loadSession(id) {
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || res.status);
   S = await res.json();
   history.replaceState(null, "", `?s=${encodeURIComponent(id)}`);
+  for (const b of $("sideList").children) b.classList.toggle("cur", b.dataset.id === id);
   const a = S.audio || {};
   t0 = ms(a.started_at || S.started_at);
   duration = a.duration_s || Math.max(1, (ms(S.ended_at) - t0) / 1000) || 1;
