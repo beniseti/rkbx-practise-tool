@@ -184,7 +184,9 @@ class CloudClient:
             with self._open(req, timeout=max(TIMEOUT_S, 600)) as res:
                 res.read()
         except urllib.error.HTTPError as exc:
-            raise CloudError(f"La subida de {path.name} falló (error {exc.code})", exc.code) from None
+            reason = _upload_error_reason(exc)
+            raise CloudError(f"La subida de {path.name} falló (error {exc.code}"
+                             + (f": {reason}" if reason else "") + ")", exc.code) from None
         except (urllib.error.URLError, OSError) as exc:
             raise CloudError(f"La subida de {path.name} se cortó: {getattr(exc, 'reason', exc)}") from None
         finally:
@@ -229,6 +231,24 @@ class CloudClient:
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
+
+
+def _upload_error_reason(exc) -> str:
+    """Motivo que da el almacenamiento: JSON del servidor propio o XML de S3/R2 (<Code>, <Message>)."""
+    try:
+        body = exc.read(4096).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        msg = json.loads(body).get("error")
+        if msg:
+            return str(msg)[:200]
+    except (ValueError, AttributeError):
+        pass
+    import re
+    parts = [m.group(1).strip() for tag in ("Code", "Message")
+             for m in [re.search(rf"<{tag}>(.*?)</{tag}>", body, re.S)] if m]
+    return " · ".join(parts)[:200]
 
 
 def local_files(json_path: Path, data: dict) -> tuple[dict[str, Path], Path | None]:

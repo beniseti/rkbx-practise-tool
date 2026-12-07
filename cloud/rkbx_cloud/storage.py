@@ -114,9 +114,17 @@ class S3Storage(Storage):
         if client is None:
             import boto3
             from botocore.config import Config
+            # boto3 ≥ 1.36 añade a las URLs prefirmadas una suma CRC32 (del cuerpo vacío) que
+            # Cloudflare R2 y otros S3 rechazan con 400 al subir el archivo de verdad: solo
+            # cuando la operación la exige.
+            try:
+                cfg = Config(signature_version="s3v4", request_checksum_calculation="when_required",
+                             response_checksum_validation="when_required")
+            except TypeError:                       # botocore anterior: no añade la suma
+                cfg = Config(signature_version="s3v4")
             client = boto3.client("s3", endpoint_url=endpoint, region_name=region,
                                   aws_access_key_id=access_key, aws_secret_access_key=secret_key,
-                                  config=Config(signature_version="s3v4"))
+                                  config=cfg)
         self.s3 = client
         self.bucket = bucket
 
