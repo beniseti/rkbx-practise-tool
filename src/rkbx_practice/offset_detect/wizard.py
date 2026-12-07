@@ -733,7 +733,8 @@ def _scan_enum_field(console: Console, mem: Memory, field: str) -> list[Found]:
 
 
 # Datos por deck y globales que sabe buscar el asistente, en el orden en que se piden.
-DECK_FIELDS = ["track_path", "bpm", "position", "fader", "eq_high", "eq_mid", "eq_low", "gain", "color_fx",
+# (EQ LOW antes que HI/MID: de su dirección se deducen las otras dos.)
+DECK_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx",
                "is_master"]
 GLOBAL_FIELDS = ["master_deck", "crossfader", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
                  "beat_fx_channel", "beat_fx_level"]
@@ -749,6 +750,141 @@ def make_plan(decks: list[int], fields: list[str]) -> list[tuple[str, int | None
     return plan
 
 
+# ---------------------------------------------------------------------------
+# Deducir otros decks (pedido del usuario: «después de calibrar el deck 1, que intente todos los decks»)
+# ---------------------------------------------------------------------------
+# Rekordbox guarda los datos de cada deck en tablas o listas: el mismo dato de otro deck suele estar a
+# un paso fijo (7.2.3: faders cada 8 bytes, EQ cada 0x18, la lista de decks cada 8). Se prueban esos
+# pasos en cada nivel de la cadena y se COMPRUEBA con 2-3 acciones rápidas; si nada encaja, búsqueda
+# completa como siempre.
+DEDUCE_STRIDES = [0x8, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x50, 0x60, 0x80, 0x100]
+SAME_DECK_EQ_DELTAS = [-0x10, -0x8, 0x8, 0x10, -0x18, 0x18, -0x20, 0x20]
+DEDUCIBLE = {"track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx"}
+
+
+def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
+    """Especificaciones candidatas para (dato, deck) a partir de lo ya calibrado en otros decks."""
+    out: list[dict] = []
+    seen: set[tuple] = {tuple(spec["chain"]) for (f, _d), spec in known.items() if f == field}
+
+    def add(spec: dict, chain: list[int]) -> None:
+        h = tuple(hex(x) for x in chain)
+        if min(chain) >= 0 and h not in seen:
+            seen.add(h)
+            out.append(dict(spec, chain=list(h)))
+
+    others = sorted((b for (f, b) in known if f == field and b is not None and b != deck),
+                    key=lambda b: (abs(b - deck), b))
+    for b in others[:1]:
+        spec = known[(field, b)]
+        chain = [int(x, 16) for x in spec["chain"]]
+        k = deck - b
+        idxs = [0] if len(chain) == 1 else range(len(chain) - 1)
+        for st in DEDUCE_STRIDES:
+            for i in idxs:
+                c = list(chain)
+                c[i] += st * k
+                add(spec, c)
+    if field in ("eq_high", "eq_mid") and ("eq_low", deck) in known:
+        spec = known[("eq_low", deck)]
+        chain = [int(x, 16) for x in spec["chain"]]
+        order = [-0x10, -0x8] if field == "eq_high" else [-0x8, -0x10]
+        for delta in order + [d for d in SAME_DECK_EQ_DELTAS if d not in order]:
+            c = list(chain)
+            c[-1] += delta
+            add(spec, c)
+    return out
+
+
+def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: list[dict]) -> dict | None:
+    """Comprueba con unas pocas acciones cuál de las candidatas lee de verdad (dato, deck)."""
+    if not cands:
+        return None
+    console.say(f"    probando {len(cands)} posiciones deducidas de otro deck (unas pocas acciones)…")
+    readers: dict[str, object] = {}
+
+    def read(spec):
+        t = spec["type"]
+        if t not in readers:
+            readers[t] = _raw_reader(mem, t)
+        return readers[t](spec["chain"])  # type: ignore[operator]
+
+    alive = list(cands)
+    if field == "track_path":
+        console.action(f"Carga un tema en el deck {deck}")
+        first = {i: read(c) for i, c in enumerate(alive)}
+        console.action(f"Carga OTRO tema distinto en el deck {deck}")
+        keep = []
+        for i, c in enumerate(alive):
+            a, b = first[i], read(c)
+            if isinstance(a, str) and isinstance(b, str) and "anlz" in a.lower() and "anlz" in b.lower() and a != b:
+                keep.append(c)
+        alive = keep
+    elif field == "bpm":
+        for n in range(2):
+            text = (f"Deck {deck}: con un tema cargado, escribe el BPM que muestra el deck (p. ej. 128.00)" if n == 0
+                    else f"Deck {deck}: mueve el slider de pitch/tempo y escribe el nuevo BPM que muestra")
+            want = console.ask_float(text)
+            alive = [c for c in alive
+                     if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.06]
+            if not alive:
+                break
+    elif field == "position":
+        for n in range(2):
+            text = (f"Deck {deck}: reproduce unos segundos, PAUSA y escribe el tiempo transcurrido que muestra el deck"
+                    if n == 0 else f"Deck {deck}: reproduce otro poco, PAUSA y escribe el tiempo transcurrido")
+            want = console.ask_float(text)
+            alive = [c for c in alive
+                     if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.35]
+            if not alive:
+                break
+    else:
+        if field == "fader":
+            hi_t, lo_t, mid_t = (f"Sube el fader de canal del deck {deck} del todo",
+                                 f"Baja el fader de canal del deck {deck} del todo",
+                                 f"Pon el fader de canal del deck {deck} más o menos a la mitad")
+        else:
+            lo_s, hi_s, mid_s, _label = RANGE_SCANS[field]
+            hi_t, lo_t, mid_t = hi_s.format(d=deck), lo_s.format(d=deck), mid_s.format(d=deck)
+        vals: dict[int, list] = {i: [] for i in range(len(alive))}
+        for text in (hi_t, lo_t, mid_t):
+            console.action(text)
+            for i, c in enumerate(alive):
+                vals[i].append(_num(read(c)))
+        keep = []
+        for i, c in enumerate(alive):
+            v_hi, v_lo, v_mid = vals[i]
+            lo, hi = sorted((c.get("map") or [0.0, 1.0])[:2])
+            span = hi - lo
+            if None in (v_hi, v_lo, v_mid) or span <= 0:
+                continue
+            ok_hi = abs(v_hi - (c.get("map") or [0, 1])[1]) <= 0.12 * span
+            ok_lo = abs(v_lo - (c.get("map") or [0, 1])[0]) <= 0.12 * span
+            if ok_hi and ok_lo and lo + 0.03 * span < v_mid < hi - 0.03 * span:
+                keep.append(c)
+        alive = keep
+    if not alive:
+        console.say("    ✗ ninguna posición deducida encaja: se hace la búsqueda completa.")
+        return None
+    console.say(f"    ✓ encontrada por deducción ({' '.join(alive[0]['chain'])}).")
+    return alive[0]
+
+
+def load_known(path: Path) -> dict:
+    """(dato, deck) → especificación, de un <versión>.json (deck None = global)."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    known = {(f, int(d)): spec for d, fields in (data.get("decks") or {}).items() if str(d).isdigit()
+             for f, spec in fields.items() if isinstance(spec, dict) and spec.get("chain")}
+    known.update({(f, None): spec for f, spec in (data.get("global") or {}).items()
+                  if isinstance(spec, dict) and spec.get("chain")})
+    return known
+
+
 def run(mem: Memory, version: str, decks: list[int], fields: list[str], console: Console,
         out_dir: Path, plan: list[tuple[str, int | None]] | None = None,
         on_saved: Callable[[Path, list[Found]], None] | None = None) -> Path:
@@ -759,7 +895,7 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
     cand_path = candidates_path(out_dir, version)
     plan_decks = sorted({d for _f, d in plan if d is not None})
     max_deck = max(plan_decks or decks or [2])
-    state: dict = {"pmap": None, "found": []}
+    state: dict = {"pmap": None, "found": [], "known": load_known(out)}
     console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {plan_decks or decks}")
 
     def commit(items: list[Found]) -> None:
@@ -806,11 +942,30 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         merge_into_file(out, data)
         save_candidates(cand_path, candidates)
         state["found"] += items
+        state["known"].update({(f, int(d)): spec for d, fs in data["decks"].items() for f, spec in fs.items()})
+        state["known"].update({(f, None): spec for f, spec in data["global"].items()})
         names = sorted({f"{f.field}" + (f" (deck {f.deck})" if f.deck else "") for f in items
                         if (f.field, f.deck) in chains})
         console.say("    ✓ guardado: " + ", ".join(names))
         if on_saved is not None:
             on_saved(out, items)
+
+    def commit_spec(field: str, deck: int, spec: dict) -> None:
+        """Guarda una cadena ya conocida (deducida y comprobada) sin buscar punteros."""
+        data = {"version": version, "module": "rekordbox.exe", "pointer_size": 8,
+                "decks": {str(deck): {field: spec}}, "global": {}}
+        merge_into_file(out, data)
+        extra = {k: v for k, v in spec.items() if k not in ("chain", "type")}
+        save_candidates(cand_path, {cand_key(field, deck): {
+            "field": field, "deck": deck, "type": spec["type"], "extra": extra, "chains": [spec["chain"]],
+            "chain_meta": {" ".join(spec["chain"]): {"type": spec["type"], "extra": extra}}}})
+        state["known"][(field, deck)] = spec
+        addr = resolve(mem, [int(x, 16) for x in spec["chain"]]) or 0
+        found = Found(field, deck, addr, spec["type"], extra)
+        state["found"].append(found)          # el deck master se busca cerca de los demás datos del deck
+        console.say(f"    ✓ guardado: {field} (deck {deck})")
+        if on_saved is not None:
+            on_saved(out, [found])
 
     current_deck = object()
     for field, deck in plan:
@@ -818,6 +973,11 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             console.say(f"\n===== DECK {deck} =====")
             current_deck = deck
         items: list[Found] = []
+        if deck is not None and field in DEDUCIBLE:
+            spec = verify_deduced(console, mem, field, deck, deduce_candidates(field, deck, state["known"]))
+            if spec is not None:
+                commit_spec(field, deck, spec)
+                continue
         if field == "track_path":
             slots = scan_track_path(console, mem, deck, max_deck)
             if slots:

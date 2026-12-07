@@ -103,6 +103,9 @@ def test_calibrate_saves_each_step_and_probe(env):
     assert out["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
     assert out["decks"]["1"]["fader"]["chain"] == ["0x5000", "0x10", "0x30"]
     assert out["decks"]["2"]["bpm"]["chain"] == ["0x5000", "0x20", "0x20"]      # se conserva
+    # Pedido del usuario: tras el deck 1, se intentan los demás decks (deducidos y comprobados)
+    assert out["decks"]["2"]["fader"]["chain"] == ["0x5000", "0x20", "0x30"]
+    assert "encontrada por deducción" in dlg.log_view.toPlainText()
     assert out["global"]["crossfader"]["chain"] == ["0x1234"]
     assert out["_source"] == "calibrated"            # ya no cuenta como hallado con firmas
     assert (user_dir / f"{VERSION}.candidates.json").exists()

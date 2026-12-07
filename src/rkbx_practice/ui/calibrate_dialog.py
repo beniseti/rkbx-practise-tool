@@ -552,7 +552,9 @@ class CalibrateDialog(QDialog):
 
     def selected_plan(self) -> list[tuple[str, int | None]]:
         """(dato, deck) marcados, deck a deck y luego los globales (orden del asistente)."""
-        plan = [(f, d) for d in range(1, self.n_decks + 1) for f, _l in CAL_DECK_ROWS
+        from ..offset_detect.wizard import DECK_FIELDS
+        rows = sorted((f for f, _l in CAL_DECK_ROWS), key=lambda f: DECK_FIELDS.index(f) if f in DECK_FIELDS else 99)
+        plan = [(f, d) for d in range(1, self.n_decks + 1) for f in rows
                 if self._cell(f, d).checkState() == Qt.Checked]
         plan += [(f, None) for f, _l in CAL_GLOBAL_ROWS if self._cell(f, None).checkState() == Qt.Checked]
         return plan
@@ -623,8 +625,31 @@ class CalibrateDialog(QDialog):
         self._update_buttons()
         self._thread = runner.run(lambda: job(mem, console))
 
-    def start(self) -> None:
+    def plan_with_other_decks(self) -> list[tuple[str, int | None]]:
+        """Lo marcado + el mismo dato en los demás decks que falten (pedido del usuario: tras el deck 1,
+        intentar todos los decks). Se deducen del deck ya hecho y se comprueban con pocas acciones."""
         plan = self.selected_plan()
+        have = self.existing()
+        chosen = set(plan)
+        extra = []
+        for f, d in plan:
+            if d is None:
+                continue
+            for other in range(1, self.n_decks + 1):
+                item = (f, other)
+                if other != d and item not in chosen and item not in have:
+                    chosen.add(item)
+                    extra.append(item)
+        if not extra:
+            return plan
+        from ..offset_detect.wizard import DECK_FIELDS
+        order = {f: i for i, f in enumerate(DECK_FIELDS)}
+        deck_items = sorted([x for x in plan + extra if x[1] is not None],
+                            key=lambda x: (x[1], order.get(x[0], 99)))
+        return deck_items + [x for x in plan if x[1] is None]
+
+    def start(self) -> None:
+        plan = self.plan_with_other_decks()
         if not plan:
             QMessageBox.information(self, tr("Calibrar Rekordbox"),
                                     tr("Marca en la tabla al menos un dato que calibrar."))

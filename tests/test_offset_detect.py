@@ -347,3 +347,34 @@ def test_make_plan_keeps_old_order():
     assert make_plan([1, 2], ["bpm", "eq_low", "crossfader", "is_master"]) == [
         ("bpm", 1), ("eq_low", 1), ("bpm", 2), ("eq_low", 2), ("is_master", 1), ("is_master", 2),
         ("crossfader", None)]
+
+
+def test_other_decks_are_deduced_and_checked(tmp_path):
+    """Pedido del usuario: tras el deck 1, los demás decks se deducen (mismo dato a un paso fijo) y se
+    comprueban con unas pocas acciones en vez de repetir la búsqueda completa."""
+    rb = FakeRekordbox(seed=7)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    run(mem, "7.2.22", [1], ["track_path", "bpm", "position", "fader", "eq_low"], ScriptedConsole(rb), tmp_path)
+    console = ScriptedConsole(rb)
+    run(mem, "7.2.22", [], [], console, tmp_path,
+        plan=[(f, 2) for f in ("track_path", "bpm", "position", "fader", "eq_low")])
+    data = json.loads((tmp_path / "7.2.22.json").read_text())
+    d2 = data["decks"]["2"]
+    assert d2["bpm"]["chain"] == ["0x5000", "0x20", "0x20"] and d2["fader"]["chain"] == ["0x5000", "0x20", "0x30"]
+    assert d2["eq_low"]["chain"] == ["0x5000", "0x20", "0x34"] and d2["position"]["chain"] == ["0x5000", "0x20", "0x28"]
+    assert "USBANLZ" in DeckReader(rb.m, OffsetTable.from_dict(data), decks=2).read().decks[1].track_path
+    assert sum("encontrada por deducción" in line for line in console.log) == 5
+    assert not any("búsqueda completa" in line for line in console.log)
+
+
+def test_deduction_falls_back_to_full_search(tmp_path, monkeypatch):
+    from rkbx_practice.offset_detect import wizard
+    monkeypatch.setattr(wizard, "DEDUCE_STRIDES", [0x8])      # ningún paso encaja en el simulado
+    rb = FakeRekordbox(seed=8)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    run(mem, "7.2.23", [1], ["fader"], ScriptedConsole(rb), tmp_path)
+    console = ScriptedConsole(rb)
+    run(mem, "7.2.23", [], [], console, tmp_path, plan=[("fader", 2)])
+    data = json.loads((tmp_path / "7.2.23.json").read_text())
+    assert data["decks"]["2"]["fader"]["chain"] == ["0x5000", "0x20", "0x30"]
+    assert any("búsqueda completa" in line for line in console.log)
