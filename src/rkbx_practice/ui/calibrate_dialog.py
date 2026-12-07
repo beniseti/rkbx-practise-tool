@@ -13,9 +13,11 @@ El asistente corre en otro hilo; la consola lo bloquea hasta que el usuario resp
 «Cancelar» hace que la siguiente llamada a la consola lance :class:`CalibrationCancelled`.
 Los mensajes del asistente siguen en español (son de diagnóstico).
 
-Todo se escribe primero en una carpeta temporal (con una copia de los offsets que ya hubiera,
-para que se conserven los campos que no se calibran). «Guardar» lo mezcla en
-``paths.user_offsets_dir()/<versión>.json`` y pide a la ventana que vuelva a conectar.
+Qué calibrar se elige en una tabla **deck × dato** que marca lo que ya hay (✓) y lo que falta;
+«Marcar lo que falta» lo selecciona solo (pedido del usuario). **Cada dato se guarda en cuanto
+termina** en ``paths.user_offsets_dir()/<versión>.json`` (decisión del usuario: no se pierde lo
+hecho si se cancela; volver a calibrar un dato lo sustituye, los demás no se tocan). Al acabar o
+cancelar, si se guardó algo, se pide a la ventana que vuelva a conectar.
 Solo se LEE la memoria de Rekordbox: nunca se escribe en ella.
 """
 
@@ -25,13 +27,12 @@ import json
 import logging
 import shutil
 import sys
-import tempfile
 import threading
 from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
@@ -41,11 +42,16 @@ from ..config import AppConfig
 
 log = logging.getLogger(__name__)
 
-# Qué calibrar (casillas) → campos del asistente. El deck master no se pide (CLAUDE.md §13).
+# Tabla «Qué calibrar»: filas por deck y filas globales. El deck master no se pide (CLAUDE.md §13).
+CAL_DECK_ROWS = [("track_path", "Tema cargado"), ("bpm", "BPM"), ("position", "Posición"),
+                 ("fader", "Fader"), ("eq_high", "EQ agudos (HI)"), ("eq_mid", "EQ medios (MID)"),
+                 ("eq_low", "EQ graves (LOW)"), ("gain", "TRIM"), ("color_fx", "COLOR")]
+CAL_GLOBAL_ROWS = [("crossfader", "Crossfader"), ("color_fx_type", "Tipo de Color FX"),
+                   ("beat_fx_on", "Beat FX encendido"), ("beat_fx_type", "Beat FX (efecto)"),
+                   ("beat_fx_beat", "Beat FX (beat)"), ("beat_fx_channel", "Beat FX (canal)"),
+                   ("beat_fx_level", "Beat FX (nivel)")]
+# Lo que se marca al abrir si falta (lo necesario para tachar temas y detectar transiciones).
 BASIC_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low"]
-FX_FIELDS = ["gain", "color_fx", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
-             "beat_fx_channel", "beat_fx_level"]
-CROSSFADER_FIELDS = ["crossfader"]
 
 # Filas de la tabla de «Probar»: (campo de offsets, atributo de DeckState/MixerState, etiqueta)
 DECK_ROWS = [("track_path", "track_path", "Tema cargado"), ("bpm", "bpm", "BPM"),
@@ -229,6 +235,8 @@ class CalibrateDialog(QDialog):
     step_shown = Signal(str, str)
     #: Al terminar una ejecución: "done", "cancelled" o "failed".
     finished_run = Signal(str)
+    #: Un dato encontrado y ya escrito en el archivo (desde el hilo del asistente).
+    step_saved = Signal(str)
 
     def __init__(self, cfg: AppConfig, parent=None, memory_factory=None, access_factory=None,
                  on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 10.0):
@@ -239,8 +247,8 @@ class CalibrateDialog(QDialog):
         self.on_saved = on_saved
         self.probe_seconds = probe_seconds
         self.version: str | None = None
-        self.work_dir = Path(tempfile.mkdtemp(prefix="rkbx-calibrate-"))
-        self.result_ready = False          # hay algo nuevo en la carpeta temporal sin guardar
+        self.saved_in_run = False          # esta ejecución ya escribió algo en el archivo
+        self.step_saved.connect(self._on_step_saved)
         self.console: GuiConsole | None = None
         self._runner: _Runner | None = None
         self._thread: threading.Thread | None = None
@@ -278,25 +286,43 @@ class CalibrateDialog(QDialog):
         row.addWidget(self.detect_btn)
         lay.addLayout(row)
 
-        # --- qué calibrar ---
+        # --- qué calibrar: tabla deck × dato ---
         box = QGroupBox(tr("Qué calibrar"))
         bl = QVBoxLayout(box)
-        self.chk_basic = QCheckBox(tr("Lo básico (tema cargado, BPM, posición, faders, EQ)"))
-        self.chk_basic.setChecked(True)
-        self.chk_fx = QCheckBox(tr("TRIM y efectos (Beat FX, Color FX)"))
-        self.chk_cross = QCheckBox(tr("Crossfader"))
-        for c in (self.chk_basic, self.chk_fx, self.chk_cross):
-            bl.addWidget(c)
-        drow = QHBoxLayout()
-        drow.addWidget(QLabel(tr("Decks:")))
-        self.deck_checks: list[QCheckBox] = []
-        for n in range(1, max(2, cfg.rekordbox.decks) + 1):
-            c = QCheckBox(tr("Deck {n}", n=n))
-            c.setChecked(n <= 2)
-            self.deck_checks.append(c)
-            drow.addWidget(c)
-        drow.addStretch(1)
-        bl.addLayout(drow)
+        hint = QLabel(tr("Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina."))
+        hint.setWordWrap(True)
+        hint.setProperty("role", "dim")
+        bl.addWidget(hint)
+        self.n_decks = max(2, cfg.rekordbox.decks)
+        self.grid = QTableWidget(len(CAL_DECK_ROWS) + len(CAL_GLOBAL_ROWS), self.n_decks)
+        self.grid.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.grid.setSelectionMode(QTableWidget.NoSelection)
+        self.grid.setHorizontalHeaderLabels([tr("Deck {n}", n=n) for n in range(1, self.n_decks + 1)])
+        self.grid.setVerticalHeaderLabels([tr(lbl) for _f, lbl in CAL_DECK_ROWS]
+                                          + [tr(lbl) + " · " + tr("global") for _f, lbl in CAL_GLOBAL_ROWS])
+        self.grid.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        base = len(CAL_DECK_ROWS)
+        for r in range(self.grid.rowCount()):
+            cols = range(self.n_decks) if r < base else range(1)
+            if r >= base:
+                self.grid.setSpan(r, 0, 1, self.n_decks)
+            for c in cols:
+                it = QTableWidgetItem()
+                it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Unchecked)
+                self.grid.setItem(r, c, it)
+        self.grid.setMinimumHeight(330)
+        bl.addWidget(self.grid)
+        brow0 = QHBoxLayout()
+        self.missing_btn = QPushButton(tr("Marcar lo que falta"))
+        self.missing_btn.setToolTip(tr("Marca todo lo que aún no está calibrado (en todos los decks)"))
+        self.missing_btn.clicked.connect(lambda: self.mark_missing(all_fields=True))
+        self.clear_btn = QPushButton(tr("Desmarcar todo"))
+        self.clear_btn.clicked.connect(self.clear_marks)
+        brow0.addWidget(self.missing_btn)
+        brow0.addWidget(self.clear_btn)
+        brow0.addStretch(1)
+        bl.addLayout(brow0)
         lay.addWidget(box)
 
         # --- paso actual ---
@@ -370,13 +396,11 @@ class CalibrateDialog(QDialog):
         self.probe_btn.setToolTip(tr("Lee los decks unos segundos con lo calibrado: mueve faders y knobs "
                                      "de la controladora y comprueba que los valores cambian."))
         self.probe_btn.clicked.connect(self.toggle_probe)
-        self.save_btn = QPushButton(tr("Guardar"))
-        self.save_btn.clicked.connect(self.save)
         self.cancel_btn = QPushButton(tr("Cancelar"))
         self.cancel_btn.clicked.connect(self.cancel)
         self.close_btn = QPushButton(tr("Cerrar"))
         self.close_btn.clicked.connect(self.close)
-        for b in (self.start_btn, self.recheck_btn, self.probe_btn, self.save_btn):
+        for b in (self.start_btn, self.recheck_btn, self.probe_btn):
             brow.addWidget(b)
         brow.addStretch(1)
         brow.addWidget(self.cancel_btn)
@@ -385,6 +409,7 @@ class CalibrateDialog(QDialog):
 
         self.unavailable: str | None = None
         self.detect()
+        self.mark_missing(all_fields=False)
 
     # --- entorno ---------------------------------------------------------------
     def _offsets_dirs(self) -> list[Path]:
@@ -434,6 +459,7 @@ class CalibrateDialog(QDialog):
                 tr("Rekordbox {version} detectado.", version=self.version) + " "
                 + (tr("Ya hay offsets para esta versión: lo que calibres se añadirá o sustituirá.")
                    if existing else tr("Aún no hay offsets para esta versión.")))
+        self.refresh_grid()
         self._update_buttons()
 
     # --- estado de los botones -------------------------------------------------
@@ -445,13 +471,12 @@ class CalibrateDialog(QDialog):
         ok = self.unavailable is None
         self.start_btn.setEnabled(ok and not running)
         self.recheck_btn.setEnabled(ok and not running and self._has_candidates())
-        self.probe_btn.setEnabled(not running and (self.result_ready or self.saved_file() is not None)
-                                  and self.version is not None)
-        self.save_btn.setEnabled(not running and self.result_ready)
+        self.probe_btn.setEnabled(not running and self.saved_file() is not None and self.version is not None)
         self.cancel_btn.setEnabled(running)
         self.detect_btn.setEnabled(not running)
-        for c in [self.chk_basic, self.chk_fx, self.chk_cross, *self.deck_checks]:
-            c.setEnabled(not running)
+        self.grid.setEnabled(not running)
+        self.missing_btn.setEnabled(not running)
+        self.clear_btn.setEnabled(not running)
         self.done_btn.setEnabled(self._mode == "action")
         self.done_btn.setVisible(self._mode in ("action", "busy"))
         self.answer_edit.setVisible(self._mode == "ask")
@@ -461,35 +486,107 @@ class CalibrateDialog(QDialog):
         if not self.version:
             return False
         name = f"{self.version}.candidates.json"
-        return (self.work_dir / name).exists() or any((d / name).exists() for d in self._offsets_dirs())
+        return any((d / name).exists() for d in self._offsets_dirs())
 
-    # --- selección ---------------------------------------------------------------
-    def selected_fields(self) -> list[str]:
-        out: list[str] = []
-        if self.chk_basic.isChecked():
-            out += BASIC_FIELDS
-        if self.chk_fx.isChecked():
-            out += FX_FIELDS
-        if self.chk_cross.isChecked():
-            out += CROSSFADER_FIELDS
+    # --- selección (tabla deck × dato) -----------------------------------------------
+    @property
+    def work_dir(self) -> Path:
+        """Donde escribe el asistente: directamente la carpeta de offsets del usuario."""
+        from ..paths import user_offsets_dir
+        return user_offsets_dir()
+
+    def existing(self) -> set[tuple[str, int | None]]:
+        """(dato, deck) que ya están en el archivo de offsets de esta versión."""
+        path = self.saved_file()
+        if path is None:
+            return set()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        out = {(f, int(d)) for d, fields in (data.get("decks") or {}).items() if str(d).isdigit()
+               for f in fields}
+        out |= {(f, None) for f in (data.get("global") or {})}
         return out
 
-    def selected_decks(self) -> list[int]:
-        return [i + 1 for i, c in enumerate(self.deck_checks) if c.isChecked()]
+    def _cell(self, field: str, deck: int | None):
+        for r, (f, _l) in enumerate(CAL_DECK_ROWS):
+            if f == field and deck is not None:
+                return self.grid.item(r, deck - 1)
+        for i, (f, _l) in enumerate(CAL_GLOBAL_ROWS):
+            if f == field and deck is None:
+                return self.grid.item(len(CAL_DECK_ROWS) + i, 0)
+        return None
 
-    # --- carpeta temporal --------------------------------------------------------
+    def _cells(self):
+        for f, _l in CAL_DECK_ROWS:
+            for d in range(1, self.n_decks + 1):
+                yield f, d, self._cell(f, d)
+        for f, _l in CAL_GLOBAL_ROWS:
+            yield f, None, self._cell(f, None)
+
+    def refresh_grid(self) -> None:
+        have = self.existing()
+        for f, d, it in self._cells():
+            ok = (f, d) in have
+            it.setText(tr("✓ calibrado") if ok else tr("falta"))
+            it.setForeground(QColor("#3DFFA2") if ok else QColor("#FFC83D"))
+
+    def clear_marks(self) -> None:
+        for _f, _d, it in self._cells():
+            it.setCheckState(Qt.Unchecked)
+
+    def mark_missing(self, all_fields: bool = True) -> None:
+        """Marca lo que falta: todo (botón) o, al abrir, solo lo básico de los decks 1 y 2."""
+        have = self.existing()
+        for f, d, it in self._cells():
+            wanted = all_fields or (f in BASIC_FIELDS and d is not None and d <= 2)
+            it.setCheckState(Qt.Checked if wanted and (f, d) not in have else Qt.Unchecked)
+
+    def set_selection(self, plan: list[tuple[str, int | None]]) -> None:
+        self.clear_marks()
+        for f, d in plan:
+            it = self._cell(f, d)
+            if it is not None:
+                it.setCheckState(Qt.Checked)
+
+    def selected_plan(self) -> list[tuple[str, int | None]]:
+        """(dato, deck) marcados, deck a deck y luego los globales (orden del asistente)."""
+        plan = [(f, d) for d in range(1, self.n_decks + 1) for f, _l in CAL_DECK_ROWS
+                if self._cell(f, d).checkState() == Qt.Checked]
+        plan += [(f, None) for f, _l in CAL_GLOBAL_ROWS if self._cell(f, None).checkState() == Qt.Checked]
+        return plan
+
+    def selected_fields(self) -> list[str]:
+        return list(dict.fromkeys(f for f, _d in self.selected_plan()))
+
+    def selected_decks(self) -> list[int]:
+        return sorted({d for _f, d in self.selected_plan() if d is not None})
+
+    # --- archivo del usuario ----------------------------------------------------------
     def _prepare_work_dir(self) -> None:
-        """Copia los offsets (y candidatas) que ya hubiera, si aún no hay trabajo sin guardar."""
-        if self.result_ready:
-            return
+        """Si el usuario aún no tiene archivo propio, parte de los offsets que ya hubiera."""
+        dest = self.work_dir
         for name in (f"{self.version}.json", f"{self.version}.candidates.json"):
-            target = self.work_dir / name
+            target = dest / name
             if target.exists():
-                target.unlink()
-            for d in self._offsets_dirs():           # la del usuario, la última, manda
+                continue
+            for d in self._offsets_dirs():
                 src = d / name
-                if src.exists():
+                if src.exists() and src != target:
+                    dest.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(src, target)
+
+    def _mark_calibrated(self) -> None:
+        """Calibrado en este PC: archivo propio (memory/offset_store.py prefiere los propios)."""
+        p = self.work_dir / f"{self.version}.json"
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if data.get("_source") != "calibrated":
+                data["_source"] = "calibrated"
+                p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        except (OSError, ValueError):
+            log.exception("No se pudo marcar %s como calibrado", p)
 
     # --- ejecutar el asistente ------------------------------------------------------
     def _launch(self, job: Callable[[object, GuiConsole], object], title: str) -> None:
@@ -505,10 +602,9 @@ class CalibrateDialog(QDialog):
             return
         version = _version_of(mem)
         if version and version != self.version:
-            # Otra versión (actualizó Rekordbox con la ventana abierta): se empieza de cero.
-            self.version = version
-            self.result_ready = False
+            self.version = version          # actualizó Rekordbox con la ventana abierta
         self._prepare_work_dir()
+        self.saved_in_run = False
         console = GuiConsole(self)
         console.said.connect(self._on_say)
         console.action_requested.connect(self._on_action)
@@ -528,17 +624,27 @@ class CalibrateDialog(QDialog):
         self._thread = runner.run(lambda: job(mem, console))
 
     def start(self) -> None:
-        fields, decks = self.selected_fields(), self.selected_decks()
-        if not fields or not decks:
+        plan = self.selected_plan()
+        if not plan:
             QMessageBox.information(self, tr("Calibrar Rekordbox"),
-                                    tr("Elige qué calibrar y al menos un deck."))
+                                    tr("Marca en la tabla al menos un dato que calibrar."))
             return
         from ..offset_detect import wizard
         work = self.work_dir
 
+        def on_saved(path, items):            # hilo del asistente: el archivo ya está escrito
+            self._mark_calibrated()
+            self.step_saved.emit(", ".join(sorted({f.field for f in items})))
+
         def job(mem, console):
-            return wizard.run(mem, self.version, decks, fields, console, work)
+            return wizard.run(mem, self.version, self.selected_decks(), self.selected_fields(), console, work,
+                              plan=plan, on_saved=on_saved)
         self._launch(job, tr("Calibración"))
+
+    def _on_step_saved(self, what: str) -> None:
+        self.saved_in_run = True
+        self.refresh_grid()
+        self.status_label.setText(tr("Guardado: {what}.", what=what))
 
     def start_recheck(self) -> None:
         from ..offset_detect import wizard
@@ -550,6 +656,8 @@ class CalibrateDialog(QDialog):
 
         def job(mem, console):
             wizard.recheck(console, mem, self.version, work, fields, decks)
+            self._mark_calibrated()
+            self.saved_in_run = True
             return work / f"{self.version}.json"
         self._launch(job, tr("Comprobación tras reiniciar"))
 
@@ -605,27 +713,36 @@ class CalibrateDialog(QDialog):
         if mem is not None:
             _close(mem)
             self._mem = None
+        saved = self.saved_in_run
         if how == "done":
-            produced = (self.work_dir / f"{self.version}.json").exists()
-            self.result_ready = self.result_ready or produced
-            self.step_label.setText(tr("Terminado. Pulsa «Probar» para ver si los valores se mueven y "
-                                       "«Guardar» para usarlo.") if produced else
-                                    tr("Terminado, pero no hay nada que guardar."))
+            self.step_label.setText(tr("Terminado y guardado. Pulsa «Probar» para ver si los valores se mueven.")
+                                    if saved else tr("Terminado, pero no se encontró nada que guardar."))
         elif how == "cancelled":
-            self.step_label.setText(tr("Cancelado. No se ha guardado nada."))
-            self.log_view.appendPlainText(tr("Cancelado. No se ha guardado nada."))
+            msg = (tr("Cancelado. Lo que ya habías terminado está guardado.") if saved
+                   else tr("Cancelado. No se había terminado ningún dato."))
+            self.step_label.setText(msg)
+            self.log_view.appendPlainText(msg)
         else:
-            self.step_label.setText(tr("Error en la calibración: {error}", error=message))
+            self.step_label.setText(tr("Error en la calibración: {error}", error=message)
+                                    + (" " + tr("Lo terminado antes está guardado.") if saved else ""))
             self.log_view.appendPlainText(message)
+        self.refresh_grid()
+        if saved:
+            dest = self.work_dir / f"{self.version}.json"
+            self.status_label.setText(tr("Guardado en {path}. La detección en vivo se reconecta para usarlo.",
+                                         path=dest))
+            if self.on_saved is not None:
+                try:
+                    self.on_saved(dest)
+                except Exception:  # noqa: BLE001
+                    log.exception("Error al reconectar tras guardar los offsets")
+            self.saved_in_run = False
         self.console = None
         self._update_buttons()
         self.finished_run.emit(how)
 
     # --- probar ----------------------------------------------------------------
     def table_file(self) -> Path | None:
-        p = self.work_dir / f"{self.version}.json"
-        if self.result_ready and p.exists():
-            return p
         return self.saved_file()
 
     def toggle_probe(self) -> None:
@@ -715,42 +832,6 @@ class CalibrateDialog(QDialog):
             self.status_label.setText(tr("Prueba terminada."))
         self.probe_btn.setText(tr("Probar"))
 
-    # --- guardar ---------------------------------------------------------------
-    def save(self) -> Path | None:
-        from ..offset_detect.wizard import load_candidates, merge_into_file, save_candidates
-        from ..paths import user_offsets_dir
-        src = self.work_dir / f"{self.version}.json"
-        if not self.result_ready or not src.exists():
-            return None
-        dest_dir = user_offsets_dir()
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / src.name
-        try:
-            merge_into_file(dest, json.loads(src.read_text(encoding="utf-8")))
-            # Calibrado y probado en este PC: pasa a ser un archivo propio (memory/offset_store.py
-            # prefiere los propios; uno marcado "signatures" o "download" se trataría distinto).
-            data = json.loads(dest.read_text(encoding="utf-8"))
-            data["_source"] = "calibrated"
-            dest.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-            cands = self.work_dir / f"{self.version}.candidates.json"
-            if cands.exists():
-                save_candidates(dest_dir / cands.name, load_candidates(cands))
-        except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, tr("Calibrar Rekordbox"), tr("No se pudo guardar: {error}", error=exc))
-            return None
-        self.result_ready = False
-        self.status_label.setText(tr("Guardado en {path}. La detección en vivo se reconecta para usarlo.",
-                                     path=dest))
-        self.step_label.setText(tr("Guardado. Para más seguridad: cierra y abre Rekordbox y pulsa "
-                                   "«Comprobar tras reiniciar Rekordbox»."))
-        if self.on_saved is not None:
-            try:
-                self.on_saved(dest)
-            except Exception:  # noqa: BLE001
-                log.exception("Error al reconectar tras guardar los offsets")
-        self._update_buttons()
-        return dest
-
     # --- cerrar ----------------------------------------------------------------
     def done(self, r: int) -> None:  # noqa: D401  (QDialog.done: Cerrar, Esc o la X de la ventana)
         if self._mode != "idle" and self.console is not None:
@@ -759,11 +840,5 @@ class CalibrateDialog(QDialog):
             if ans != QMessageBox.Yes:
                 return
             self.console.cancel()
-        elif self.result_ready:
-            ans = QMessageBox.question(self, tr("Calibrar Rekordbox"),
-                                       tr("Hay una calibración sin guardar. ¿Cerrar y descartarla?"))
-            if ans != QMessageBox.Yes:
-                return
         self._stop_probe()
-        shutil.rmtree(self.work_dir, ignore_errors=True)
         super().done(r)

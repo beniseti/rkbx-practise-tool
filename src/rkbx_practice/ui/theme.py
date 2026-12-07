@@ -498,6 +498,9 @@ QCheckBox, QRadioButton {{ background: transparent; spacing: 8px; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; border: 1px solid {LINE3}; background: {DEEP}; }}
 QCheckBox::indicator:hover {{ border-color: {CYAN}; }}
 QCheckBox::indicator:checked {{ background: {PINK}; border-color: {PINK}; image: {CHECK}; }}
+QTableView::indicator {{ width: 16px; height: 16px; border-radius: 5px; border: 1px solid {LINE3}; background: {DEEP}; }}
+QTableView::indicator:hover {{ border-color: {CYAN}; }}
+QTableView::indicator:checked {{ background: {PINK}; border-color: {PINK}; image: {CHECK}; }}
 QRadioButton::indicator {{ width: 14px; height: 14px; border-radius: 8px; border: 1px solid {LINE3}; background: {DEEP}; }}
 QRadioButton::indicator:checked {{ background: {CYAN}; border: 3px solid {DEEP}; }}
 

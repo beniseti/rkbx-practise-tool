@@ -46,6 +46,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -677,14 +678,25 @@ ALL_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low", "is_master", "
 # Opcionales (efectos de la controladora): solo con --fields, para no alargar la ejecución por defecto.
 FX_FIELDS = ["gain", "color_fx", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
              "beat_fx_channel", "beat_fx_level"]
+EQ_FIELDS = ["eq_high", "eq_mid", "eq_low"]
 FIELD_GROUPS = {
     "fx": FX_FIELDS,
+    "eq": EQ_FIELDS,
     "beat_fx": [f for f in FX_FIELDS if f.startswith("beat_fx_")],
     "sound_color_fx": ["color_fx", "color_fx_type"],
 }
 
 # Controles continuos opcionales: (mínimo, máximo, centro, nombre). `{d}` = deck.
 RANGE_SCANS = {
+    "eq_high": ("Gira el EQ de agudos (HI) del deck {d} al mínimo",
+                "Gira el EQ de agudos (HI) del deck {d} al máximo",
+                "Pon el EQ de agudos (HI) del deck {d} en el centro", "EQ de agudos"),
+    "eq_mid": ("Gira el EQ de medios (MID) del deck {d} al mínimo",
+               "Gira el EQ de medios (MID) del deck {d} al máximo",
+               "Pon el EQ de medios (MID) del deck {d} en el centro", "EQ de medios"),
+    "eq_low": ("Gira el EQ de graves (LOW) del deck {d} al mínimo",
+               "Gira el EQ de graves (LOW) del deck {d} al máximo",
+               "Pon el EQ de graves (LOW) del deck {d} en el centro", "EQ de graves"),
     "gain": ("Gira el TRIM (ganancia) del deck {d} al mínimo (del todo a la izquierda)",
              "Gira el TRIM (ganancia) del deck {d} al máximo (del todo a la derecha)",
              "Pon el TRIM (ganancia) del deck {d} en el centro", "TRIM"),
@@ -720,55 +732,152 @@ def _scan_enum_field(console: Console, mem: Memory, field: str) -> list[Found]:
     return [Found(field, None, addr, dt, ex) for addr, dt, ex in picks]
 
 
+# Datos por deck y globales que sabe buscar el asistente, en el orden en que se piden.
+DECK_FIELDS = ["track_path", "bpm", "position", "fader", "eq_high", "eq_mid", "eq_low", "gain", "color_fx",
+               "is_master"]
+GLOBAL_FIELDS = ["master_deck", "crossfader", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
+                 "beat_fx_channel", "beat_fx_level"]
+
+
+def make_plan(decks: list[int], fields: list[str]) -> list[tuple[str, int | None]]:
+    """Lista (dato, deck) a partir de decks × datos (modo de siempre de la línea de órdenes)."""
+    plan: list[tuple[str, int | None]] = [(f, d) for d in decks for f in DECK_FIELDS
+                                          if f in fields and f != "is_master"]
+    if "is_master" in fields and len(decks) > 1:
+        plan += [("is_master", d) for d in decks]
+    plan += [(f, None) for f in GLOBAL_FIELDS if f in fields and f != "master_deck"]
+    return plan
+
+
 def run(mem: Memory, version: str, decks: list[int], fields: list[str], console: Console,
-        out_dir: Path) -> Path:
-    found: list[Found] = []
-    console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {decks}")
-    for deck in decks:
-        console.say(f"\n===== DECK {deck} =====")
-        if "track_path" in fields:
-            slots = scan_track_path(console, mem, deck, max(decks))
+        out_dir: Path, plan: list[tuple[str, int | None]] | None = None,
+        on_saved: Callable[[Path, list[Found]], None] | None = None) -> Path:
+    """Busca cada dato del plan y **lo guarda en cuanto termina** (decisión del usuario: no se pierde
+    lo hecho si se cancela o falla después). Volver a calibrar un dato lo sustituye."""
+    plan = list(plan) if plan is not None else make_plan(decks, fields)
+    out = out_dir / f"{version}.json"
+    cand_path = candidates_path(out_dir, version)
+    plan_decks = sorted({d for _f, d in plan if d is not None})
+    max_deck = max(plan_decks or decks or [2])
+    state: dict = {"pmap": None, "found": []}
+    console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {plan_decks or decks}")
+
+    def commit(items: list[Found]) -> None:
+        """Cadenas de punteros de lo encontrado y escritura inmediata en <versión>.json."""
+        if not items:
+            return
+        if state["pmap"] is None:
+            console.say("    buscando cadenas de punteros (la primera vez tarda un poco)…")
+            state["pmap"] = PointerMap.build(mem)
+        pmap = state["pmap"]
+        previous_all = load_candidates(cand_path)
+        chains: dict[tuple, list[int]] = {}
+        candidates: dict[str, dict] = {}
+        for f in items:
+            label = f"{f.field}" + (f" deck {f.deck}" if f.deck else "")
+            all_chains = chain_for(console, mem, pmap, f.address, label)
+            key = cand_key(f.field, f.deck)
+            previous = previous_all.get(key)
+            if all_chains and previous:
+                # Cadenas que también aparecieron en una sesión anterior de Rekordbox = estables.
+                old_set = {tuple(c) for c in previous["chains"]}
+                common = [c for c in all_chains if tuple(to_hex(c)) in old_set]
+                if common and len(common) < len(all_chains):
+                    console.say(f"      {len(common)} de ellas ya aparecieron en la búsqueda anterior: se guardan "
+                                "solo esas (solo indica estabilidad si reiniciaste Rekordbox entre medias).")
+                    all_chains = common
+                elif not common:
+                    console.say("      ninguna coincide con la sesión anterior: se sustituyen las candidatas.")
+            if f.field in ("fader", "crossfader") or f.field.startswith("eq_") or f.field in RANGE_SCANS:
+                describe_object(console, mem, pmap, f.address)
+            if all_chains:
+                chains.setdefault((f.field, f.deck), all_chains[0])
+                entry = candidates.setdefault(key, {"field": f.field, "deck": f.deck, "type": f.dtype,
+                                                    "extra": f.extra, "chains": [], "chain_meta": {}})
+                for c in all_chains:
+                    h = to_hex(c)
+                    entry["chains"].append(h)
+                    # Cada dirección candidata tiene su propio tipo y rango.
+                    entry["chain_meta"][" ".join(h)] = {"type": f.dtype, "extra": f.extra}
+        data = build_offsets(version, items, chains)
+        if not data["decks"] and not data["global"]:
+            console.say("    ✗ no se encontró ninguna cadena de punteros estable: no se guarda nada de esto.")
+            return
+        merge_into_file(out, data)
+        save_candidates(cand_path, candidates)
+        state["found"] += items
+        names = sorted({f"{f.field}" + (f" (deck {f.deck})" if f.deck else "") for f in items
+                        if (f.field, f.deck) in chains})
+        console.say("    ✓ guardado: " + ", ".join(names))
+        if on_saved is not None:
+            on_saved(out, items)
+
+    current_deck = object()
+    for field, deck in plan:
+        if deck is not None and deck != current_deck and field != "is_master":
+            console.say(f"\n===== DECK {deck} =====")
+            current_deck = deck
+        items: list[Found] = []
+        if field == "track_path":
+            slots = scan_track_path(console, mem, deck, max_deck)
             if slots:
-                s, utf16 = slots[0]
-                found.append(Found("track_path", deck, s, "ptr_utf16" if utf16 else "ptr_utf8", {"max_len": 512}))
-        if "bpm" in fields:
+                sl, utf16 = slots[0]
+                items.append(Found("track_path", deck, sl, "ptr_utf16" if utf16 else "ptr_utf8", {"max_len": 512}))
+        elif field == "bpm":
             pick = _pick(console, mem, scan_bpm(console, mem, deck), "BPM")
             if pick:
-                found.append(Found("bpm", deck, pick[0], pick[1], {}))
-        if "position" in fields:
+                items.append(Found("bpm", deck, pick[0], pick[1], {}))
+        elif field == "position":
             cands, extra = scan_position(console, mem, deck)
             pick = _pick(console, mem, cands, "posición")
             if pick:
-                found.append(Found("position", deck, pick[0], pick[1], extra if extra.get("scale") != 1.0 else {}))
-        if "fader" in fields:
-            cands, extra = scan_range_control(
+                items.append(Found("position", deck, pick[0], pick[1], extra if extra.get("scale") != 1.0 else {}))
+        elif field == "fader":
+            cands, _extra = scan_range_control(
                 console, mem, "fader", f"Baja el fader de canal del deck {deck} del todo",
                 f"Sube el fader de canal del deck {deck} del todo",
                 f"Pon el fader de canal del deck {deck} más o menos a la mitad")
-            for addr, dt, ex in _range_picks(console, cands, "fader", mem=mem):
-                found.append(Found("fader", deck, addr, dt, ex))
-        if "eq_low" in fields:
-            cands, extra = scan_range_control(
-                console, mem, "eq_low", f"Gira el EQ de graves (LOW) del deck {deck} al mínimo",
-                f"Gira el EQ de graves (LOW) del deck {deck} al máximo",
-                f"Pon el EQ de graves (LOW) del deck {deck} en el centro")
-            for addr, dt, ex in _range_picks(console, cands, "EQ de graves", mem=mem):
-                found.append(Found("eq_low", deck, addr, dt, ex))
-        for field in ("gain", "color_fx"):
-            if field in fields:
-                lo_t, hi_t, mid_t, label = RANGE_SCANS[field]
-                cands, _extra = scan_range_control(console, mem, field, lo_t.format(d=deck),
-                                                   hi_t.format(d=deck), mid_t.format(d=deck))
-                for addr, dt, ex in _range_picks(console, cands, label, mem=mem):
-                    found.append(Found(field, deck, addr, dt, ex))
-    if "is_master" in fields and len(decks) > 1:
+            items += [Found("fader", deck, a, dt, ex) for a, dt, ex in _range_picks(console, cands, "fader", mem=mem)]
+        elif field in RANGE_SCANS and deck is not None:
+            lo_t, hi_t, mid_t, label = RANGE_SCANS[field]
+            cands, _extra = scan_range_control(console, mem, field, lo_t.format(d=deck), hi_t.format(d=deck),
+                                               mid_t.format(d=deck))
+            items += [Found(field, deck, a, dt, ex) for a, dt, ex in _range_picks(console, cands, label, mem=mem)]
+        elif field == "is_master":
+            continue                       # se busca junto, más abajo
+        elif field == "crossfader":
+            console.say("\n===== CROSSFADER =====")
+            cands, _extra = scan_range_control(
+                console, mem, "crossfader", "Lleva el crossfader del todo a la IZQUIERDA (lado A)",
+                "Lleva el crossfader del todo a la DERECHA (lado B)", "Pon el crossfader en el centro")
+            items += [Found("crossfader", None, a, dt, ex)
+                      for a, dt, ex in _range_picks(console, cands, "crossfader", mem=mem)]
+        elif field in ("color_fx_type", "beat_fx_type", "beat_fx_beat", "beat_fx_channel"):
+            items += _scan_enum_field(console, mem, field)
+        elif field == "beat_fx_on":
+            console.say("\n===== BEAT FX (ON/OFF) =====")
+            on_t, off_t = FLAG_TEXTS["beat_fx_on"]
+            items += [Found("beat_fx_on", None, a, dt, ex)
+                      for a, dt, ex in _flag_picks(console, mem, scan_flag(console, mem, on_t, off_t), "Beat FX ON")]
+        elif field == "beat_fx_level":
+            console.say("\n===== BEAT FX (LEVEL/DEPTH) =====")
+            lo_t, hi_t, mid_t, label = RANGE_SCANS["beat_fx_level"]
+            cands, _extra = scan_range_control(console, mem, "beat_fx_level", lo_t, hi_t, mid_t)
+            items += [Found("beat_fx_level", None, a, dt, ex) for a, dt, ex in _range_picks(console, cands, label, mem=mem)]
+        else:
+            console.say(f"(no sé buscar «{field}»)")
+        commit(items)
+
+    master_decks = [d for f, d in plan if f == "is_master" and d is not None]
+    if len(master_decks) > 1:
         console.say("\n===== DECK MASTER =====")
-        per_deck, idx = scan_master(console, mem, max(decks))
+        per_deck, idx = scan_master(console, mem, max(master_decks))
         # Con 2 decks, el flag del deck 2 y un índice global 0/1 son indistinguibles: para cada
         # deck se elige el candidato más cercano a sus otros campos (suelen estar en la misma estructura).
         flags = set()
+        items: list[Found] = []
         for d, cands in per_deck.items():
-            near = [f.address for f in found if f.deck == d]
+            near = [f.address for f in state["found"] if f.deck == d]
             flat = [(int(a), c.dtype) for c in cands for a in c.addresses.tolist()]
             if near:
                 flat.sort(key=lambda x: min(abs(x[0] - a) for a in near))
@@ -776,71 +885,14 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                          if flat else [], f"master deck {d}")
             if pick:
                 flags.add(pick[0])
-                found.append(Found("is_master", d, pick[0], "bool", {}))
+                items.append(Found("is_master", d, pick[0], "bool", {}))
         idx = [Candidates(c.dtype, c.addresses[~np.isin(c.addresses, list(flags))]) for c in idx]
         pick = _pick(console, mem, idx, "índice de deck master")
         if pick:
-            found.append(Found("master_deck", None, pick[0], pick[1], {"index_base": 0}))
-    if "crossfader" in fields:
-        console.say("\n===== CROSSFADER =====")
-        cands, extra = scan_range_control(
-            console, mem, "crossfader", "Lleva el crossfader del todo a la IZQUIERDA (lado A)",
-            "Lleva el crossfader del todo a la DERECHA (lado B)", "Pon el crossfader en el centro")
-        for addr, dt, ex in _range_picks(console, cands, "crossfader", mem=mem):
-            found.append(Found("crossfader", None, addr, dt, ex))
-    if "color_fx_type" in fields:
-        found += _scan_enum_field(console, mem, "color_fx_type")
-    if "beat_fx_on" in fields:
-        console.say("\n===== BEAT FX (ON/OFF) =====")
-        on_t, off_t = FLAG_TEXTS["beat_fx_on"]
-        for addr, dt, ex in _flag_picks(console, mem, scan_flag(console, mem, on_t, off_t), "Beat FX ON"):
-            found.append(Found("beat_fx_on", None, addr, dt, ex))
-    for field in ("beat_fx_type", "beat_fx_beat", "beat_fx_channel"):
-        if field in fields:
-            found += _scan_enum_field(console, mem, field)
-    if "beat_fx_level" in fields:
-        console.say("\n===== BEAT FX (LEVEL/DEPTH) =====")
-        lo_t, hi_t, mid_t, label = RANGE_SCANS["beat_fx_level"]
-        cands, _extra = scan_range_control(console, mem, "beat_fx_level", lo_t, hi_t, mid_t)
-        for addr, dt, ex in _range_picks(console, cands, label, mem=mem):
-            found.append(Found("beat_fx_level", None, addr, dt, ex))
+            items.append(Found("master_deck", None, pick[0], pick[1], {"index_base": 0}))
+        commit(items)
 
-    console.say("\n===== CADENAS DE PUNTEROS =====\n(puede tardar un poco)")
-    pmap = PointerMap.build(mem)
-    chains = {}
-    candidates: dict[str, dict] = {}
-    for f in found:
-        label = f"{f.field}" + (f" deck {f.deck}" if f.deck else "")
-        all_chains = chain_for(console, mem, pmap, f.address, label)
-        previous = load_candidates(candidates_path(out_dir, version)).get(cand_key(f.field, f.deck))
-        if all_chains and previous:
-            # Cadenas que también aparecieron en una sesión anterior de Rekordbox = estables.
-            old_set = {tuple(c) for c in previous["chains"]}
-            common = [c for c in all_chains if tuple(to_hex(c)) in old_set]
-            if common and len(common) < len(all_chains):
-                console.say(f"      {len(common)} de ellas ya aparecieron en la búsqueda anterior: se guardan "
-                            "solo esas (solo indica estabilidad si reiniciaste Rekordbox entre medias).")
-                all_chains = common
-            elif not common:
-                console.say("      ninguna coincide con la sesión anterior: se sustituyen las candidatas.")
-        if f.field in ("fader", "eq_low", "crossfader") or f.field in RANGE_SCANS:
-            describe_object(console, mem, pmap, f.address)
-        if all_chains:
-            key = cand_key(f.field, f.deck)
-            chains.setdefault((f.field, f.deck), all_chains[0])
-            entry = candidates.setdefault(key, {"field": f.field, "deck": f.deck, "type": f.dtype,
-                                                "extra": f.extra, "chains": [], "chain_meta": {}})
-            for c in all_chains:
-                h = to_hex(c)
-                entry["chains"].append(h)
-                # Cada dirección candidata tiene su propio tipo y rango.
-                entry["chain_meta"][" ".join(h)] = {"type": f.dtype, "extra": f.extra}
-    data = build_offsets(version, found, chains)
-    out = out_dir / f"{version}.json"
-    merge_into_file(out, data)
-    cand_path = candidates_path(out_dir, version)
-    save_candidates(cand_path, candidates)
-    console.say(f"\nGuardado en {out} (y todas las cadenas candidatas en {cand_path.name}).\n"
+    console.say(f"\nTerminado. Lo encontrado está en {out} (y las cadenas candidatas en {cand_path.name}).\n"
                 "IMPORTANTE: una cadena puede no sobrevivir a un reinicio de Rekordbox. Cierra y abre "
                 "Rekordbox y ejecuta `python -m tools.offset_detect --recheck` para quedarte solo con "
                 "las cadenas estables. Repítelo tras otro reinicio para mayor seguridad.")
@@ -1199,7 +1251,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--process", default="rekordbox.exe")
     p.add_argument("--decks", type=int, nargs="+", default=[1, 2])
     p.add_argument("--fields", nargs="+", default=ALL_FIELDS,
-                   choices=ALL_FIELDS + FX_FIELDS + list(FIELD_GROUPS),
+                   choices=ALL_FIELDS + FX_FIELDS + ["eq_high", "eq_mid"] + list(FIELD_GROUPS),
                    help="Campos a buscar (por defecto los básicos). Opcionales: " + ", ".join(FX_FIELDS)
                         + ". Grupos: fx (todos los opcionales), beat_fx, sound_color_fx")
     p.add_argument("--out-dir", default=str(user_offsets_dir()))

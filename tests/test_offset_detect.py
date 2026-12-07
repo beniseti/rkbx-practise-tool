@@ -6,6 +6,7 @@ import re
 import struct
 
 import numpy as np
+import pytest
 
 from rkbx_practice.memory import DeckReader, FakeMemory, OffsetTable
 from rkbx_practice.offset_detect.memscan import FakeProcessMemory, approx, find_strings, first_scan, refine
@@ -308,3 +309,41 @@ def test_compare_decks_finds_index_only_pairs(tmp_path):
     console = ScriptedConsole(FakeRekordbox())
     pairs = compare_decks(console, tmp_path, "7.2.3", "position")
     assert pairs == [(["0x58d38c8", "0x0", "0x2b0", "0x1b8"], ["0x58d38c8", "0x8", "0x2b0", "0x1b8"])]
+
+
+def test_wizard_saves_each_field_and_keeps_it_after_cancel(tmp_path):
+    """Pedido del usuario: cada dato se guarda en cuanto termina; cancelar no pierde lo hecho.
+    Con un plan (dato, deck) se calibra solo lo elegido, y recalibrar sustituye."""
+    rb = FakeRekordbox(seed=5)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+
+    class Cancel(Exception):
+        pass
+
+    class Stop(ScriptedConsole):
+        def action(self, text):
+            if "fader" in text.lower():
+                raise Cancel()              # el usuario cancela al llegar al fader
+            super().action(text)
+
+    saved = []
+    with pytest.raises(Cancel):
+        run(mem, "7.2.21", [], [], Stop(rb), tmp_path, plan=[("bpm", 2), ("fader", 2)],
+            on_saved=lambda p, items: saved.append([f.field for f in items]))
+    data = json.loads((tmp_path / "7.2.21.json").read_text())
+    assert saved == [["bpm"]]
+    assert list(data["decks"]) == ["2"] and list(data["decks"]["2"]) == ["bpm"]     # solo lo elegido
+    assert data["decks"]["2"]["bpm"]["chain"] == ["0x5000", "0x20", "0x20"]
+
+    # Otro día: solo el fader del deck 2; el BPM guardado se conserva
+    run(mem, "7.2.21", [], [], ScriptedConsole(rb), tmp_path, plan=[("fader", 2)])
+    data = json.loads((tmp_path / "7.2.21.json").read_text())
+    assert set(data["decks"]["2"]) == {"bpm", "fader"}
+    assert data["decks"]["2"]["fader"]["chain"] == ["0x5000", "0x20", "0x30"]
+
+
+def test_make_plan_keeps_old_order():
+    from rkbx_practice.offset_detect.wizard import make_plan
+    assert make_plan([1, 2], ["bpm", "eq_low", "crossfader", "is_master"]) == [
+        ("bpm", 1), ("eq_low", 1), ("bpm", 2), ("eq_low", 2), ("is_master", 1), ("is_master", 2),
+        ("crossfader", None)]

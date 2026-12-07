@@ -69,7 +69,10 @@ def _drive(dlg, script, cancel_on=None):
     return seen, result, loop
 
 
-def test_calibrate_test_and_save(env):
+BASIC_D1 = [("track_path", 1), ("bpm", 1), ("position", 1), ("fader", 1), ("eq_low", 1)]
+
+
+def test_calibrate_saves_each_step_and_probe(env):
     cfg, rb, mem, user_dir, cfg_dir = env
     # Offsets anteriores (configurados) con campos que no se calibran ahora: deben conservarse.
     (cfg_dir / f"{VERSION}.json").write_text(json.dumps({
@@ -80,23 +83,31 @@ def test_calibrate_test_and_save(env):
     saved = []
     dlg = _dialog(cfg, rb, mem, on_saved=saved.append, probe_seconds=1.0)
     assert dlg.version == VERSION and dlg.start_btn.isEnabled()
-    assert not dlg.save_btn.isEnabled()
+    assert not hasattr(dlg, "save_btn")                       # ya no hay «Guardar»: se guarda al momento
+    # La tabla sabe qué hay: el BPM del deck 2 está; al abrir se marca lo básico que falta (decks 1-2)
+    assert dlg._cell("bpm", 2).text().startswith("✓") and not dlg._cell("fader", 1).text().startswith("✓")
+    plan = dlg.selected_plan()
+    assert ("fader", 1) in plan and ("bpm", 2) not in plan and ("crossfader", None) not in plan
+    dlg.mark_missing()                                        # botón «Marcar lo que falta»: todo
+    assert ("eq_high", 2) in dlg.selected_plan() and ("crossfader", None) not in dlg.selected_plan()
 
-    for c in dlg.deck_checks:
-        c.setChecked(c is dlg.deck_checks[0])          # solo el deck 1
+    dlg.set_selection(BASIC_D1)                               # solo lo básico del deck 1
     seen, result, loop = _drive(dlg, ScriptedConsole(rb))
     dlg.start()
     loop.exec()
     assert result == ["done"], dlg.log_view.toPlainText()[-2000:]
     assert any("fader" in s for s in seen)
 
-    # Resultado en la carpeta temporal; los offsets reales no cambian hasta «Guardar».
-    tmp_file = dlg.work_dir / f"{VERSION}.json"
-    data = json.loads(tmp_file.read_text())
-    assert data["decks"]["1"]["fader"]["chain"] == ["0x5000", "0x10", "0x30"]
-    assert data["decks"]["2"]["bpm"]["chain"] == ["0x5000", "0x20", "0x20"]      # copiado
-    assert not user_dir.exists()
-    assert dlg.save_btn.isEnabled() and dlg.probe_btn.isEnabled()
+    dest = user_dir / f"{VERSION}.json"
+    out = json.loads(dest.read_text())
+    assert out["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
+    assert out["decks"]["1"]["fader"]["chain"] == ["0x5000", "0x10", "0x30"]
+    assert out["decks"]["2"]["bpm"]["chain"] == ["0x5000", "0x20", "0x20"]      # se conserva
+    assert out["global"]["crossfader"]["chain"] == ["0x1234"]
+    assert out["_source"] == "calibrated"            # ya no cuenta como hallado con firmas
+    assert (user_dir / f"{VERSION}.candidates.json").exists()
+    assert saved == [dest]                            # reconecta una vez, al terminar
+    assert dlg._cell("fader", 1).text().startswith("✓") and dlg.probe_btn.isEnabled() and dlg.recheck_btn.isEnabled()
 
     # «Probar»: la tabla muestra los valores en vivo y cambian al mover el fader.
     dlg.toggle_probe()
@@ -111,45 +122,45 @@ def test_calibrate_test_and_save(env):
     assert "Crossfader" in rows
     dlg._stop_probe()
 
-    # «Guardar»: mezcla en la carpeta del usuario y pide reconectar.
-    dest = dlg.save()
-    assert dest == user_dir / f"{VERSION}.json"
-    out = json.loads(dest.read_text())
-    assert out["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
-    assert out["decks"]["2"]["bpm"]["chain"] == ["0x5000", "0x20", "0x20"]
-    assert out["global"]["crossfader"]["chain"] == ["0x1234"]
-    assert out["_source"] == "calibrated"            # ya no cuenta como hallado con firmas
-    assert (user_dir / f"{VERSION}.candidates.json").exists()
-    assert saved == [dest]
-    assert not dlg.save_btn.isEnabled() and dlg.recheck_btn.isEnabled()
-
-    # «Comprobar tras reiniciar»: repite acciones con lo guardado y deja algo que guardar.
+    # «Comprobar tras reiniciar»: repite acciones con lo guardado y escribe al momento.
     seen, result, loop = _drive(dlg, ScriptedConsole(rb))
-    dlg.chk_basic.setChecked(False)
-    dlg.chk_cross.setChecked(True)          # sin candidatas de crossfader: no pide nada
-    dlg.chk_basic.setChecked(True)
+    dlg.set_selection(BASIC_D1)
     dlg.start_recheck()
     loop.exec()
     assert result == ["done"]
     assert any("cadenas estables" in line for line in dlg.log_view.toPlainText().splitlines())
-    dlg.save()
     assert json.loads(dest.read_text())["decks"]["1"]["fader"]["chain"] == ["0x5000", "0x10", "0x30"]
-    work = dlg.work_dir
+    assert len(saved) == 2
     dlg.done(0)
-    assert not work.exists()
 
 
-def test_cancel_stops_without_saving(env):
+def test_cancel_keeps_finished_steps(env):
+    """Decisión del usuario: lo que ya terminó se guarda aunque se cancele después."""
     cfg, rb, mem, user_dir, _cfg_dir = env
-    dlg = _dialog(cfg, rb, mem)
+    saved = []
+    dlg = _dialog(cfg, rb, mem, on_saved=saved.append)
     seen, result, loop = _drive(dlg, ScriptedConsole(rb), cancel_on="fader")
-    dlg.chk_basic.setChecked(True)
+    dlg.set_selection(BASIC_D1)
     dlg.start()
     loop.exec()
     assert result == ["cancelled"]
-    assert not dlg.save_btn.isEnabled() and dlg.start_btn.isEnabled()
-    assert dlg.save() is None
-    assert not user_dir.exists()
+    assert dlg.start_btn.isEnabled()
+    out = json.loads((user_dir / f"{VERSION}.json").read_text())
+    assert set(out["decks"]["1"]) == {"track_path", "bpm", "position"}        # antes del fader
+    assert saved == [user_dir / f"{VERSION}.json"]
+    assert "guardado" in dlg.step_label.text()
+    dlg.done(0)
+
+
+def test_nothing_selected_does_not_start(env, monkeypatch):
+    cfg, rb, mem, user_dir, _cfg_dir = env
+    dlg = _dialog(cfg, rb, mem)
+    from rkbx_practice.ui import calibrate_dialog
+    shown = []
+    monkeypatch.setattr(calibrate_dialog.QMessageBox, "information", lambda *a: shown.append(a))
+    dlg.clear_marks()
+    dlg.start()
+    assert shown and not dlg.running()
     dlg.done(0)
 
 

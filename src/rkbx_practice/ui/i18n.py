@@ -340,6 +340,26 @@ EN: dict[str, str] = {
         "Your session has expired or was closed from the website. Please sign in again.",
     ("Hace más de 30 días que no se comprueba tu cuenta. Conéctate a internet y entra para seguir."):
         "Your account has not been checked for more than 30 days. Connect to the internet and sign in to continue.",
+    "Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina.":
+        "Tick the box of what you want to calibrate. \u201c✓ calibrated\u201d = already done (ticking it replaces it); "
+        "\u201cmissing\u201d = not yet. Each item is saved as soon as it is finished.",
+    "✓ calibrado": "✓ calibrated",
+    "Marcar lo que falta": "Tick what is missing",
+    "Marca todo lo que aún no está calibrado (en todos los decks)": "Ticks everything not yet calibrated (on all decks)",
+    "Desmarcar todo": "Untick all",
+    "Guardado: {what}.": "Saved: {what}.",
+    "Marca en la tabla al menos un dato que calibrar.": "Tick at least one item to calibrate in the table.",
+    "falta": "missing",
+    "Terminado y guardado. Pulsa «Probar» para ver si los valores se mueven.":
+        "Finished and saved. Press \u201cTest\u201d to see whether the values move.",
+    "Terminado, pero no se encontró nada que guardar.": "Finished, but nothing was found to save.",
+    "Cancelado. Lo que ya habías terminado está guardado.": "Cancelled. What you had already finished is saved.",
+    "Cancelado. No se había terminado ningún dato.": "Cancelled. No item had been finished yet.",
+    "global": "global",
+    "Lo terminado antes está guardado.": "What was finished before is saved.",
+    "EQ agudos (HI)": "EQ high (HI)",
+    "EQ medios (MID)": "EQ mid (MID)",
+    "EQ graves (LOW)": "EQ low (LOW)",
 }
 
 
