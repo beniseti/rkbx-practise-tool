@@ -220,7 +220,10 @@ def begin_upload(s: Settings, db: Session, storage: Storage, user: User, payload
     if existing is not None and existing.status == "ready":
         raise ServiceError(409, "Esta sesión ya está en la nube", session_id=existing.id)
     if existing is not None:              # subida a medias: se empieza de nuevo
-        storage.delete_prefix(f"u/{user.id}/{existing.id}/")
+        try:
+            storage.delete_prefix(f"u/{user.id}/{existing.id}/")
+        except Exception:  # noqa: BLE001  (limpieza: si el almacenamiento falla, no impide reintentar)
+            log.exception("No se pudieron borrar los archivos de la subida a medias %s", existing.id)
         db.delete(existing)
         db.flush()
 
