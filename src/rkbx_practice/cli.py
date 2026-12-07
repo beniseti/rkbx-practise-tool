@@ -408,8 +408,8 @@ def cmd_cloud_login(cfg, args) -> int:
     except CloudError as exc:
         _out(f"No se pudo entrar: {exc}")
         return 1
-    creds.url, creds.email, creds.token = url.rstrip("/"), email, res["token"]
-    creds.save()
+    from .cloud.account import remember_login
+    remember_login(creds, url, email, res["token"])
     acc = res.get("account") or {}
     _out(f"Conectado como {email} · plan {acc.get('plan_label', '?')} · "
          f"{acc.get('used_sessions', '?')} de {acc.get('max_sessions', '?')} sesiones")

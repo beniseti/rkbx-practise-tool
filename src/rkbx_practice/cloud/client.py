@@ -47,6 +47,7 @@ class Credentials:
     token: str | None = None
     uploaded: dict[str, str] = field(default_factory=dict)   # nombre de la sesión → id en la nube
     device_id: str | None = None     # identificador de este PC (se conserva al salir de la cuenta)
+    last_check: float | None = None  # última comprobación correcta de la cuenta (epoch); sin red vale 30 días
 
     @classmethod
     def load(cls, path: str | Path) -> "Credentials":
@@ -57,6 +58,8 @@ class Credentials:
             c.url, c.email, c.token = data.get("url"), data.get("email"), data.get("token")
             c.uploaded = dict(data.get("uploaded") or {})
             c.device_id = data.get("device_id")
+            lc = data.get("last_check")
+            c.last_check = float(lc) if isinstance(lc, (int, float)) else None
         except (OSError, ValueError):
             pass
         if not c.device_id:
@@ -68,7 +71,8 @@ class Credentials:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"url": self.url, "email": self.email, "token": self.token,
-                                   "device_id": self.device_id, "uploaded": self.uploaded},
+                                   "device_id": self.device_id, "last_check": self.last_check,
+                                   "uploaded": self.uploaded},
                                   indent=2, ensure_ascii=False),
                        encoding="utf-8")
         try:
@@ -100,11 +104,13 @@ class _Reader:
 
 
 class CloudClient:
-    def __init__(self, url: str, token: str | None = None, opener=None, language: str = "es"):
+    def __init__(self, url: str, token: str | None = None, opener=None, language: str = "es",
+                 timeout: float = TIMEOUT_S):
         if not url:
             raise CloudError("Falta la dirección del servidor (cloud.url en config.json)")
         self.url = url.rstrip("/")
         self.token = token
+        self.timeout = timeout
         self.language = language      # el servidor responde los errores en este idioma (es / en)
         self._open = opener or urllib.request.urlopen
 
@@ -119,7 +125,7 @@ class CloudClient:
             headers["Authorization"] = f"Bearer {self.token}"
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=headers)
         try:
-            with self._open(req, timeout=TIMEOUT_S) as res:
+            with self._open(req, timeout=self.timeout) as res:
                 raw = res.read()
         except urllib.error.HTTPError as exc:
             try:
@@ -139,6 +145,21 @@ class CloudClient:
             "name": name or f"App de escritorio ({platform.node() or 'PC'})"}, auth=False)
         self.token = res["token"]
         return res
+
+    def register(self, email: str, password: str) -> dict:
+        """Crea la cuenta (aceptando términos, privacidad y la declaración de derechos).
+
+        Devuelve ``{"ok": True, "confirm_email": bool}``: con ``confirm_email`` hay que abrir el enlace
+        del correo antes de poder conectar la app (`login` da 403 ``email_unconfirmed``)."""
+        return self._request("POST", "/api/v1/auth/register",
+                             {"email": email, "password": password, "accept_terms": True}, auth=False)
+
+    def resend_confirmation(self, email: str, password: str) -> dict:
+        """Vuelve a enviar el correo de confirmación (sin token: con correo y contraseña).
+
+        ``{"ok": True}`` o ``{"ok": True, "confirmed": True}`` si ya estaba confirmada."""
+        return self._request("POST", "/api/v1/auth/confirm/resend-login",
+                             {"email": email, "password": password}, auth=False)
 
     def logout(self) -> None:
         try:

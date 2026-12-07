@@ -636,6 +636,22 @@ def test_new_account_must_confirm_email(mail_env):
     assert c.post("/api/v1/auth/confirm", json={"token": new}).status_code == 400   # un solo uso
 
 
+def test_resend_confirmation_from_app_login(mail_env):
+    """La app aún no tiene token: reenvía el correo con correo y contraseña."""
+    s, app, c, sent = mail_env
+    register(c)
+    c.cookies.clear()
+    body = {"email": "dj@example.com", "password": "secreto123"}
+    assert c.post("/api/v1/auth/confirm/resend-login", json={**body, "password": "mala"}).status_code == 401
+    n = len(sent)
+    r = c.post("/api/v1/auth/confirm/resend-login", json=body)
+    assert r.status_code == 200 and r.json() == {"ok": True} and len(sent) == n + 1
+    assert c.post("/api/v1/auth/confirm", json={"token": _confirm_token(sent)}).status_code == 200
+    r = c.post("/api/v1/auth/confirm/resend-login", json=body)
+    assert r.json() == {"ok": True, "confirmed": True} and len(sent) == n + 1
+    app_token(c)
+
+
 def test_password_reset_confirms_email(mail_env):
     s, app, c, sent = mail_env
     register(c)

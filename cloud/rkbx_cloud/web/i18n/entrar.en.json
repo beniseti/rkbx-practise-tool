@@ -10,7 +10,7 @@
  "<label>Contraseña (mínimo 8 caracteres) <input": "<label>Password (at least 8 characters) <input",
  "<label>Contraseña nueva <input": "<label>New password <input",
  ">He olvidado la contraseña<": ">I forgot my password<",
- "El plan gratis incluye 1 sesión en la nube. La app funciona en tu PC sin cuenta.": "The free plan includes 1 session in the cloud. The app works on your PC without an account.",
+ "El plan gratis incluye 1 sesión en la nube. La app de escritorio también usa esta cuenta (confirma el correo para entrar).": "The free plan includes 1 session in the cloud. The desktop app uses this account too (confirm your email to sign in).",
  ">Guardar contraseña<": ">Save password<",
  "\"Crea tu cuenta\"": "\"Create your account\"",
  "\"Elige una contraseña nueva\"": "\"Choose a new password\"",

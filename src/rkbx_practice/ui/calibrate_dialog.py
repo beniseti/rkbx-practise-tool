@@ -254,6 +254,12 @@ class CalibrateDialog(QDialog):
         self.setWindowTitle(tr("Calibrar Rekordbox"))
         self.resize(720, 760)
         lay = QVBoxLayout(self)
+        from . import neon, theme
+        if theme.is_neon():                    # cabecera como la web
+            lay.setContentsMargins(20, 18, 20, 16)
+            lay.setSpacing(10)
+            lay.addWidget(neon.kicker(tr("Opciones"), "kickerCyan"))
+            lay.addWidget(neon.title(tr("Calibrar Rekordbox"), 15))
 
         intro = QLabel(tr("Si tu versión de Rekordbox no tiene offsets, la app no puede ver qué pasa en los "
                           "decks. Este asistente los busca: te pedirá acciones (cargar un tema, mover un "

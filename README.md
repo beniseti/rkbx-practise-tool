@@ -131,12 +131,19 @@ cada uno en el punto que suena (0 % = cortado, 50 % = centro, 100 % = máximo). 
 indica si hubo **choque de graves** (los graves de los dos decks sonando a la vez) y con qué EQ
 entró el tema nuevo.
 
-## Nube (opcional, de pago)
+## Cuenta y nube
 
-Las sesiones grabadas se pueden subir a una cuenta en la web para revisarlas desde cualquier
-navegador y compartirlas de forma privada por enlace. La app funciona igual sin cuenta.
+**Para usar la app hace falta una cuenta** (gratis) en el servidor de `cloud.url`, con el correo
+confirmado. Al abrir la ventana aparece la pantalla de inicio (**Entrar / Crear cuenta**); tras
+crear la cuenta hay que abrir el enlace del correo y pulsar «Ya lo he confirmado». Sin internet, la
+app entra igual si la cuenta se comprobó hace menos de 30 días. Sin `cloud.url` (`null`) o con la
+variable de entorno `RKBX_NO_LOGIN=1` no se pide cuenta (desarrollo). La línea de comandos no pide
+cuenta.
 
-- Ventana: **Archivo → Cuenta en la nube…** (servidor, correo y contraseña; casilla «Subir cada
+Las sesiones grabadas se pueden subir a la cuenta para revisarlas desde cualquier navegador y
+compartirlas de forma privada por enlace (más sesiones con los planes de pago).
+
+- Ventana: **Archivo → Cuenta en la nube…** (plan, «Salir de la cuenta»; casilla «Subir cada
   sesión al parar la grabación» = `cloud.auto_upload`) y, en el **Histórico, ☁ Subir a la nube**.
 - `cloud.url` en `config/config.json`: dirección del servidor. El token y las sesiones ya subidas
   se guardan en `config/cloud.local.json` (fuera de git).

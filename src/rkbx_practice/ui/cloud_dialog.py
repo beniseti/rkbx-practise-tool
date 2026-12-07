@@ -1,7 +1,11 @@
-"""Cuenta en la nube desde la ventana: entrar, ver el plan y subir sesiones (en segundo plano).
+"""Cuenta en la nube desde la ventana: ver el plan, salir de la cuenta y subir sesiones.
 
-Menú Archivo → «Cuenta en la nube…». En el Histórico, «☁ Subir a la nube». Con
-`cloud.auto_upload` cada sesión se sube al parar la grabación.
+Menú Archivo → «Cuenta en la nube…» (o el chip de la cuenta en la cabecera). En el Histórico,
+«☁ Subir a la nube». Con `cloud.auto_upload` cada sesión se sube al parar la grabación.
+
+La cuenta es obligatoria (pantalla de inicio, ``login_window.py``): aquí ya se ha entrado, así que
+«Salir de la cuenta» vuelve a la pantalla de inicio (`on_logout`). El formulario de entrar solo
+aparece sin cuenta obligatoria (``RKBX_NO_LOGIN=1``, copias de desarrollo).
 """
 
 from __future__ import annotations
@@ -9,10 +13,11 @@ from __future__ import annotations
 import threading
 import webbrowser
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
+from . import neon, theme
 from .i18n import tr
 from ..config import AppConfig
 
@@ -67,19 +72,29 @@ def logged_in(cfg: AppConfig) -> bool:
 
 
 class CloudDialog(QDialog):
-    def __init__(self, cfg: AppConfig, parent=None):
+    def __init__(self, cfg: AppConfig, parent=None, on_logout=None, account_state=None):
         super().__init__(parent)
         from ..cloud.client import credentials_for
         self.cfg = cfg
         self.creds = credentials_for(cfg)
+        self.on_logout = on_logout          # cuenta obligatoria: salir = volver a la pantalla de inicio
+        self.account_state = account_state
         self.setWindowTitle(tr("Cuenta en la nube"))
-        self.resize(480, 0)
+        self.resize(520, 0)
         lay = QVBoxLayout(self)
+        if theme.is_neon():
+            lay.setContentsMargins(24, 20, 24, 18)
+            lay.setSpacing(12)
+            lay.addWidget(neon.kicker(tr("Tu cuenta"), "kickerCyan"))
+            lay.addWidget(neon.title(tr("Cuenta en la nube"), 15))
         intro = QLabel(tr("Sube tus sesiones grabadas para revisarlas desde cualquier navegador y "
-                          "compartirlas de forma privada. La app sigue funcionando igual sin cuenta."))
+                          "compartirlas de forma privada."))
         intro.setWordWrap(True)
+        intro.setProperty("role", "soft")
         lay.addWidget(intro)
-        form = QFormLayout()
+        self.form_box = QWidget()
+        form = QFormLayout(self.form_box)
+        form.setContentsMargins(0, 0, 0, 0)
         # El servidor es siempre el mismo (decisión del usuario): sale de cloud.url en config.json
         self.server = (cfg.cloud.url or self.creds.url or "").strip().rstrip("/")
         self.email = QLineEdit(self.creds.email or "")
@@ -87,10 +102,16 @@ class CloudDialog(QDialog):
         self.password.setEchoMode(QLineEdit.Password)
         form.addRow(tr("Correo"), self.email)
         form.addRow(tr("Contraseña"), self.password)
-        lay.addLayout(form)
+        lay.addWidget(self.form_box)
+        self.info_box = QFrame()
+        self.info_box.setObjectName("card")
+        il = QVBoxLayout(self.info_box)
+        il.setContentsMargins(16, 12, 16, 12)
         self.info = QLabel("")
         self.info.setWordWrap(True)
-        lay.addWidget(self.info)
+        self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        il.addWidget(self.info)
+        lay.addWidget(self.info_box)
         self.auto = QCheckBox(tr("Subir cada sesión al parar la grabación"))
         self.auto.setChecked(cfg.cloud.auto_upload)
         self.auto.toggled.connect(self._set_auto)
@@ -99,6 +120,7 @@ class CloudDialog(QDialog):
         self.login_btn = QPushButton(tr("Entrar"))
         self.login_btn.setProperty("role", "primary")
         self.login_btn.clicked.connect(self._login)
+        neon.glow(self.login_btn)
         self.logout_btn = QPushButton(tr("Salir de la cuenta"))
         self.logout_btn.clicked.connect(self._logout)
         self.web_btn = QPushButton(tr("🌐 Abrir mi cuenta"))
@@ -117,11 +139,24 @@ class CloudDialog(QDialog):
             self._load_me()
 
     # ------------------------------------------------------------------
+    def _info(self, text: str) -> None:
+        self.info.setText(text)
+        QTimer.singleShot(0, self._fit_info)
+
+    def _fit_info(self) -> None:
+        """La etiqueta con ajuste de línea no siempre pide su altura: se fija según el ancho."""
+        w = self.info.width() if self.info.width() > 100 else 440
+        self.info.setMinimumHeight(self.info.heightForWidth(w))
+
     def _refresh_buttons(self, busy: bool = False) -> None:
         on = bool(self.creds.token)
+        # Con cuenta obligatoria ya se ha entrado: no hay formulario (otra cuenta = salir y entrar).
+        self.form_box.setVisible(not on and self.on_logout is None)
+        self.login_btn.setVisible(not on and self.on_logout is None)
         self.login_btn.setEnabled(not busy)
-        self.login_btn.setText(tr("Entrar con otra cuenta") if on else tr("Entrar"))
+        self.login_btn.setText(tr("Entrar"))
         self.logout_btn.setEnabled(on and not busy)
+        self.logout_btn.setVisible(on)
         self.web_btn.setEnabled(bool(self.server))
         self.auto.setEnabled(on)
 
@@ -131,48 +166,54 @@ class CloudDialog(QDialog):
                  max=acc.get("max_sessions", 0), h=(acc.get("max_session_s") or 0) / 3600)
         if acc.get("over_limit"):
             txt += "\n" + tr("Tienes más sesiones de las que permite tu plan: no puedes subir más.")
-        self.info.setText(txt)
+        self._info(txt)
 
     def _load_me(self) -> None:
         from ..cloud.client import client_for
-        self.info.setText(tr("Comprobando la cuenta…"))
+        self._info(tr("Comprobando la cuenta…"))
         w = _Worker(self)
         w.finished.connect(self._show_account)
-        w.failed.connect(lambda m: self.info.setText(tr("No se pudo comprobar la cuenta: {error}", error=m)))
+        w.failed.connect(lambda m: self._info(
+            tr("Conectado como {email}.", email=self.creds.email or "") + "\n" +
+            tr("No se pudo comprobar la cuenta: {error}", error=m)))
         try:
             w.run(client_for(self.cfg, self.creds).me)
         except Exception as exc:  # noqa: BLE001
-            self.info.setText(str(exc))
+            self._info(str(exc))
 
     def _login(self) -> None:
         from ..cloud import CloudClient
         url, email, pw = self.server, self.email.text().strip(), self.password.text()
         if not url:
-            self.info.setText(tr("La nube no está configurada en esta copia de la app (cloud.url)."))
+            self._info(tr("La nube no está configurada en esta copia de la app (cloud.url)."))
             return
         if not (email and pw):
-            self.info.setText(tr("Escribe el correo y la contraseña."))
+            self._info(tr("Escribe el correo y la contraseña."))
             return
-        self.info.setText(tr("Entrando…"))
+        self._info(tr("Entrando…"))
         self._refresh_buttons(busy=True)
         client = CloudClient(url, language=self.cfg.ui.language)
 
         def done(res):
-            self.creds.url, self.creds.email, self.creds.token = url, email, res["token"]
-            self.creds.save()
+            from ..cloud.account import remember_login
+            remember_login(self.creds, url, email, res["token"])
             self.password.clear()
             self._refresh_buttons()
             self._show_account(res.get("account") or {})
 
         def fail(msg):
             self._refresh_buttons()
-            self.info.setText(tr("No se pudo entrar: {error}", error=msg))
+            self._info(tr("No se pudo entrar: {error}", error=msg))
         w = _Worker(self)
         w.finished.connect(done)
         w.failed.connect(fail)
         w.run(client.login, email, pw, None, self.creds.device_id)
 
     def _logout(self) -> None:
+        if self.on_logout is not None:            # cuenta obligatoria: vuelve a la pantalla de inicio
+            self.accept()
+            self.on_logout()
+            return
         from ..cloud.client import client_for
         try:
             client_for(self.cfg, self.creds).logout()
@@ -180,7 +221,7 @@ class CloudDialog(QDialog):
             pass
         self.creds.token = None
         self.creds.save()
-        self.info.setText(tr("Sesión cerrada en este PC."))
+        self._info(tr("Sesión cerrada en este PC."))
         self._refresh_buttons()
 
     def _set_auto(self, on: bool) -> None:

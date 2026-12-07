@@ -23,8 +23,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QPlainTextEdit, QProgressBar, QPushButton, QSplitter, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import theme
+from . import neon, theme
 from .i18n import LANGUAGES, language, set_language, tr
+from ..branding import APP_NAME, APP_VERSION
 from ..app import PracticeController
 from ..config import STRICTNESS_LEVELS, AppConfig
 from ..events import BassSwap, CutBurst, TrackLoaded, TransitionEvent
@@ -37,6 +38,8 @@ log = logging.getLogger(__name__)
 STRICTNESS_LABELS = {"strict": "Estricto", "moderate": "Moderado", "relaxed": "Relajado"}
 MODE_COLORS = {ConnectionMode.FULL: "#4caf50", ConnectionMode.LIMITED: "#ff9800",
                ConnectionMode.DISCONNECTED: "#e53935"}
+NEON_MODE_COLORS = {ConnectionMode.FULL: "#3DFFA2", ConnectionMode.LIMITED: "#FFC83D",
+                    ConnectionMode.DISCONNECTED: "#FF4D6D"}
 BASE_MODULES = ("all", "practice")
 
 
@@ -66,8 +69,12 @@ def _field_grid(parent_layout: QGridLayout, row0: int, names: list[str]) -> dict
     """Filas «Nombre: valor» alineadas. Devuelve las etiquetas de valor (por nombre en español)."""
     values = {}
     for i, name in enumerate(names):
-        k = QLabel(tr(name))
-        k.setProperty("role", "dim")
+        if theme.is_neon():
+            k = neon.kicker(tr(name))
+            k.setContentsMargins(0, 3, 8, 0)
+        else:
+            k = QLabel(tr(name))
+            k.setProperty("role", "dim")
         v = QLabel("—")
         v.setTextInteractionFlags(Qt.TextSelectableByMouse)
         parent_layout.addWidget(k, row0 + i, 0, alignment=Qt.AlignTop)
@@ -84,12 +91,21 @@ class SuggestionPanel(QFrame):
         super().__init__()
         self.setObjectName("suggestionPanel")
         lay = QGridLayout(self)
-        lay.setContentsMargins(10, 6, 10, 6)
+        if theme.is_neon():
+            lay.setContentsMargins(18, 14, 18, 14)
+            lay.setVerticalSpacing(6)
+        else:
+            lay.setContentsMargins(10, 6, 10, 6)
         self.header = QLabel(tr("Genera una sesión para empezar"))
         self.header.setObjectName("sugHeader")
-        f = QFont()
-        f.setPointSize(f.pointSize() + 2)
-        f.setBold(True)
+        if theme.is_neon():
+            f = QFont(theme.title_family())
+            f.setPointSizeF(11.5)
+            f.setWeight(QFont.DemiBold)
+        else:
+            f = QFont()
+            f.setPointSize(f.pointSize() + 2)
+            f.setBold(True)
         self.header.setFont(f)
         lay.addWidget(self.header, 0, 0, 1, 2)
         self.fields = _field_grid(lay, 1, ["Tema", "BPM", "Clave"])
@@ -99,13 +115,27 @@ class SuggestionPanel(QFrame):
         for v in self.fields.values():
             v.setFont(big)
             v.setWordWrap(True)
+        if theme.is_neon():
+            mono = QFont(theme.mono_family())
+            mono.setPointSizeF(12)
+            mono.setBold(True)
+            self.fields["BPM"].setFont(mono)
+            self.fields["BPM"].setStyleSheet(f"color: {theme.CYAN};")
+            self.fields["Clave"].setFont(mono)
         self.set_color("next")
 
     def set_color(self, color: str) -> None:
         """`color` es una clave de theme.ROW_STYLES o un color de fondo."""
-        _bg, fg = theme.ROW_STYLES.get(color, (color, "#ffffff"))
-        border = (f"1px solid {fg}" if theme.current == "neon"        # neón: contorno del color del estado
-                  else "none" if theme.rounded() else f"1px solid {theme.BORDER}")
+        bg, fg = theme.ROW_STYLES.get(color, (color, "#ffffff"))
+        if theme.is_neon():
+            # Neón: contorno del color del estado y un velo de ese color, como `.plan.current` de la web.
+            self.setStyleSheet(f"#suggestionPanel {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
+                               f" stop:0 {bg}, stop:0.55 {theme.PANEL}); border: 1px solid {fg};"
+                               f" border-radius: 20px; }}"
+                               f" QLabel {{ color: {theme.TEXT}; }}"
+                               f" QLabel#sugHeader {{ color: {fg}; }}")
+            return
+        border = "none" if theme.rounded() else f"1px solid {theme.BORDER}"
         radius = 16 if theme.rounded() else 3
         self.setStyleSheet(f"#suggestionPanel {{ background: {theme.PANEL}; border: {border};"
                            f" border-left: 6px solid {fg}; border-radius: {radius}px; }}"
@@ -130,19 +160,23 @@ class DeckWidget(QFrame):
         self.deck = deck
         self.setObjectName("deckPanel")
         lay = QGridLayout(self)
-        lay.setContentsMargins(8, 6, 8, 6)
+        if theme.is_neon():
+            lay.setContentsMargins(16, 12, 16, 14)
+            lay.setVerticalSpacing(6)
+        else:
+            lay.setContentsMargins(8, 6, 8, 6)
         head = QHBoxLayout()
-        num = QLabel(str(deck))
+        num = QLabel((tr("DECK {n}", n=deck)) if theme.is_neon() else str(deck))
         num.setProperty("role", "deckNum")
         self.master = QLabel("MASTER")
         self.master.setProperty("role", "master")
         self.master.setVisible(False)
         self.bpm = QLabel("—")
         self.bpm.setProperty("role", "bpm")
-        head.addWidget(num)
-        head.addWidget(self.master)
+        head.addWidget(num, 0, Qt.AlignVCenter)
+        head.addWidget(self.master, 0, Qt.AlignVCenter)
         head.addStretch(1)
-        head.addWidget(self.bpm)
+        head.addWidget(self.bpm, 0, Qt.AlignVCenter)
         lay.addLayout(head, 0, 0, 1, 2)
         self.fields = _field_grid(lay, 1, ["Tema", "Clave"])
         self.fields["Tema"].setWordWrap(True)
@@ -150,7 +184,7 @@ class DeckWidget(QFrame):
         self.fader = QProgressBar()
         self.fader.setRange(0, 100)
         self.fader.setTextVisible(False)
-        self.fader.setFixedHeight(6)
+        self.fader.setFixedHeight(8 if theme.is_neon() else 6)
         self.fader.setToolTip(tr("Fader de canal"))
         lay.addWidget(self.fader, 3, 0, 1, 2)
 
@@ -174,20 +208,31 @@ class HistoryDialog(QDialog):
         from ..history import list_sessions, load_session, summarize
         self._load, self._summarize = load_session, summarize
         self.setWindowTitle(tr("Histórico de sesiones"))
-        self.resize(820, 520)
+        self.resize(900, 580)
         lay = QVBoxLayout(self)
+        if theme.is_neon():
+            lay.setContentsMargins(20, 18, 20, 16)
+            lay.setSpacing(12)
+            lay.addWidget(neon.kicker(tr("Tus grabaciones"), "kickerCyan"))
+            lay.addWidget(neon.title(tr("Histórico de sesiones"), 15))
         split = QSplitter(Qt.Horizontal)
+        split.setHandleWidth(12)
         self.list = QListWidget()
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
-        mono = QFont("Consolas")
+        mono = QFont(theme.mono_family() if theme.is_neon() else "Consolas")
         mono.setStyleHint(QFont.Monospace)
+        mono.setPointSizeF(9)
         self.text.setFont(mono)
         split.addWidget(self.list)
         split.addWidget(self.text)
-        split.setSizes([260, 560])
-        lay.addWidget(split)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
+        split.setSizes([320, 540])
+        lay.addWidget(split, 1)
         listen = QPushButton(tr("🎧 Escuchar en el navegador"))
+        listen.setProperty("role", "primary")
+        neon.glow(listen)
         listen.setToolTip(tr("Abre la página de revisión: forma de onda de la sesión con transiciones, "
                              "fader cuts y bass swaps; clic para escuchar desde ese punto"))
         listen.clicked.connect(self._listen)
@@ -199,12 +244,17 @@ class HistoryDialog(QDialog):
                                       "revisarla en cualquier navegador o compartirla de forma privada"))
         self.upload_btn.clicked.connect(self._upload)
         row.addWidget(self.upload_btn)
+        row.addStretch(1)
+        close = QPushButton(tr("Cerrar"))
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
         lay.addLayout(row)
         self.cloud_label = QLabel("")
         self.cloud_label.setWordWrap(True)
         self.cloud_label.setOpenExternalLinks(True)
         self.cloud_bar = QProgressBar()
         self.cloud_bar.setRange(0, 1000)
+        self.cloud_bar.setFixedHeight(8)
         self.cloud_bar.hide()
         lay.addWidget(self.cloud_bar)
         lay.addWidget(self.cloud_label)
@@ -225,6 +275,7 @@ class HistoryDialog(QDialog):
             if path.stem in uploaded:
                 label = "☁ " + label
             item = QListWidgetItem(label)
+            item.setToolTip(label)
             item.setData(Qt.UserRole, str(path))
             self.list.addItem(item)
         self.list.currentItemChanged.connect(self._select)
@@ -306,11 +357,26 @@ class PracticePage(QWidget):
         self._record_started: float | None = None
         self._auto_stop_msg: str | None = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(6, 6, 6, 6)
+        neon_on = theme.is_neon()
+        root.setContentsMargins(2, 4, 2, 4) if neon_on else root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(12 if neon_on else 6)
 
         # --- selector de carpeta/playlist, ajustes y grabación ----------
-        self.settings_box = QWidget()
-        sl = QGridLayout(self.settings_box)
+        if neon_on:                       # tarjeta como `.card` de la web
+            self.settings_box = QFrame()
+            self.settings_box.setObjectName("card")
+            outer = QVBoxLayout(self.settings_box)
+            outer.setContentsMargins(16, 14, 16, 16)
+            outer.setSpacing(10)
+            outer.addWidget(neon.kicker(tr("Sesión de práctica"), "kickerCyan"))
+            grid_host = QWidget()
+            outer.addWidget(grid_host)
+            sl = QGridLayout(grid_host)
+            sl.setHorizontalSpacing(8)
+            sl.setVerticalSpacing(8)
+        else:
+            self.settings_box = QWidget()
+            sl = QGridLayout(self.settings_box)
         sl.setContentsMargins(0, 0, 0, 0)
         self.source_combo = QComboBox()
         for r in library.tree():
@@ -320,6 +386,7 @@ class PracticePage(QWidget):
         self.generate_button = QPushButton(tr("Generar sesión"))
         self.generate_button.setProperty("role", "primary")
         self.generate_button.clicked.connect(self.generate)
+        neon.glow(self.generate_button)
         self.tolerance = QDoubleSpinBox()
         self.tolerance.setRange(0.5, 20.0)
         self.tolerance.setSingleStep(0.5)
@@ -343,6 +410,9 @@ class PracticePage(QWidget):
         rec_row = QHBoxLayout()
         self.rec_button = QPushButton(tr("● Iniciar grabación"))
         self.rec_button.setCheckable(True)
+        if neon_on:
+            self.rec_button.setProperty("role", "rec")
+            self.rec_button.setStyleSheet("min-height: 24px; border-radius: 20px;")
         self.rec_button.clicked.connect(win.set_recording)
         rec_row.addWidget(self.rec_button, 1)
         root.addLayout(rec_row)
@@ -359,6 +429,7 @@ class PracticePage(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         hh = self.table.horizontalHeader()
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.Stretch)
         hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -366,16 +437,42 @@ class PracticePage(QWidget):
         self.table.cellClicked.connect(self._row_clicked)
         self.table.setToolTip(tr("Verde: cargado (clic para destachar) · Amarillo: siguiente · "
                                  "Naranja: comodín · Rojo: te lo saltaste"))
-        root.addWidget(self.table, 1)
+        if neon_on:
+            self.table.verticalHeader().setDefaultSectionSize(28)
+            self.list_box = QFrame()
+            self.list_box.setObjectName("card")
+            ll = QVBoxLayout(self.list_box)
+            ll.setContentsMargins(10, 12, 10, 8)
+            ll.setSpacing(6)
+            head = QHBoxLayout()
+            head.setContentsMargins(6, 0, 6, 0)
+            head.addWidget(neon.kicker(tr("Lista de la sesión")))
+            head.addStretch(1)
+            for state, label in (("loaded", "cargado"), ("next", "siguiente"), ("wildcard", "comodín"),
+                                 ("skipped", "saltado")):
+                dot = QLabel("● " + tr(label))
+                dot.setStyleSheet(f"color: {theme.ROW_STYLES[state][1]}; font-size: 8pt;")
+                head.addWidget(dot)
+            ll.addLayout(head)
+            ll.addWidget(self.table)
+            root.addWidget(self.list_box, 1)
+        else:
+            self.list_box = self.table
+            root.addWidget(self.table, 1)
         self.info_label = QLabel("")
         self.info_label.setWordWrap(True)
-        self.info_label.setStyleSheet("color: #ff9800;")
+        if neon_on:
+            self.info_label.setProperty("role", "warn")
+        else:
+            self.info_label.setStyleSheet("color: #ff9800;")
         root.addWidget(self.info_label)
 
         # --- decks -------------------------------------------------------
         decks_box = QWidget()
         dl = QGridLayout(decks_box)
         dl.setContentsMargins(0, 0, 0, 0)
+        if neon_on:
+            dl.setSpacing(10)
         self.deck_widgets = {}
         for n in range(1, cfg.rekordbox.decks + 1):
             w = DeckWidget(n)
@@ -629,7 +726,7 @@ class PracticePage(QWidget):
         self._uploader.start(path)
 
     def set_compact(self, compact: bool) -> None:
-        for w in (self.settings_box, self.table, self.info_label):
+        for w in (self.settings_box, self.list_box, self.info_label):
             w.setVisible(not compact)
 
 
@@ -648,18 +745,39 @@ class MainWindow(QMainWindow):
 
         from .. import addons
         solo = addons.get(self.module) if self.module not in BASE_MODULES else None
-        self.setWindowTitle(tr("Práctica Rekordbox") if solo is None else "Rekordbox — " + tr(solo.NAME))
+        self.setWindowTitle(APP_NAME if solo is None else f"{APP_NAME} — " + tr(solo.NAME))
         if cfg.ui.always_on_top:
             self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-        self.resize(480, 760)
+        self.resize(500, 800)
+        self.account_state = None          # cloud.account.AccountCheck (si hay cuenta obligatoria)
 
-        central = QWidget()
+        neon_on = theme.is_neon()
+        central = neon.NeonBackground(glows=[(0.0, 0.0, 0.55, theme.PINK, 0.10),
+                                             (1.0, 1.0, 0.5, theme.CYAN, 0.08)])
         root = QVBoxLayout(central)
-        root.setContentsMargins(8, 6, 8, 8)
+        root.setContentsMargins(14, 10, 14, 12) if neon_on else root.setContentsMargins(8, 6, 8, 8)
+        root.setSpacing(10 if neon_on else 6)
         self.setCentralWidget(central)
+        # Cabecera como la de la web: logo + nombre, estado de Rekordbox y cuenta.
+        self.header = QWidget()
+        hl = QHBoxLayout(self.header)
+        hl.setContentsMargins(2, 0, 0, 0)
+        hl.setSpacing(8)
+        if neon_on:
+            hl.addWidget(neon.brand(20))
+            hl.addStretch(1)
         self.conn_label = QLabel(tr("● Buscando Rekordbox…"))
-        self.conn_label.setWordWrap(True)
-        root.addWidget(self.conn_label)
+        self.conn_label.setWordWrap(not neon_on)
+        if neon_on:
+            self.conn_label.setProperty("role", "pill")
+        hl.addWidget(self.conn_label, 0 if neon_on else 1)
+        self.account_btn = QPushButton("")
+        self.account_btn.setProperty("role", "chip")
+        self.account_btn.setCursor(Qt.PointingHandCursor)
+        self.account_btn.clicked.connect(self.show_cloud)
+        self.account_btn.hide()
+        hl.addWidget(self.account_btn)
+        root.addWidget(self.header)
 
         self.practice = PracticePage(self) if self.module in ("all", "practice") else None
         self.tabs = QTabWidget()
@@ -707,6 +825,8 @@ class MainWindow(QMainWindow):
         mb = self.menuBar()
         m = mb.addMenu(tr("&Archivo"))
         self._action(m, "Cuenta en la &nube…", self.show_cloud)
+        if self._login_required():
+            self._action(m, "Salir de la &cuenta…", self.logout_to_login)
         m.addSeparator()
         self._action(m, "&Salir", self.close, "Ctrl+Q")
 
@@ -783,9 +903,66 @@ class MainWindow(QMainWindow):
         if self.practice is not None:
             self.practice.recording_changed(on)
 
+    def _login_required(self) -> bool:
+        from ..cloud.account import login_required
+        return login_required(self.cfg)
+
     def show_cloud(self) -> None:
         from .cloud_dialog import CloudDialog
-        CloudDialog(self.cfg, self).exec()
+        dlg = CloudDialog(self.cfg, self, on_logout=self.logout_to_login if self._login_required() else None,
+                          account_state=self.account_state)
+        dlg.exec()
+
+    def set_account_state(self, state) -> None:
+        """Cuenta comprobada al abrir (ok) o sin conexión (offline): chip de la cabecera."""
+        self.account_state = state
+        if state is None:
+            self.account_btn.hide()
+            return
+        from ..cloud.account import OFFLINE, offline_days_left
+        from ..cloud.client import credentials_for
+        creds = credentials_for(self.cfg)
+        offline = state.status == OFFLINE
+        email = (state.account or {}).get("email") or creds.email or ""
+        if offline:
+            self.account_btn.setText(tr("⚠ Sin conexión"))
+            self.account_btn.setToolTip(tr("No se pudo comprobar la cuenta ({error}). Puedes seguir usando la app "
+                                           "sin conexión {days} días más.", error=state.error,
+                                           days=offline_days_left(creds)))
+            self.statusBar().showMessage(tr("Sin conexión: la cuenta no se pudo comprobar; la app funciona igual."),
+                                         10000)
+        else:
+            self.account_btn.setText("● " + email if email else tr("Cuenta"))
+            self.account_btn.setToolTip(tr("Cuenta en la nube: plan, subida automática y salir de la cuenta"))
+        self.account_btn.setProperty("offline", "true" if offline else "false")
+        self.account_btn.style().unpolish(self.account_btn)
+        self.account_btn.style().polish(self.account_btn)
+        self.account_btn.show()
+
+    def logout_to_login(self) -> None:
+        """Sale de la cuenta y vuelve a la pantalla de inicio.
+
+        La ventana se cierra como siempre (guarda la grabación en curso y para la lectura en vivo) y
+        aparece la pantalla de inicio; al entrar de nuevo se abre una ventana nueva."""
+        rec = self.ctl.recorder.recording
+        text = tr("Saldrás de la cuenta en este PC y volverás a la pantalla de inicio.")
+        if rec:
+            text += "\n\n" + tr("La grabación en curso se parará y se guardará.")
+        if QMessageBox.question(self, tr("Salir de la cuenta"), text) != QMessageBox.Yes:
+            return
+        from ..cloud.account import forget_login
+        from ..cloud.client import client_for, credentials_for
+        creds = credentials_for(self.cfg)
+        try:                                       # revocar el token en el servidor (sin esperar)
+            client = client_for(self.cfg, creds)
+            client.timeout = 5
+            import threading
+            threading.Thread(target=lambda: _quiet(client.logout), daemon=True).start()
+        except Exception:  # noqa: BLE001  (sin token o sin servidor: se olvida igualmente)
+            pass
+        forget_login(creds)
+        show_login(self.cfg, self.library, self.ctl, self.module, check_first=False)
+        self.close()
 
     def show_calibrate(self) -> None:
         from .calibrate_dialog import CalibrateDialog
@@ -851,6 +1028,7 @@ class MainWindow(QMainWindow):
                 ui.take_over(old)
         new.conn_label.setText(self.conn_label.text())
         new.conn_label.setToolTip(self.conn_label.toolTip())
+        new.set_account_state(self.account_state)
         if new.practice is not None:
             if self.practice is not None:
                 new.practice.source_combo.setCurrentIndex(self.practice.source_combo.currentIndex())
@@ -873,7 +1051,7 @@ class MainWindow(QMainWindow):
     def change_theme(self, name: str) -> None:
         """Cambia el tema al momento y lo guarda (ui.theme)."""
         app = QApplication.instance()
-        app.setStyleSheet(theme.apply(name))
+        theme.install(app, name)
         if self.practice is not None:              # colores que se pintan desde el código
             self.practice.suggestion.setStyleSheet("")
             self.practice.refresh_session()
@@ -882,9 +1060,11 @@ class MainWindow(QMainWindow):
         if self.cfg.source_path is not None:
             from ..config import save_value
             save_value(self.cfg.source_path, ["ui", "theme"], name)
+        # Lo que se monta según el tema (tarjetas, cabecera, brillos) se rehace sin cortar nada.
+        QTimer.singleShot(0, self.rebuild)
 
     def about(self) -> None:
-        QMessageBox.about(self, tr("Acerca de"), "rkbx-practise-tool\n\n" +
+        QMessageBox.about(self, tr("Acerca de"), f"{APP_NAME} {APP_VERSION}\n\n" +
                           tr("Asistente de práctica para Rekordbox: sesiones y grabación de mezclas."))
 
     # --- en vivo -----------------------------------------------------------------
@@ -902,7 +1082,7 @@ class MainWindow(QMainWindow):
         return self.library.track(d.track_id), d.deck
 
     def on_status(self, status: ConnectionStatus) -> None:
-        color = MODE_COLORS[status.mode]
+        color = (NEON_MODE_COLORS if theme.is_neon() else MODE_COLORS)[status.mode]
         version = f" {status.version}" if status.version else ""
         self.conn_label.setText(f"<span style='color:{color}'>●</span> " +
                                 tr("Rekordbox{version} — {mode}", version=version, mode=tr(status.mode.label_es)))
@@ -944,16 +1124,17 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def run_ui(cfg: AppConfig, library: InMemoryLibrary, controller: PracticeController | None = None,
-           module: str | None = None) -> int:
-    set_language(cfg.ui.language)
-    if QApplication.instance() is None:
-        from .. import addons
-        addons.call_all("before_app")      # p. ej. el navegador integrado del complemento de luces
-    app = QApplication.instance() or QApplication([])
-    app.setStyle("Fusion")
-    app.setStyleSheet(theme.apply(cfg.ui.theme))
-    ctl = controller or PracticeController(cfg, library)
+def _quiet(fn) -> None:
+    try:
+        fn()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def open_main_window(cfg: AppConfig, library: InMemoryLibrary, ctl: PracticeController,
+                     module: str | None = None, account_state=None) -> MainWindow:
+    """Abre la ventana principal y la lectura en vivo (al arrancar o tras entrar en la cuenta)."""
+    app = QApplication.instance()
     win = MainWindow(cfg, library, ctl, module=module)
     bridge = LiveBridge()
     bridge.status_changed.connect(win.on_status)
@@ -961,6 +1142,45 @@ def run_ui(cfg: AppConfig, library: InMemoryLibrary, controller: PracticeControl
     bridge.events.connect(win.on_events)
     win._bridge = bridge  # mantener viva la referencia
     app._main_window = win
+    win.set_account_state(account_state)
     ctl.start_live(bridge)
     win.show()
+    return win
+
+
+def show_login(cfg: AppConfig, library: InMemoryLibrary, ctl: PracticeController, module: str | None = None,
+               check_first: bool = True, message: str = ""):
+    """Pantalla de inicio (cuenta obligatoria). Al entrar abre la ventana principal."""
+    from .login_window import LoginWindow
+    app = QApplication.instance()
+    lw = LoginWindow(cfg, check_first=check_first, message=message)
+
+    def accepted(state) -> None:
+        open_main_window(cfg, library, ctl, module, account_state=state)
+        lw.close()
+        if getattr(app, "_login_window", None) is lw:
+            app._login_window = None
+    lw.accepted.connect(accepted)
+    app._login_window = lw
+    lw.show()
+    return lw
+
+
+def run_ui(cfg: AppConfig, library: InMemoryLibrary, controller: PracticeController | None = None,
+           module: str | None = None) -> int:
+    """Abre la app. Con cuenta obligatoria (``cloud.url`` y sin ``RKBX_NO_LOGIN``), antes la pantalla de inicio."""
+    from ..cloud.account import login_required
+    set_language(cfg.ui.language)
+    if QApplication.instance() is None:
+        from .. import addons
+        addons.call_all("before_app")      # p. ej. el navegador integrado del complemento de luces
+    app = QApplication.instance() or QApplication([])
+    app.setStyle("Fusion")
+    app.setApplicationName(APP_NAME)
+    theme.install(app, cfg.ui.theme)
+    ctl = controller or PracticeController(cfg, library)
+    if login_required(cfg):
+        show_login(cfg, library, ctl, module)
+    else:
+        open_main_window(cfg, library, ctl, module)
     return app.exec()

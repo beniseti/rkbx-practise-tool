@@ -136,3 +136,17 @@ def test_credentials_roundtrip(tmp_path):
     c2 = Credentials.load(p)
     assert c2.logged_in and c2.uploaded == {"session-1": "abc"}
     assert c2.device_id and c2.device_id == c.device_id          # el PC conserva su identificador
+
+
+def test_register_and_resend_from_the_app(server):
+    c = CloudClient(server)
+    res = c.register("nuevo@example.com", "secreto123")
+    assert res["ok"] is True and res["confirm_email"] is False      # sin SMTP queda confirmada
+    with pytest.raises(CloudError) as e:
+        c.register("nuevo@example.com", "secreto123")
+    assert e.value.status == 409
+    assert c.resend_confirmation("nuevo@example.com", "secreto123") == {"ok": True, "confirmed": True}
+    with pytest.raises(CloudError) as e:
+        c.resend_confirmation("nuevo@example.com", "mala-clave")
+    assert e.value.status == 401
+    assert c.login("nuevo@example.com", "secreto123")["token"]

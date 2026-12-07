@@ -475,6 +475,21 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                                    params={"email": s.support_email})
             return {"ok": True}
 
+    @app.post("/api/v1/auth/confirm/resend-login")
+    async def resend_confirmation_login(request: Request):
+        """Reenvío desde la app de escritorio (aún sin token: el token exige el correo confirmado)."""
+        limit(request, "auth", 20, 600)
+        limit(request, "confirm", 3, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = check_login(db, data)
+            if user.email_confirmed_at is not None:
+                return {"ok": True, "confirmed": True}
+            if not send_confirmation(db, user):
+                raise ServiceError(503, "No se pudo enviar el correo. Inténtalo más tarde o escribe a {email}.",
+                                   params={"email": s.support_email})
+            return {"ok": True}
+
     def check_login(db, data: dict) -> User:
         email = str(data.get("email") or "").strip().lower()
         user = db.scalar(select(User).where(User.email == email))

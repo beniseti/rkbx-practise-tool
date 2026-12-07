@@ -152,8 +152,6 @@ EN: dict[str, str] = {
     "Ya se está subiendo otra sesión; sube esta desde el Histórico.":
         "Another session is already uploading; upload this one from the History.",
     "Cuenta en la nube": "Cloud account",
-    "Sube tus sesiones grabadas para revisarlas desde cualquier navegador y compartirlas de forma privada. La app sigue funcionando igual sin cuenta.":
-        "Upload your recorded sessions to review them from any browser and share them privately. The app works the same without an account.",
     "Correo": "Email",
     "Contraseña": "Password",
     "Subir cada sesión al parar la grabación": "Upload each session when recording stops",
@@ -272,6 +270,76 @@ EN: dict[str, str] = {
     "Beat FX (beat)": "Beat FX (beat)",
     "Beat FX (nivel)": "Beat FX (level)",
     "Beat FX (canal)": "Beat FX (channel)",
+    # --- pantalla de inicio (cuenta obligatoria) y rediseño neón ---
+    "Sube tus sesiones grabadas para revisarlas desde cualquier navegador y compartirlas de forma privada.":
+        "Upload your recorded sessions to review them from any browser and share them privately.",
+    "Tu cuenta": "Your account",
+    "Conectado como {email}.": "Signed in as {email}.",
+    "Entra en tu cuenta": "Sign in to your account",
+    "Necesitas una cuenta gratis para usar {app}. Tus sesiones se graban y se revisan en tu PC; la nube es opcional.":
+        "You need a free account to use {app}. Your sessions are recorded and reviewed on your PC; the cloud is optional.",
+    "Comprobando tu cuenta…": "Checking your account…",
+    "He olvidado la contraseña": "I forgot my password",
+    ('Acepto los <a href="{terms}">términos de uso</a> y la <a href="{privacy}">política de privacidad</a>. '
+     'Declaro bajo mi responsabilidad que solo subiré grabaciones de mis propias prácticas, que tengo los derechos '
+     'o licencias de las pistas y que no difundiré enlaces de forma pública ni masiva.'):
+        ('I accept the <a href="{terms}">terms of use</a> and the <a href="{privacy}">privacy policy</a>. '
+         'I declare under my own responsibility that I will only upload recordings of my own practice, that I hold '
+         'the rights or licences for the tracks and that I will not spread links publicly or massively.'),
+    "Crear cuenta gratis": "Create free account",
+    "El plan gratis incluye 1 sesión en la nube. Te enviaremos un correo para confirmar la cuenta.":
+        "The free plan includes 1 session in the cloud. We will send you an email to confirm your account.",
+    "Ya lo he confirmado": "I have confirmed it",
+    "Reenviar el correo": "Resend the email",
+    "Usar otra cuenta": "Use another account",
+    "Creando la cuenta…": "Creating the account…",
+    "Comprobando…": "Checking…",
+    "Crear cuenta": "Create account",
+    "Contraseña (mínimo 8 caracteres)": "Password (at least 8 characters)",
+    "Último paso": "Last step",
+    ("Te hemos enviado un correo a <b>{email}</b>. Abre el enlace que contiene para activar la cuenta (mira también "
+     "en «Spam») y después pulsa «Ya lo he confirmado»."):
+        ("We have sent an email to <b>{email}</b>. Open the link in it to activate your account (check your spam "
+         "folder too) and then press “I have confirmed it”."),
+    "Escribe un correo válido.": "Enter a valid email address.",
+    "La contraseña debe tener al menos {n} caracteres.": "The password must be at least {n} characters long.",
+    "Hay que aceptar los términos de uso y la política de privacidad.":
+        "You must accept the terms of use and the privacy policy.",
+    "No se pudo crear la cuenta: {error}": "Could not create the account: {error}",
+    "No se pudo reenviar: {error}": "Could not resend: {error}",
+    "Hola de nuevo": "Welcome back",
+    "Crea tu cuenta": "Create your account",
+    "Confirma tu correo": "Confirm your email",
+    "Te hemos enviado otro correo a {email}.": "We have sent another email to {email}.",
+    "Todavía no está confirmada. Abre el enlace del correo (mira también en «Spam») o pide otro.":
+        "It is not confirmed yet. Open the link in the email (check your spam folder too) or ask for another one.",
+    "Saldrás de la cuenta en este PC y volverás a la pantalla de inicio.":
+        "You will sign out on this PC and go back to the sign-in screen.",
+    "La grabación en curso se parará y se guardará.": "The current recording will be stopped and saved.",
+    "Salir de la &cuenta…": "Sign &out…",
+    "DECK {n}": "DECK {n}",
+    "⚠ Sin conexión": "⚠ Offline",
+    "No se pudo comprobar la cuenta ({error}). Puedes seguir usando la app sin conexión {days} días más.":
+        "The account could not be checked ({error}). You can keep using the app offline for {days} more days.",
+    "Sin conexión: la cuenta no se pudo comprobar; la app funciona igual.":
+        "Offline: the account could not be checked; the app works anyway.",
+    "Cuenta en la nube: plan, subida automática y salir de la cuenta":
+        "Cloud account: plan, automatic upload and sign out",
+    "Tus grabaciones": "Your recordings",
+    "Sesión de práctica": "Practice session",
+    "Lista de la sesión": "Session list",
+    "Cuenta": "Account",
+    "Opciones": "Options",
+    "cargado": "loaded",
+    "siguiente": "next",
+    "comodín": "wildcard",
+    "saltado": "skipped",
+    # mensajes de cloud/account.py (se traducen en la pantalla de inicio)
+    "Entra con tu cuenta para seguir.": "Sign in with your account to continue.",
+    "Tu sesión ha caducado o se cerró desde la web. Vuelve a entrar.":
+        "Your session has expired or was closed from the website. Please sign in again.",
+    ("Hace más de 30 días que no se comprueba tu cuenta. Conéctate a internet y entra para seguir."):
+        "Your account has not been checked for more than 30 days. Connect to the internet and sign in to continue.",
 }
 
 
