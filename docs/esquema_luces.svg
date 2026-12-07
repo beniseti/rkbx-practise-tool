@@ -29,7 +29,7 @@
 <rect x="740" y="270" width="745" height="520" rx="12" fill="none" stroke="#868e96" stroke-dasharray="8 5" stroke-width="2"/>
 <text x="1475" y="782" text-anchor="end" font-size="13" fill="#495057" font-weight="bold">PLACA DE PUNTOS 5 × 7 cm</text>
 <rect x="760" y="310" width="40" height="180" rx="4" fill="#d0ebff" stroke="#1971c2" stroke-width="2"/>
-<text x="780" y="510" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">J1</text>
+<text x="780" y="510" text-anchor="middle" font-size="12" fill="#000" font-weight="bold">Borna 5 V</text>
 <polyline points="800,330 1000,330" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
 <text x="820" y="322" text-anchor="start" font-size="13" fill="#f08c00" font-weight="bold">+5 V</text>
 <polyline points="800,470 830,470 830,740 1360,740" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
@@ -52,60 +52,59 @@
 <line x1="965" y1="570" x2="995" y2="570" stroke="#000" stroke-width="3"/>
 <polyline points="980,572 980,740" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
 <text x="986" y="600" text-anchor="start" font-size="11.5" fill="#000" font-weight="bold">C4</text>
-<text x="986" y="614" text-anchor="start" font-size="10" fill="#495057">100 nF</text>
+<text x="986" y="614" text-anchor="start" font-size="10" fill="#495057">100 nF (opc.)</text>
 <rect x="1020" y="310" width="150" height="330" rx="8" fill="#e7f5ff" stroke="#1864ab" stroke-width="2"/>
 <text x="1095.0" y="332" text-anchor="middle" font-size="15" fill="#000" font-weight="bold">ESP32</text>
 <text x="1095.0" y="352" text-anchor="middle" font-size="11.5" fill="#495057">DevKit 38 pines</text>
 <polyline points="1000,330 1000,360 1020,360" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
 <text x="1028" y="364" text-anchor="start" font-size="12" fill="#f08c00" font-weight="bold">5V</text>
-<text x="1164" y="400" text-anchor="end" font-size="12" fill="#ae3ec9" font-weight="bold">3V3</text>
 <polyline points="1095,640 1095,740" fill="none" stroke="#222222" stroke-width="4" stroke-linejoin="round"/>
 <text x="1102" y="632" text-anchor="start" font-size="12" fill="#222222" font-weight="bold">GND</text>
-<text x="1164" y="454" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 32</text>
-<text x="1164" y="494" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 33</text>
-<text x="1164" y="534" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 27</text>
-<text x="1164" y="574" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 14</text>
-<rect x="1220" y="370" width="120" height="290" rx="6" fill="#d0ebff" stroke="#1971c2" stroke-width="2"/>
-<text x="1280" y="362" text-anchor="middle" font-size="12.5" fill="#000" font-weight="bold">módulo IIC (BSS138)</text>
-<polyline points="1170,396 1220,396" fill="none" stroke="#ae3ec9" stroke-width="3" stroke-linejoin="round"/>
-<text x="1225" y="400" text-anchor="start" font-size="10.5" fill="#ae3ec9" font-weight="bold">LV</text>
-<text x="1335" y="400" text-anchor="end" font-size="10.5" fill="#f08c00" font-weight="bold">HV</text>
-<polyline points="1340,396 1358,396 1358,290 1000,290 1000,330" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1170,450 1220,450" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1225" y="454" text-anchor="start" font-size="10.5" fill="#000">LV1</text>
-<text x="1335" y="454" text-anchor="end" font-size="10.5" fill="#000">HV1</text>
-<polyline points="1170,490 1220,490" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1225" y="494" text-anchor="start" font-size="10.5" fill="#000">LV2</text>
-<text x="1335" y="494" text-anchor="end" font-size="10.5" fill="#000">HV2</text>
-<polyline points="1170,530 1220,530" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1225" y="534" text-anchor="start" font-size="10.5" fill="#000">LV3</text>
-<text x="1335" y="534" text-anchor="end" font-size="10.5" fill="#000">HV3</text>
-<polyline points="1170,570 1220,570" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
-<text x="1225" y="574" text-anchor="start" font-size="10.5" fill="#000">LV4</text>
-<text x="1335" y="574" text-anchor="end" font-size="10.5" fill="#000">HV4</text>
-<text x="1280" y="630" text-anchor="middle" font-size="10.5" fill="#000">GND (LV y HV)</text>
-<polyline points="1280,660 1280,740" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1340,450 1370,450" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1370" y="442" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1379" y="438" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R1</text>
-<polyline points="1388,450 1470,450 1470,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1340,490 1370,490" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1370" y="482" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1379" y="478" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R2</text>
-<polyline points="1388,490 1460,490 1460,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1340,530 1370,530" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1370" y="522" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1379" y="518" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R3</text>
-<polyline points="1388,530 1450,530 1450,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<polyline points="1340,570 1370,570" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<rect x="1370" y="562" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
-<text x="1379" y="558" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R4</text>
-<polyline points="1388,570 1440,570 1440,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
-<text x="1379" y="600" text-anchor="middle" font-size="10.5" fill="#000" font-weight="bold">330 Ω</text>
+<text x="1164" y="434" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 32</text>
+<text x="1164" y="474" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 33</text>
+<text x="1164" y="514" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 27</text>
+<text x="1164" y="554" text-anchor="end" font-size="12" fill="#1c7ed6" font-weight="bold">GPIO 14</text>
+<rect x="1215" y="385" width="120" height="290" rx="6" fill="#f1f3f5" stroke="#343a40" stroke-width="2"/>
+<text x="1275" y="377" text-anchor="middle" font-size="12.5" fill="#000" font-weight="bold">74AHCT125 (zócalo)</text>
+<text x="1221" y="404" text-anchor="start" font-size="10.5" fill="#f08c00" font-weight="bold">14 VCC</text>
+<polyline points="1215,400 1203,400 1203,290 1000,290 1000,330" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1170,430 1215,430" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1220" y="434" text-anchor="start" font-size="10.5" fill="#000">12 4A</text>
+<text x="1330" y="434" text-anchor="end" font-size="10.5" fill="#000">11 4Y</text>
+<polyline points="1170,470 1215,470" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1220" y="474" text-anchor="start" font-size="10.5" fill="#000">9 3A</text>
+<text x="1330" y="474" text-anchor="end" font-size="10.5" fill="#000">8 3Y</text>
+<polyline points="1170,510 1215,510" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1220" y="514" text-anchor="start" font-size="10.5" fill="#000">5 2A</text>
+<text x="1330" y="514" text-anchor="end" font-size="10.5" fill="#000">6 2Y</text>
+<polyline points="1170,550 1215,550" fill="none" stroke="#1c7ed6" stroke-width="3" stroke-linejoin="round"/>
+<text x="1220" y="554" text-anchor="start" font-size="10.5" fill="#000">2 1A</text>
+<text x="1330" y="554" text-anchor="end" font-size="10.5" fill="#000">3 1Y</text>
+<text x="1220" y="600" text-anchor="start" font-size="10.5" fill="#000">1, 4, 10, 13 OE</text>
+<text x="1220" y="616" text-anchor="start" font-size="10.5" fill="#000">7 GND</text>
+<polyline points="1275,675 1275,740" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<text x="1281" y="667" text-anchor="start" font-size="10" fill="#222222">a GND</text>
+<polyline points="1335,430 1365,430" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1365" y="422" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<text x="1374" y="418" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R1</text>
+<polyline points="1383,430 1470,430 1470,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1335,470 1365,470" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1365" y="462" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<text x="1374" y="458" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R2</text>
+<polyline points="1383,470 1460,470 1460,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1335,510 1365,510" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1365" y="502" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<text x="1374" y="498" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R3</text>
+<polyline points="1383,510 1450,510 1450,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="1335,550 1365,550" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<rect x="1365" y="542" width="18" height="16" fill="#e9c46a" stroke="#8d6e1f"/>
+<text x="1374" y="538" text-anchor="middle" font-size="9.5" fill="#000" font-weight="bold">R4</text>
+<polyline points="1383,550 1440,550 1440,700" fill="none" stroke="#2b8a3e" stroke-width="3" stroke-linejoin="round"/>
+<text x="1374" y="590" text-anchor="middle" font-size="10.5" fill="#000" font-weight="bold">330 Ω</text>
 <rect x="1380" y="700" width="100" height="36" rx="4" fill="#2f9e44" stroke="#1b5e20"/>
-<text x="1430" y="723" text-anchor="middle" font-size="12.5" fill="#fff" font-weight="bold">J2 datos</text>
-<text x="1060" y="762" text-anchor="middle" font-size="11" fill="#495057">GND de la placa (vuelve al empalme GND por J1 y el regulador). C3a, C3b y C4: junto al pin 5V del ESP32.</text>
-<text x="30" y="820" text-anchor="start" font-size="13" fill="#000" font-weight="bold">Cada tira: +12 V → empalme +12 V · GND → empalme GND · DIN (extremo de la flecha) → su borna de J2</text>
+<text x="1430" y="723" text-anchor="middle" font-size="12.5" fill="#fff" font-weight="bold">Borna datos</text>
+<text x="1060" y="762" text-anchor="middle" font-size="11" fill="#495057">GND de la placa (vuelve al empalme GND por la borna de 5 V y el regulador). C3a, C3b y C4: junto al pin 5V del ESP32.</text>
+<text x="30" y="820" text-anchor="start" font-size="13" fill="#000" font-weight="bold">Cada tira: +12 V → empalme +12 V · GND → empalme GND · DIN (extremo de la flecha) → su borna de datos</text>
 <rect x="30" y="835" width="330" height="22" rx="3" fill="#212529"/>
 <circle cx="44.0" cy="846" r="5" fill="#ffd43b"/>
 <circle cx="66.5" cy="846" r="5" fill="#ffd43b"/>
