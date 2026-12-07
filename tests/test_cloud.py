@@ -136,7 +136,7 @@ def test_pages_render(env):
     assert c.get("/cuenta").status_code == 200
     assert c.get("/static/style.css").status_code == 200
     assert c.get("/static/../app.py").status_code == 404
-    assert "BORRADOR" in c.get("/terminos").text
+    assert "Términos de uso" in c.get("/terminos").text and "BORRADOR" not in c.get("/terminos").text
     r = c.get("/r/")
     assert r.status_code == 200 and 'fetch("api/sessions")' in r.text and "noindex" in r.text
 

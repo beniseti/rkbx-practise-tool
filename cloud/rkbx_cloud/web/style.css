@@ -56,7 +56,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 code.link { display: block; word-break: break-all; font-family: "JetBrains Mono", monospace; color: var(--cyan); background: var(--deep); padding: 8px; border-radius: 6px; font-size: 13px; }
 footer { color: var(--muted); font-size: 13px; text-align: center; padding: 16px; }
 .legal h2 { margin-top: 24px; }
-.draft { border: 1px dashed var(--warn); color: var(--warn); padding: 10px; border-radius: 8px; }
 @media (max-width: 640px) {
   #sessions tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); padding: 6px 0; }
   #sessions td { border: 0; padding: 4px 8px; }
