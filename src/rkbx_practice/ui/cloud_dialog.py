@@ -80,12 +80,11 @@ class CloudDialog(QDialog):
         intro.setWordWrap(True)
         lay.addWidget(intro)
         form = QFormLayout()
-        self.url = QLineEdit(self.creds.url or cfg.cloud.url or "")
-        self.url.setPlaceholderText("https://…")
+        # El servidor es siempre el mismo (decisión del usuario): sale de cloud.url en config.json
+        self.server = (cfg.cloud.url or self.creds.url or "").strip().rstrip("/")
         self.email = QLineEdit(self.creds.email or "")
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.Password)
-        form.addRow(tr("Servidor"), self.url)
         form.addRow(tr("Correo"), self.email)
         form.addRow(tr("Contraseña"), self.password)
         lay.addLayout(form)
@@ -123,7 +122,7 @@ class CloudDialog(QDialog):
         self.login_btn.setEnabled(not busy)
         self.login_btn.setText(tr("Entrar con otra cuenta") if on else tr("Entrar"))
         self.logout_btn.setEnabled(on and not busy)
-        self.web_btn.setEnabled(bool(self.url.text().strip()))
+        self.web_btn.setEnabled(bool(self.server))
         self.auto.setEnabled(on)
 
     def _show_account(self, acc: dict) -> None:
@@ -147,9 +146,12 @@ class CloudDialog(QDialog):
 
     def _login(self) -> None:
         from ..cloud import CloudClient
-        url, email, pw = self.url.text().strip().rstrip("/"), self.email.text().strip(), self.password.text()
-        if not (url and email and pw):
-            self.info.setText(tr("Escribe el servidor, el correo y la contraseña."))
+        url, email, pw = self.server, self.email.text().strip(), self.password.text()
+        if not url:
+            self.info.setText(tr("La nube no está configurada en esta copia de la app (cloud.url)."))
+            return
+        if not (email and pw):
+            self.info.setText(tr("Escribe el correo y la contraseña."))
             return
         self.info.setText(tr("Entrando…"))
         self._refresh_buttons(busy=True)
@@ -188,6 +190,5 @@ class CloudDialog(QDialog):
             save_value(self.cfg.source_path, ["cloud", "auto_upload"], on)
 
     def _open_web(self) -> None:
-        url = self.url.text().strip().rstrip("/")
-        if url:
-            webbrowser.open(url + "/cuenta")
+        if self.server:
+            webbrowser.open(self.server + "/cuenta")

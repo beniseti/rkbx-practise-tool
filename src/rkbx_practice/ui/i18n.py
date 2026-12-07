@@ -154,7 +154,6 @@ EN: dict[str, str] = {
     "Cuenta en la nube": "Cloud account",
     "Sube tus sesiones grabadas para revisarlas desde cualquier navegador y compartirlas de forma privada. La app sigue funcionando igual sin cuenta.":
         "Upload your recorded sessions to review them from any browser and share them privately. The app works the same without an account.",
-    "Servidor": "Server",
     "Correo": "Email",
     "Contraseña": "Password",
     "Subir cada sesión al parar la grabación": "Upload each session when recording stops",
@@ -169,7 +168,8 @@ EN: dict[str, str] = {
         "You have more sessions than your plan allows: you cannot upload more.",
     "Comprobando la cuenta…": "Checking the account…",
     "No se pudo comprobar la cuenta: {error}": "Could not check the account: {error}",
-    "Escribe el servidor, el correo y la contraseña.": "Enter the server, email and password.",
+    "Escribe el correo y la contraseña.": "Enter your email and password.",
+    "La nube no está configurada en esta copia de la app (cloud.url).": "The cloud is not set up in this copy of the app (cloud.url).",
     "Entrando…": "Signing in…",
     "No se pudo entrar: {error}": "Could not sign in: {error}",
     "Sesión cerrada en este PC.": "Signed out on this PC.",
