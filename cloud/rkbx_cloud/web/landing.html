@@ -100,12 +100,17 @@ ol.events .t { font: 12px var(--mono); color: var(--dim); width: 42px; flex: non
 ol.events .who { font: 700 11px var(--mono); color: var(--bg); padding: 3px 8px; border-radius: 6px; flex: none; }
 ol.events .what { font-size: 14px; font-weight: 500; min-width: 0; }
 .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.meterbox { background: var(--deep); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.meterbox { background: var(--deep); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .meterbox .name { font: 700 11px var(--mono); }
-.meter { display: grid; grid-template-columns: 34px 1fr 36px; gap: 8px; align-items: center; font: 11px var(--mono); color: var(--dim); }
-.meter .bar { height: 6px; border-radius: 3px; background: #1A1726; position: relative; overflow: hidden; }
-.meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; transition: width .35s; }
-.meter span:last-child { text-align: right; }
+.mixrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; }
+.knob { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 10px var(--mono); color: var(--dim); }
+.knob svg { width: 34px; height: 34px; }
+.knob .ind { transition: transform .35s; transform-origin: 20px 20px; }
+.knob .arc { transition: stroke-dashoffset .35s, stroke .35s; }
+.vfader { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 10px var(--mono); color: var(--dim); }
+.vfader .track { position: relative; width: 6px; height: 46px; border-radius: 3px; background: #1A1726; }
+.vfader .cap { position: absolute; left: 50%; width: 22px; height: 8px; margin-left: -11px; margin-bottom: -4px; border-radius: 2px;
+  background: #F4F2FF; box-shadow: 0 0 8px rgba(244,242,255,.5); transition: bottom .35s; }
 .ctrls { display: flex; align-items: center; justify-content: center; gap: 14px; }
 .round { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line3); background: transparent; color: var(--text); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .round.big { width: 60px; height: 60px; border: 0; background: var(--pink); color: var(--bg); box-shadow: 0 0 28px rgba(255,43,214,.55); }
@@ -311,7 +316,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       <div class="card">
         <span class="ico v"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>
         <h3>Revisa y comparte</h3>
-        <p>Forma de onda de toda la sesión con todas las marcas: clic para escuchar desde ahí, salta de mezcla en mezcla. En la nube, desde cualquier navegador, y compártela con un enlace privado.</p>
+        <p>Forma de onda de toda la sesión con todas las marcas: clic para escuchar desde ahí, salta de mezcla en mezcla. Vista real, con los knobs y faders moviéndose como en la mesa. En la nube, desde cualquier navegador, y compártela con un enlace privado.</p>
         <a href="/demo/" data-demo hidden style="font-weight:600">▶ Ver una sesión de ejemplo en directo</a>
       </div>
     </div>
@@ -497,13 +502,33 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
     {t: "11:37", who: "AVISO", col: C.amber, what: "Graves de dos decks a la vez · 2,1 s", m: [[.8, .5, .5, .6], [.7, .5, .5, .55]], warn: true},
   ];
   let cur = 2, timer = null;
-  const pct = (v) => Math.round(v * 100) + " %";
+  // Mesa en miniatura: knobs HI/MID/LOW que giran (−135°…+135°, centro arriba) y fader de canal
+  const ARC = 2 * Math.PI * 15 * 270 / 360;
+  function knobSvg(label, color) {
+    return `<div class="knob" data-c="${color}"><svg viewBox="0 0 40 40" aria-hidden="true">` +
+      `<circle cx="20" cy="20" r="15" fill="none" stroke="#1A1726" stroke-width="3" stroke-dasharray="${ARC} 999" transform="rotate(135 20 20)"/>` +
+      `<circle class="arc" cx="20" cy="20" r="15" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>` +
+      `<circle cx="20" cy="20" r="10" fill="#14121D" stroke="#2A2638"/>` +
+      `<line class="ind" x1="20" y1="20" x2="20" y2="11" stroke="#F4F2FF" stroke-width="2.5" stroke-linecap="round"/></svg><span>${label}</span></div>`;
+  }
+  function setKnob(el, v) {
+    const ang = (v - 0.5) * 270, arc = el.querySelector(".arc"), len = Math.abs(v - 0.5) * ARC;
+    el.querySelector(".ind").style.transform = `rotate(${ang}deg)`;
+    // arco de color desde el centro (arriba) hasta la posición del knob
+    arc.setAttribute("stroke-dasharray", `${len} 999`);
+    arc.setAttribute("transform", `rotate(${-90 + Math.min(0, ang)} 20 20)`);
+  }
   function meters(i) {
-    const names = ["DECK 1", "DECK 2"], cols = [C.cyan, C.pink];
-    $("meters").innerHTML = EV[i].m.map((d, k) => `<div class="meterbox"><span class="name" style="color:${cols[k]}">${names[k]}</span>` +
-      [["FADER", d[0], "#F4F2FF"], ["HI", d[1], "#4DABF7"], ["MID", d[2], "#69DB7C"], ["LOW", d[3], "#FF6B6B"]].map(([l, v, c]) =>
-        `<div class="meter"><span>${l}</span><div class="bar"><i style="width:${v * 100}%;background:${c}"></i></div><span>${pct(v)}</span></div>`).join("") +
-      "</div>").join("");
+    const box = $("meters"), names = ["DECK 1", "DECK 2"], cols = [C.cyan, C.pink];
+    if (!box.children.length) box.innerHTML = names.map((n, k) =>
+      `<div class="meterbox"><span class="name" style="color:${cols[k]}">${n}</span><div class="mixrow">` +
+      knobSvg("HI", "#4DABF7") + knobSvg("MID", "#69DB7C") + knobSvg("LOW", "#FF6B6B") +
+      `<div class="vfader"><div class="track"><div class="cap"></div></div><span>FADER</span></div></div></div>`).join("");
+    EV[i].m.forEach((d, k) => {
+      const b = box.children[k], knobs = b.querySelectorAll(".knob");
+      [1, 2, 3].forEach((j, n) => setKnob(knobs[n], d[j]));
+      b.querySelector(".cap").style.bottom = `${d[0] * 100}%`;
+    });
   }
   function renderEvents() {
     const ol = $("events");

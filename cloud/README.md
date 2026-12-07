@@ -68,8 +68,8 @@ español hay que cambiar su pareja: `pytest tests/test_cloud_i18n.py` avisa de l
 `/demo/` enseña una sesión de ejemplo a cualquiera (sin cuenta). Un administrador
 (`python -m rkbx_cloud set-admin CORREO`) la sube como cualquier otra y pulsa «★ Usar como demo»
 en «Mi cuenta». Usa solo música sin copyright. La landing enseña «▶ Ver demo en directo» cuando
-hay una elegida. Todas las revisiones tienen vista **Lineal** (carriles) o **Real** (mesa con
-knobs y faders que se mueven al escuchar).
+hay una elegida. Todas las revisiones muestran la mesa (knobs y faders que se mueven al
+escuchar).
 
 ## Probar en local
 
