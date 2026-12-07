@@ -592,4 +592,11 @@ def test_legal_pages_not_indexed(env):
         r = c.get(path)
         assert r.status_code == 200 and r.headers["x-robots-tag"] == "noindex, nofollow"
         assert '<meta name="robots" content="noindex, nofollow">' in r.text and 'rel="alternate"' not in r.text
+        # los datos del titular y el correo no van escritos en el HTML (se montan con /static/legal.js)
+        assert "03210475C" not in r.text and "Robledal" not in r.text and "soporte@" not in r.text
+        assert 'src="/static/legal.js"' in r.text
+    import base64, re
+    x = re.findall(r'data-x="x([^"]+)"', c.get("/terminos").text)
+    assert "03210475C" in base64.b64decode(x[0][::-1]).decode()
+    assert c.get("/static/legal.js").status_code == 200
     assert "noindex" not in c.get("/").text.split("</head>")[0]

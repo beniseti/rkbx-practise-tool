@@ -243,6 +243,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     @app.get("/static/{name}")
     def static(name: str):
         types = {"style.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8",
+                 "legal.js": "text/javascript; charset=utf-8",
                  "demo_sessions.json": "application/json"}
         if name not in types:
             raise ServiceError(404, "No existe")
