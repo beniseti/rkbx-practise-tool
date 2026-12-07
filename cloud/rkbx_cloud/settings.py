@@ -101,12 +101,15 @@ class Settings:
     paddle_price_normal: str | None = None
     paddle_price_pro: str | None = None
 
-    # Correo (opcional; solo para recuperar la contraseña)
+    # Correo (opcional): confirmar la cuenta y recuperar la contraseña. Sin SMTP las cuentas
+    # nuevas quedan confirmadas al crearlas.
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None
     smtp_from: str | None = None
+    support_email: str = "soporte@mixreplay.com"   # contacto que se enseña en la web y en los correos
+    unconfirmed_days: int = 7                     # cuentas sin confirmar el correo se borran a los N días
 
     review_html: str = str(REPO_ROOT / "src" / "rkbx_practice" / "review" / "review.html")
     # Offsets de Rekordbox que descarga la app (`<versión>.json` y `signatures.json`)
@@ -167,6 +170,8 @@ class Settings:
             smtp_user=_env("SMTP_USER"),
             smtp_password=_env("SMTP_PASSWORD"),
             smtp_from=_env("SMTP_FROM"),
+            support_email=_env("SUPPORT_EMAIL", d.support_email),
+            unconfirmed_days=_int("UNCONFIRMED_DAYS", d.unconfirmed_days),
             review_html=_env("REVIEW_HTML", d.review_html),
             offsets_dir=_env("OFFSETS_DIR", d.offsets_dir),
         )

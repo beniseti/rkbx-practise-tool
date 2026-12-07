@@ -104,7 +104,8 @@ $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   try {
     await api("POST", "/api/v1/auth/login", {email: $("lEmail").value, password: $("lPass").value});
-    location.href = "/r/";
+    const me = await api("GET", "/api/v1/me");
+    location.href = me.email_confirmed === false ? "/cuenta" : "/r/";
   } catch (err) { say($("lMsg"), err.message, "err"); }
 };
 $("registerForm").onsubmit = async (e) => {
@@ -135,6 +136,17 @@ $("resetForm").onsubmit = async (e) => {
 
 (async () => {
   if (params.get("reset")) { tab("reset"); return; }
+  if (params.get("confirm")) {
+    history.replaceState(null, "", "/entrar");
+    try {
+      await api("POST", "/api/v1/auth/confirm", {token: params.get("confirm")});
+      try { await api("GET", "/api/v1/me"); location.replace("/cuenta"); return; } catch (e) { /* sin sesión */ }
+      say($("lMsg"), "Correo confirmado. Ya puedes entrar.", "ok");
+    } catch (err) {
+      say($("lMsg"), err.message + " Entra y pide otro enlace en «Mi cuenta».", "err");
+    }
+    return;
+  }
   if (params.has("registro")) tab("register");
   try { await api("GET", "/api/v1/me"); location.replace("/r/"); } catch (e) { /* sin sesión */ }
 })();

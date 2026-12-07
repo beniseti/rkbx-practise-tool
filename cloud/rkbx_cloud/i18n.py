@@ -248,8 +248,8 @@ EN: dict[str, str] = {
         "(on the website) and try again.",
     "App de escritorio": "Desktop app",
     "La contraseña actual no es correcta": "The current password is not correct",
-    "La recuperación por correo no está disponible: escribe al administrador para restablecer la contraseña":
-        "Password recovery by email is not available: contact the administrator to reset your password",
+    "La recuperación por correo no está disponible: escribe a {email} para restablecer la contraseña":
+        "Password recovery by email is not available: write to {email} to reset your password",
     "El enlace ha caducado": "The link has expired",
     "La contraseña no es correcta": "The password is not correct",
     "Cancela antes la suscripción (Gestionar suscripción) y vuelve a intentarlo":
@@ -301,9 +301,20 @@ EN: dict[str, str] = {
         "Session shared with you privately · listen only · please do not forward this link",
     # correo
     "Restablecer la contraseña": "Reset your password",
-    "Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n{link}\n\nSi no lo has pedido tú, ignora este correo.":
+    "Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n{link}\n\nSi no lo has pedido tú, ignora este correo.\n\nDudas: {support}":
         "To choose a new password, open this link (it expires in 1 hour):\n\n{link}\n\n"
-        "If you did not request it, ignore this email.",
+        "If you did not request it, ignore this email.\n\nQuestions: {support}",
+    "Confirma tu cuenta de {brand}": "Confirm your {brand} account",
+    "Hola:\n\nPara activar tu cuenta de {brand} abre este enlace (caduca en {days} días):\n\n{link}\n\n"
+    "Hasta entonces puedes entrar en la web, pero no conectar la app, subir sesiones ni contratar un plan. "
+    "Si no has creado tú la cuenta, ignora este correo: se borrará sola.\n\nDudas: {support}":
+        "Hello,\n\nTo activate your {brand} account, open this link (it expires in {days} days):\n\n{link}\n\n"
+        "Until then you can sign in to the website, but you cannot connect the app, upload sessions or buy a plan. "
+        "If you did not create this account, ignore this email: it will be deleted automatically.\n\nQuestions: {support}",
+    "Confirma tu correo antes de seguir: abre el enlace que te hemos enviado (puedes pedir otro en «Mi cuenta»).":
+        "Please confirm your email first: open the link we sent you (you can ask for another one in \u201cMy account\u201d).",
+    "No se pudo enviar el correo. Inténtalo más tarde o escribe a {email}.":
+        "The email could not be sent. Try again later or write to {email}.",
 }
 
 

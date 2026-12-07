@@ -99,6 +99,8 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
             "current_period_end": aware(sub.current_period_end).isoformat() if sub.current_period_end else None,
             "scheduled_change": sub.scheduled_change},
         "is_admin": user.is_admin,
+        "email_confirmed": user.email_confirmed_at is not None,
+        "support_email": s.support_email,
     }
 
 
@@ -422,6 +424,14 @@ def cleanup(s: Settings, db: Session, storage: Storage, now: datetime | None = N
             storage.delete_prefix(f"u/{cs.user_id}/{cs.id}/")
             db.delete(cs)
             out["stale_uploads"] += 1
+    db.flush()
+    out["unconfirmed_users"] = 0
+    for user in db.scalars(select(User).where(User.email_confirmed_at.is_(None))).all():
+        if aware(user.created_at) < now - timedelta(days=s.unconfirmed_days):
+            for cs in list(user.sessions):
+                storage.delete_prefix(f"u/{user.id}/{cs.id}/")
+            db.delete(user)
+            out["unconfirmed_users"] += 1
     db.flush()
     for user in db.scalars(select(User)).all():
         refresh_limit_state(s, db, user, now)

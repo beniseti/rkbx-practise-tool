@@ -36,6 +36,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Correo confirmado (abrió el enlace del correo de bienvenida). Sin confirmar: puede entrar,
+    # pero no conectar la app, subir, pagar ni compartir; se borra a los `unconfirmed_days`.
+    email_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
     paddle_customer_id: Mapped[str | None] = mapped_column(String(64), index=True)
@@ -56,7 +59,7 @@ class AuthToken(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    kind: Mapped[str] = mapped_column(String(8))      # web | app | reset
+    kind: Mapped[str] = mapped_column(String(8))      # web | app | reset | confirm
     name: Mapped[str | None] = mapped_column(String(120))
     device_id: Mapped[str | None] = mapped_column(String(64))   # identificador del PC (app)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -150,6 +153,19 @@ def make_engine(url: str):
     return engine
 
 
+def _migrate(engine) -> None:
+    """Columnas añadidas después de crear la base (create_all no altera tablas existentes)."""
+    from sqlalchemy import inspect, text
+    cols = {c["name"] for c in inspect(engine).get_columns("users")}
+    if "email_confirmed_at" not in cols:
+        kind = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "TIMESTAMP"
+        with engine.begin() as conn:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {kind}"))
+            # las cuentas que ya existían se dan por confirmadas
+            conn.execute(text("UPDATE users SET email_confirmed_at = created_at"))
+
+
 def make_sessionmaker(engine):
     Base.metadata.create_all(engine)
+    _migrate(engine)
     return sessionmaker(engine, expire_on_commit=False)

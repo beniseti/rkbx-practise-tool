@@ -13,6 +13,15 @@
   <span class="row">{{LANGS}}<span class="muted" id="who"></span><button id="logout">Salir</button></span>
 </header>
 <main>
+  <section class="card" id="confirmBox" hidden style="border-color:var(--warn)">
+    <h2>Confirma tu correo</h2>
+    <p>Te hemos enviado un correo a <b id="confirmEmail"></b> con un enlace para activar la cuenta. Hasta que lo abras
+      no puedes conectar la app, subir sesiones, contratar un plan ni compartir.</p>
+    <p class="hint">¿No llega? Mira en la carpeta de spam o pide otro.</p>
+    <div class="row"><button id="resendConfirm">Reenviar el correo</button></div>
+    <div class="msg" id="confirmMsg"></div>
+  </section>
+
   <section class="card">
     <h2>Tu plan</h2>
     <div class="row" style="justify-content:space-between">
@@ -59,7 +68,7 @@
     <div class="msg" id="delMsg"></div>
   </section>
 </main>
-<footer><a href="/?web=1">Ver la web</a> · <a href="/terminos">Términos de uso</a> · <a href="/privacidad">Privacidad</a></footer>
+<footer><a href="/?web=1">Ver la web</a> · <a href="/terminos">Términos de uso</a> · <a href="/privacidad">Privacidad</a> · <a href="mailto:soporte@mixreplay.com">soporte@mixreplay.com</a></footer>
 
 <dialog id="shareDlg">
   <h2 style="margin-top:0">Compartir de forma privada</h2>
@@ -96,6 +105,8 @@ async function loadMe() {
     sub.status === "past_due" ? "No se pudo cobrar la última cuota: revisa el método de pago en «Gestionar suscripción»." :
     sub.current_period_end ? `Próxima renovación: ${fmtDate(sub.current_period_end)}.` : "";
   $("portal").hidden = !sub;
+  $("confirmBox").hidden = ME.email_confirmed !== false;
+  $("confirmEmail").textContent = ME.email;
   renderPlans();
 }
 
@@ -107,6 +118,7 @@ function renderPlans() {
     if (cur) action = '<span class="hint">Tu plan actual</span>';
     else if (p.key === "free") action = ME.subscription ? '<span class="hint">Cancela la suscripción para volver al plan gratis</span>' : "";
     else if (!BILLING || !BILLING.enabled || !p.available) action = '<span class="hint">Próximamente</span>';
+    else if (ME.email_confirmed === false) action = '<span class="hint">Confirma tu correo para contratar</span>';
     else if (ME.subscription) action = `<button data-change="${p.key}">Cambiar a ${esc(p.label)}</button>`;
     else action = `<button class="primary" data-buy="${p.key}">Contratar</button>`;
     return `<div class="plan${cur ? " current" : ""}"><b>${esc(p.label)}</b>
@@ -143,6 +155,14 @@ async function buy(plan) {
   } catch (e) { say($("planMsg"), e.message, "err"); }
 }
 
+$("resendConfirm").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/v1/auth/confirm/resend");
+    if (r.confirmed) { await loadMe(); return; }
+    say($("confirmMsg"), "Correo enviado. Abre el enlace que te llegará en unos minutos.", "ok");
+  } catch (e) { say($("confirmMsg"), e.message, "err"); }
+};
+
 async function waitForPlan() {
   say($("planMsg"), "Pago recibido. Activando tu plan…", "ok");
   const before = ME.plan;
@@ -177,7 +197,8 @@ async function loadSessions() {
     <td>${x.tracks} temas</td><td>${x.transitions} trans.</td>
     <td class="actions">
       <a class="btn" href="/r/?s=${encodeURIComponent(x.id)}">Revisar</a>
-      ${ME.can_share === false ? '<button disabled title="Los enlaces privados son de los planes de pago">Compartir</button>'
+      ${ME.email_confirmed === false ? '<button disabled title="Confirma tu correo para compartir">Compartir</button>'
+        : ME.can_share === false ? '<button disabled title="Los enlaces privados son de los planes de pago">Compartir</button>'
                                : `<button data-share="${x.id}">Compartir</button>`}
       ${x.has_audio ? `<a class="btn" href="/api/v1/sessions/${x.id}/download/audio" title="${fmtBytes(x.total_bytes)}">Descargar</a>` : ""}
       ${ME.is_admin ? (x.is_demo ? '<button data-undemo="1">Quitar de la demo</button>'

@@ -501,3 +501,85 @@ def test_logged_in_home_goes_to_review(env):
     r = c.get("/en/", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/en/r/"
     assert 'href="/?web=1"' in c.get("/cuenta").text
+
+
+# ------------------------------------------------------------ confirmación del correo
+@pytest.fixture
+def mail_env(tmp_path, monkeypatch):
+    """Servidor con SMTP: las cuentas nuevas tienen que confirmar el correo."""
+    from rkbx_cloud import mail
+    sent = []
+    monkeypatch.setattr(mail, "send", lambda s, to, subject, body: sent.append((to, subject, body)) or True)
+    s = make_settings(tmp_path, smtp_host="smtp.example", smtp_from="no-reply@example.com")
+    app = create_app(s)
+    return s, app, TestClient(app), sent
+
+
+def _confirm_token(sent):
+    import re
+    return re.search(r"confirm=([\w-]+)", sent[-1][2]).group(1)
+
+
+def test_new_account_must_confirm_email(mail_env):
+    s, app, c, sent = mail_env
+    assert register(c).json()["confirm_email"] is True
+    assert len(sent) == 1 and sent[0][0] == "dj@example.com" and "soporte@mixreplay.com" in sent[0][2]
+    me = c.get("/api/v1/me", headers=H).json()
+    assert me["email_confirmed"] is False and me["support_email"] == "soporte@mixreplay.com"
+    # sin confirmar: entra en la web, pero no conecta la app ni sube
+    r = c.post("/api/v1/auth/token", json={"email": "dj@example.com", "password": "secreto123", "name": "PC"})
+    assert r.status_code == 403 and r.json()["code"] == "email_unconfirmed"
+    assert c.post("/api/v1/sessions", headers=H, json={}).status_code == 403
+    # reenviar anula el enlace anterior
+    old = _confirm_token(sent)
+    assert c.post("/api/v1/auth/confirm/resend", headers=H).status_code == 200
+    new = _confirm_token(sent)
+    assert c.post("/api/v1/auth/confirm", json={"token": old}).status_code == 400
+    assert c.post("/api/v1/auth/confirm", json={"token": new}).status_code == 200
+    assert c.get("/api/v1/me", headers=H).json()["email_confirmed"] is True
+    app_token(c)                                         # ahora sí
+    assert c.post("/api/v1/auth/confirm", json={"token": new}).status_code == 400   # un solo uso
+
+
+def test_password_reset_confirms_email(mail_env):
+    s, app, c, sent = mail_env
+    register(c)
+    c.post("/api/v1/auth/forgot", json={"email": "dj@example.com"})
+    import re
+    tok = re.search(r"reset=([\w-]+)", sent[-1][2]).group(1)
+    assert c.post("/api/v1/auth/reset", json={"token": tok, "password": "nuevaclave1"}).status_code == 200
+    app_token(c, password="nuevaclave1")
+
+
+def test_unconfirmed_accounts_are_deleted(mail_env):
+    s, app, c, sent = mail_env
+    register(c)
+    register(c, email="ok@example.com")
+    c.post("/api/v1/auth/confirm", json={"token": _confirm_token(sent)})
+    from sqlalchemy import select
+    with app.state.sessionmaker() as db:
+        out = service.cleanup(s, db, app.state.storage, now=utcnow() + timedelta(days=8))
+        assert out["unconfirmed_users"] == 1
+        assert [u.email for u in db.scalars(select(User)).all()] == ["ok@example.com"]
+
+
+def test_without_smtp_accounts_are_confirmed(env):
+    s, app, c = env
+    assert register(c).json()["confirm_email"] is False
+    app_token(c)
+
+
+def test_old_database_gets_column(tmp_path):
+    """Una base creada antes de la confirmación: se añade la columna y las cuentas quedan confirmadas."""
+    import sqlite3
+    db = tmp_path / "old.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE users (id VARCHAR(32) PRIMARY KEY, email VARCHAR(320), password_hash VARCHAR(255), "
+                "created_at TIMESTAMP, terms_accepted_at TIMESTAMP, is_admin BOOLEAN, plan_override VARCHAR(16), "
+                "paddle_customer_id VARCHAR(64), over_limit_since TIMESTAMP)")
+    con.execute("INSERT INTO users VALUES ('u1','old@example.com','x','2026-01-01 00:00:00',NULL,0,NULL,NULL,NULL)")
+    con.commit(); con.close()
+    from rkbx_cloud.db import make_engine, make_sessionmaker
+    Session = make_sessionmaker(make_engine(f"sqlite:///{db}"))
+    with Session() as s:
+        assert s.get(User, "u1").email_confirmed_at is not None

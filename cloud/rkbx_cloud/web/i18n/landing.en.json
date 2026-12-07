@@ -105,5 +105,6 @@
  "\"Windows · Próximamente\"": "\"Windows · Coming soon\"",
  "textContent = \"Mi cuenta\"": "textContent = \"My account\"",
  "<li>Hasta ${hours} h por sesión</li><li>Audio sin pérdida (FLAC)</li>": "<li>Up to ${hours} h per session</li><li>Lossless audio (FLAC)</li>",
- "\"<li>Enlaces privados para compartir</li>\"": "\"<li>Private sharing links</li>\""
+ "\"<li>Enlaces privados para compartir</li>\"": "\"<li>Private sharing links</li>\"",
+ ">Soporte</a>": ">Support</a>"
 }

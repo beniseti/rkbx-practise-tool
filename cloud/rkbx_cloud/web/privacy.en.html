@@ -10,37 +10,71 @@
 <header class="top"><a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--accent)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--accent)"></i></span>{{BRAND}}</a>{{LANGS}}</header>
 <main class="legal">
 <section class="card">
-<p class="draft">DRAFT: this text is a template and must be reviewed by a lawyer before the service is opened.
-  Replace the text in square brackets.</p>
+<p class="draft">DRAFT: this text must be reviewed by a lawyer before the service is opened.
+  The controller's details in square brackets are still missing.</p>
 <h1>Privacy policy</h1>
-<p>Data controller: [NAME OR COMPANY NAME], [TAX ID (NIF)], [ADDRESS], [CONTACT EMAIL].</p>
+
+<h2>Data controller</h2>
+<p>[FULL NAME], Tax ID (NIF) [NIF], [ADDRESS]. Contact for anything related to your data:
+  <a href="mailto:soporte@mixreplay.com">soporte@mixreplay.com</a>.</p>
 
 <h2>What data we process</h2>
 <ul>
-  <li>Account: email and password (stored hashed with scrypt; never in plain text).</li>
+  <li>Account: email, password (stored hashed with scrypt; never in plain text), sign-up date, date you accepted the
+    terms and date you confirmed your email.</li>
   <li>Sessions you upload: audio, loaded tracks (title, artist, BPM, key), transitions, cuts and positions
-    of faders and equalisers.</li>
+    of faders, equalisers and effects.</li>
+  <li>Connected computers: the name the app gives your PC and a random identifier of the computer (for the 2-computer
+    limit).</li>
   <li>Payments: handled by Paddle.com; we only receive the subscription status and a customer identifier.
     We do not see or store your card details.</li>
-  <li>Minimal technical data: date of last use of each connection and visit counters for links. We do not use
-    advertising or analytics cookies; only the session cookie needed to sign in.</li>
+  <li>Minimal technical data: date of last use of each connection, visit counters for shared links and your IP address,
+    temporarily and in memory only, to stop abusive sign-in attempts.</li>
+  <li>Emails you send to support: the message and your address, so that we can reply.</li>
 </ul>
 
-<h2>Purpose and legal basis</h2>
-<p>To provide the service you subscribe to (performance of a contract) and to comply with legal obligations (invoicing).</p>
+<h2>Cookies</h2>
+<p>Only strictly necessary cookies: the session cookie to sign in to your account, the one that remembers the language
+  you choose and the one that lets you listen to a shared link after opening it. We do not use advertising or analytics
+  cookies.</p>
 
-<h2>Where it is stored</h2>
-<p>On servers in the European Union: [SERVER PROVIDER] and [STORAGE PROVIDER, e.g. Cloudflare R2
-  with EU jurisdiction]. Data processors: those providers and Paddle.com (payments).</p>
+<h2>Purposes and legal basis</h2>
+<ul>
+  <li>Providing the service you subscribe to: storing and showing your sessions, sharing links, managing your plan
+    (performance of a contract).</li>
+  <li>Confirming that the email address is yours, password recovery and telling you about changes to the service or
+    prices (performance of a contract).</li>
+  <li>Protecting the service against abuse and bots (legitimate interest).</li>
+  <li>Invoicing and legal obligations (legal obligation).</li>
+</ul>
+<p>We do not sell your data or use it for advertising. We do not make automated decisions that affect you.</p>
+
+<h2>Who else processes it (processors)</h2>
+<ul>
+  <li>Hetzner Online GmbH (Germany): server running the website and the database, in the European Union.</li>
+  <li>Cloudflare, Inc.: storage of the audio and session files (Cloudflare R2 with European Union jurisdiction), DNS
+    and receiving support emails.</li>
+  <li>Sendinblue SAS (Brevo, France): sending confirmation and password-recovery emails.</li>
+  <li>Paddle.com Market Ltd (United Kingdom): collects subscription payments as reseller (merchant of record). Paddle
+    processes your payment data as an independent controller under its own privacy policy.</li>
+</ul>
+<p>Where a provider processes data outside the European Economic Area, it does so with GDPR safeguards (an adequacy
+  decision, such as the one for the United Kingdom or the EU-US Data Privacy Framework, or standard contractual
+  clauses).</p>
 
 <h2>How long</h2>
-<p>For as long as you keep your account. If you delete a session or your account, its files are deleted. Sessions in excess after
-  downgrading are deleted after the grace period stated in the terms.</p>
+<ul>
+  <li>For as long as you keep your account. If you delete a session or your account, its files are deleted.</li>
+  <li>Accounts that do not confirm their email are deleted after 7 days.</li>
+  <li>Sessions in excess after downgrading are deleted after the grace period stated in the terms.</li>
+  <li>Paddle keeps billing data for as long as the law requires.</li>
+</ul>
 
 <h2>Your rights</h2>
 <p>You can download your data and delete your account from "My account". You can also exercise your rights of access,
-  rectification, erasure, objection, restriction and portability by writing to [EMAIL], and lodge a complaint with the
-  Agencia Española de Protección de Datos (AEPD, the Spanish Data Protection Authority; aepd.es).</p>
+  rectification, erasure, objection, restriction and portability by writing to
+  <a href="mailto:soporte@mixreplay.com">soporte@mixreplay.com</a>, and lodge a complaint with the Agencia Española de
+  Protección de Datos (AEPD, the Spanish Data Protection Authority; aepd.es).</p>
 </section>
 </main>
 </body>

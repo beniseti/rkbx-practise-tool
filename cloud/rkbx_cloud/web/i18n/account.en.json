@@ -76,5 +76,12 @@
  "\"Plan \" + ME.plan_label": "ME.plan_label + \" plan\"",
  "title=\"Los enlaces privados son de los planes de pago\">": "title=\"Private links are part of the paid plans\">",
  "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\"}": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\"}",
- ">Ver la web</a>": ">View the website</a>"
+ ">Ver la web</a>": ">View the website</a>",
+ "<h2>Confirma tu correo</h2>": "<h2>Confirm your email</h2>",
+ "Te hemos enviado un correo a <b id=\"confirmEmail\"></b> con un enlace para activar la cuenta. Hasta que lo abras\n      no puedes conectar la app, subir sesiones, contratar un plan ni compartir.": "We have sent an email to <b id=\"confirmEmail\"></b> with a link to activate your account. Until you open it\n      you cannot connect the app, upload sessions, buy a plan or share.",
+ "¿No llega? Mira en la carpeta de spam o pide otro.": "Not arrived? Check your spam folder or ask for another one.",
+ ">Reenviar el correo<": ">Resend the email<",
+ "'<span class=\"hint\">Confirma tu correo para contratar</span>'": "'<span class=\"hint\">Confirm your email to subscribe</span>'",
+ "title=\"Confirma tu correo para compartir\"": "title=\"Confirm your email to share\"",
+ "\"Correo enviado. Abre el enlace que te llegará en unos minutos.\"": "\"Email sent. Open the link that will arrive in a few minutes.\""
 }

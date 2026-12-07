@@ -296,7 +296,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     def api_plans():
         return {"plans": service.plans_public(s), "max_session_s": s.max_session_s,
                 "grace_days": s.grace_days, "max_app_devices": s.max_app_devices,
-                "download_url": s.download_url, "brand": s.brand_name}
+                "download_url": s.download_url, "brand": s.brand_name, "support_email": s.support_email}
 
     @app.post("/api/v1/auth/register")
     async def register(request: Request):
@@ -314,11 +314,64 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             if db.scalar(select(User).where(User.email == email)) is not None:
                 raise ServiceError(409, "Ya existe una cuenta con ese correo")
             user = User(email=email, password_hash=hash_password(password), terms_accepted_at=utcnow())
+            if not mail.enabled(s):          # sin correo no se puede confirmar: queda confirmada
+                user.email_confirmed_at = utcnow()
             db.add(user)
             db.commit()
-            resp = JSONResponse({"ok": True}, status_code=201)
+            if user.email_confirmed_at is None:
+                send_confirmation(db, user)
+            resp = JSONResponse({"ok": True, "confirm_email": user.email_confirmed_at is None}, status_code=201)
             set_login_cookie(resp, db, user)
             return resp
+
+    def send_confirmation(db, user: User) -> bool:
+        """Correo con el enlace para confirmar la cuenta (anula los enlaces anteriores)."""
+        for t in [x for x in user.tokens if x.kind == "confirm"]:
+            db.delete(t)
+        tok = new_token()
+        db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="confirm",
+                         expires_at=utcnow() + timedelta(days=s.unconfirmed_days)))
+        db.commit()
+        return mail.send(s, user.email, tr("Confirma tu cuenta de {brand}", brand=s.brand_name),
+                         tr("Hola:\n\nPara activar tu cuenta de {brand} abre este enlace (caduca en {days} días):\n\n"
+                            "{link}\n\nHasta entonces puedes entrar en la web, pero no conectar la app, subir sesiones "
+                            "ni contratar un plan. Si no has creado tú la cuenta, ignora este correo: se borrará "
+                            "sola.\n\nDudas: {support}",
+                            brand=s.brand_name, days=s.unconfirmed_days, support=s.support_email,
+                            link=f"{s.base_url}{i18n.url('/entrar')}?confirm={tok}"))
+
+    def require_confirmed(user: User) -> None:
+        if user.email_confirmed_at is None:
+            raise ServiceError(403, "Confirma tu correo antes de seguir: abre el enlace que te hemos enviado "
+                                    "(puedes pedir otro en «Mi cuenta»).", code="email_unconfirmed")
+
+    @app.post("/api/v1/auth/confirm")
+    async def confirm_email(request: Request):
+        limit(request, "auth", 20, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            row = db.scalar(select(AuthToken).where(
+                AuthToken.token_hash == token_hash(str(data.get("token") or "")), AuthToken.kind == "confirm"))
+            if row is None or aware(row.expires_at) < utcnow():
+                raise ServiceError(400, "El enlace ha caducado")
+            user = row.user
+            if user.email_confirmed_at is None:
+                user.email_confirmed_at = utcnow()
+            db.delete(row)
+            db.commit()
+            return {"ok": True}
+
+    @app.post("/api/v1/auth/confirm/resend")
+    def resend_confirmation(request: Request):
+        limit(request, "confirm", 3, 600)
+        with Session_() as db:
+            user = auth(request, db)
+            if user.email_confirmed_at is not None:
+                return {"ok": True, "confirmed": True}
+            if not send_confirmation(db, user):
+                raise ServiceError(503, "No se pudo enviar el correo. Inténtalo más tarde o escribe a {email}.",
+                                   params={"email": s.support_email})
+            return {"ok": True}
 
     def check_login(db, data: dict) -> User:
         email = str(data.get("email") or "").strip().lower()
@@ -345,6 +398,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         device = str(data.get("device_id") or "")[:64] or None
         with Session_() as db:
             user = check_login(db, data)
+            require_confirmed(user)
             apps = [t for t in user.tokens if t.kind == "app"]
             same = [t for t in apps if device and t.device_id == device]
             for t in same:                       # el mismo PC vuelve a entrar: no ocupa otro hueco
@@ -392,8 +446,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         limit(request, "auth", 10, 600)
         data = await body_json(request)
         if not mail.enabled(s):
-            raise ServiceError(503, "La recuperación por correo no está disponible: escribe al administrador para "
-                                    "restablecer la contraseña")
+            raise ServiceError(503, "La recuperación por correo no está disponible: escribe a {email} para "
+                                    "restablecer la contraseña", params={"email": s.support_email})
         email = str(data.get("email") or "").strip().lower()
         with Session_() as db:
             user = db.scalar(select(User).where(User.email == email))
@@ -404,8 +458,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 db.commit()
                 mail.send(s, email, tr("Restablecer la contraseña"),
                           tr("Para elegir una contraseña nueva abre este enlace (caduca en 1 hora):\n\n{link}\n\n"
-                            "Si no lo has pedido tú, ignora este correo.",
-                            link=f"{s.base_url}{i18n.url('/entrar')}?reset={tok}"))
+                            "Si no lo has pedido tú, ignora este correo.\n\nDudas: {support}",
+                            support=s.support_email, link=f"{s.base_url}{i18n.url('/entrar')}?reset={tok}"))
         return {"ok": True}     # misma respuesta exista o no la cuenta
 
     @app.post("/api/v1/auth/reset")
@@ -422,6 +476,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 raise ServiceError(400, "El enlace ha caducado")
             user = row.user
             user.password_hash = hash_password(new)
+            if user.email_confirmed_at is None:      # el enlace llegó a su correo: queda confirmado
+                user.email_confirmed_at = utcnow()
             for t in list(user.tokens):          # cierra todas las sesiones abiertas
                 db.delete(t)
             db.commit()
@@ -493,6 +549,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         data = await body_json(request)
         with Session_() as db:
             user = auth(request, db)
+            require_confirmed(user)
             return service.begin_upload(s, db, store, user, data)
 
     @app.post("/api/v1/sessions/{cs_id}/complete")
@@ -547,6 +604,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         with Session_() as db:
             user = auth(request, db)
             cs = own_session(db, user, cs_id)
+            require_confirmed(user)
             link = service.create_share(s, db, cs, data.get("days"), data.get("max_views"), data.get("note"))
             return JSONResponse(service.share_public(s, link), status_code=201)
 
@@ -595,6 +653,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         target = data.get("plan")
         with Session_() as db:
             user = auth(request, db)
+            require_confirmed(user)
             sub = active_sub(user)
             price = plans(s).get(target).paddle_price_id if target in (p for p in ORDER if p != FREE) else None
             if sub is None or not price or not s.paddle_api_key:
