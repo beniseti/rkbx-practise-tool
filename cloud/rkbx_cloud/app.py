@@ -111,7 +111,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         """Dirección tal como la ve el navegador (con ``/en`` si lo llevaba)."""
         return i18n.prefix() + request.url.path
 
-    def page(name: str, request: Request, status: int = 200, index: bool = False) -> HTMLResponse:
+    def page(name: str, request: Request, status: int = 200, index: bool = False,
+             noindex: bool = False) -> HTMLResponse:
         """Página de ``web/`` en el idioma de la petición (ver :mod:`.i18n`)."""
         src = WEB / name
         en_file = src.with_name(src.stem + ".en.html")
@@ -124,8 +125,12 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         if index:
             es_path = i18n.es_url(here(request))
             html = html.replace("</head>", i18n.hreflang_links(s.base_url, es_path) + "</head>", 1)
+        if noindex:      # textos legales con los datos del titular: fuera de los buscadores (usuario)
+            html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
         resp = HTMLResponse(html.replace("{{BRAND}}", escape(s.brand_name)), status_code=status)
         resp.headers["Content-Language"] = i18n.current()
+        if noindex:
+            resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         return resp
 
     def auth(request: Request, db, required: bool = True) -> User | None:
@@ -219,11 +224,11 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/terminos", response_class=HTMLResponse)
     def terms(request: Request):
-        return page("terms.html", request, index=True)
+        return page("terms.html", request, noindex=True)
 
     @app.get("/privacidad", response_class=HTMLResponse)
     def privacy(request: Request):
-        return page("privacy.html", request, index=True)
+        return page("privacy.html", request, noindex=True)
 
     @app.get("/lang/{code}")
     def choose_lang(code: str, next: str = "/"):

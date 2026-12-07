@@ -583,3 +583,13 @@ def test_old_database_gets_column(tmp_path):
     Session = make_sessionmaker(make_engine(f"sqlite:///{db}"))
     with Session() as s:
         assert s.get(User, "u1").email_confirmed_at is not None
+
+
+def test_legal_pages_not_indexed(env):
+    """Términos y privacidad llevan los datos del titular: fuera de los buscadores (pedido del usuario)."""
+    s, app, c = env
+    for path in ("/terminos", "/privacidad", "/en/terms", "/en/privacy"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert '<meta name="robots" content="noindex, nofollow">' in r.text and "hreflang" not in r.text
+    assert "noindex" not in c.get("/").text.split("</head>")[0]
