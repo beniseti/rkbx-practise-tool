@@ -289,7 +289,7 @@ class CalibrateDialog(QDialog):
         # --- qué calibrar: tabla deck × dato ---
         box = QGroupBox(tr("Qué calibrar"))
         bl = QVBoxLayout(box)
-        hint = QLabel(tr("Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina."))
+        hint = QLabel(tr("Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina. Lo que calibres en un deck se intenta también en los demás decks que falten (con unas pocas acciones)."))
         hint.setWordWrap(True)
         hint.setProperty("role", "dim")
         bl.addWidget(hint)

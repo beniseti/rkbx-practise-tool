@@ -340,9 +340,10 @@ EN: dict[str, str] = {
         "Your session has expired or was closed from the website. Please sign in again.",
     ("Hace más de 30 días que no se comprueba tu cuenta. Conéctate a internet y entra para seguir."):
         "Your account has not been checked for more than 30 days. Connect to the internet and sign in to continue.",
-    "Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina.":
+    "Marca la casilla de lo que quieras calibrar. «✓ calibrado» = ya está (si lo marcas, se sustituye); «falta» = todavía no. Cada dato se guarda en cuanto termina. Lo que calibres en un deck se intenta también en los demás decks que falten (con unas pocas acciones).":
         "Tick the box of what you want to calibrate. \u201c✓ calibrated\u201d = already done (ticking it replaces it); "
-        "\u201cmissing\u201d = not yet. Each item is saved as soon as it is finished.",
+        "\u201cmissing\u201d = not yet. Each item is saved as soon as it is finished. Whatever you calibrate on one deck "
+        "is also tried on the other decks that are missing (with just a few actions).",
     "✓ calibrado": "✓ calibrated",
     "Marcar lo que falta": "Tick what is missing",
     "Marca todo lo que aún no está calibrado (en todos los decks)": "Ticks everything not yet calibrated (on all decks)",
