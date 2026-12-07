@@ -105,20 +105,14 @@
   .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
   .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
   .dstat:empty { display: none; }
-  /* histórico de sesiones en un lateral (pantallas anchas); en el móvil, el desplegable */
-  #side { display: none; }
-  #side h2 { font: 700 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin: 2px 4px 10px; }
-  #sideList { display: flex; flex-direction: column; gap: 6px; }
-  #sideList button { text-align: left; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; width: 100%; }
-  #sideList button b { font: 700 13px var(--mono); }
-  #sideList button span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #sideList button.cur { border-color: var(--accent); background: rgba(var(--accent-rgb),.12); box-shadow: inset 3px 0 0 var(--accent); }
-  @media (min-width: 1000px) {
-    main.withside { grid-template-columns: 270px minmax(0, 1fr); align-items: start; }
-    main.withside #side { display: block; grid-column: 1; grid-row: 1 / span 4; position: sticky; top: 12px;
-                          max-height: calc(100vh - 24px); overflow-y: auto; }
-    main.withside > section, main.withside > #empty { grid-column: 2; }
-    body.withside #sessions { display: none; }
+  /* lista de acciones (eventos) en un lateral en pantallas anchas; en el móvil, debajo */
+  @media (min-width: 1100px) {
+    main { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+    main > #player, main > #empty { grid-column: 1; }
+    #listCard { grid-column: 2; grid-row: 1 / span 3; position: sticky; top: 12px;
+                max-height: calc(100vh - 24px); overflow-y: auto; padding-top: 0; }
+    #listCard thead th { position: sticky; top: 0; background: var(--panel); padding-top: 12px; z-index: 1; }
+    #listCard td { font-size: 13px; }
   }
   @media (max-width: 640px) { header, main { padding: 10px 16px; } #detail { height: 150px; }
     #mixer { gap: 8px; padding: 10px 6px; } .platter { flex-basis: 46%; }
@@ -134,7 +128,6 @@
   <span id="info"></span>
 </header>
 <main>
-  <aside class="card" id="side" aria-label="Histórico"><h2>Histórico</h2><div id="sideList"></div></aside>
   <div id="empty" class="card" hidden>Todavía no hay sesiones grabadas. Pulsa «Iniciar grabación» en la app.</div>
   <section class="card" id="player" hidden>
     <canvas id="overview" title="Toda la sesión: clic para ir a ese punto"></canvas>
@@ -265,11 +258,6 @@ async function loadList() {
   const list = await res.json();
   const sel = $("sessions");
   sel.innerHTML = "";
-  const side = $("sideList");
-  side.innerHTML = "";
-  const many = list.length > 1;
-  document.querySelector("main").classList.toggle("withside", many);
-  document.body.classList.toggle("withside", many);
   if (!list.length) { $("empty").hidden = false; return; }
   for (const s of list) {
     const o = document.createElement("option");
@@ -278,12 +266,6 @@ async function loadList() {
     o.textContent = `${d} · ${s.source || "—"} · ${s.transitions} trans.` +
       (s.has_audio ? ` · ${fmt(s.duration_s)}` : " · sin audio");
     sel.appendChild(o);
-    const b = document.createElement("button");
-    b.dataset.id = s.id;
-    b.innerHTML = `<b>${esc(d)}</b><span>${esc(o.textContent.slice(d.length + 3))}</span>`;
-    b.title = o.textContent;
-    b.onclick = () => { sel.value = s.id; loadSession(s.id); };
-    side.appendChild(b);
   }
   const want = new URLSearchParams(location.search).get("s");
   if (want && list.some((s) => s.id === want)) sel.value = want;
@@ -295,7 +277,6 @@ async function loadSession(id) {
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || res.status);
   S = await res.json();
   history.replaceState(null, "", `?s=${encodeURIComponent(id)}`);
-  for (const b of $("sideList").children) b.classList.toggle("cur", b.dataset.id === id);
   const a = S.audio || {};
   t0 = ms(a.started_at || S.started_at);
   duration = a.duration_s || Math.max(1, (ms(S.ended_at) - t0) / 1000) || 1;
@@ -583,7 +564,17 @@ function draw() {
   let cur = -1;
   events.forEach((e, i) => { if (show[e.kind] && e.t <= t + 0.05) cur = i; });
   for (const tr of $("events").children) tr.classList.toggle("current", Number(tr.dataset.i) === cur);
+  // en el lateral, la fila actual se mantiene a la vista (solo se desplaza la lista, no la página)
+  if (cur !== lastCur) {
+    lastCur = cur;
+    const box = $("listCard"), row = $("events").querySelector("tr.current");
+    if (row && box.scrollHeight > box.clientHeight + 4) {
+      const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop, h = box.clientHeight;
+      if (top < box.scrollTop + 40 || top > box.scrollTop + h - 60) box.scrollTop = Math.max(0, top - h / 3);
+    }
+  }
 }
+let lastCur = -1;
 
 const colorNote = (v) => v == null ? "" : v < 0.47 ? " graves" : v > 0.53 ? " agudos" : " apagado";
 function trackOnDeck(deck, t) {

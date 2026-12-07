@@ -44,6 +44,5 @@
   "`giro máximo desde el centro ${pct(c.depth_max)}`": "`furthest turn from centre ${pct(c.depth_max)}`",
   "\" graves\" : v > 0.53 ? \" agudos\" : \" apagado\"": "\" lows\" : v > 0.53 ? \" highs\" : \" off\"",
   "\"No se pudo cargar: \"": "\"Could not load: \"",
-  "Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.": "This session has no fader and EQ log: the mixer can't be shown.",
-  "aria-label=\"Histórico\"><h2>Histórico</h2>": "aria-label=\"History\"><h2>History</h2>"
+  "Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.": "This session has no fader and EQ log: the mixer can't be shown."
 }
