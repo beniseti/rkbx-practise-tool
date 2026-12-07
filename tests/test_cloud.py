@@ -591,5 +591,5 @@ def test_legal_pages_not_indexed(env):
     for path in ("/terminos", "/privacidad", "/en/terms", "/en/privacy"):
         r = c.get(path)
         assert r.status_code == 200 and r.headers["x-robots-tag"] == "noindex, nofollow"
-        assert '<meta name="robots" content="noindex, nofollow">' in r.text and "hreflang" not in r.text
+        assert '<meta name="robots" content="noindex, nofollow">' in r.text and 'rel="alternate"' not in r.text
     assert "noindex" not in c.get("/").text.split("</head>")[0]
