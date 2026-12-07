@@ -437,6 +437,7 @@ Comprobar la licencia de cada repositorio antes de reutilizar código. (Hasta ah
 
 - Claude Code se ejecuta en el mismo PC con Windows donde está Rekordbox.
 - Para la fase 3, el usuario tiene que tener Rekordbox abierto y hacer las acciones que se le pidan (cargar un tema, dar al play, mover un fader o un EQ). Pide cada acción de forma clara, una cada vez, y espera confirmación.
+- **Pedido del usuario: cuando se le pida algo, explicar cada comando u orden** (dónde se escribe, qué hace, qué debe salir): no se acuerda de ellos. Ej.: cómo abrir el monitor serie, qué hace `info`, dónde está «Mis tiras».
 - Antes de añadir una dependencia nueva, indicar cuál y por qué.
 - Ante cualquier duda de diseño no resuelta aquí, preguntar antes de decidir.
 - Mantener este archivo actualizado cuando se tomen decisiones nuevas.
