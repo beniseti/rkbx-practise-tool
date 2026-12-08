@@ -39,6 +39,10 @@ En los enumerados, al final se pueden nombrar más opciones (otro efecto, otro b
 lee el valor y lo añade a `labels`.
 Al final se buscan cadenas de punteros estáticas para cada dirección y se
 validan con una acción más.
+
+Con un **set fijo de temas** (`tracks.py`, elegido en la ventana de calibración) cada paso nombra el
+tema que hay que cargar; el BPM se busca con el valor exacto de cada tema a pitch 0 % y se comprueba
+moviendo el pitch sin escribir nada, y la ruta del tema se reconoce por su ruta ANLZ exacta.
 """
 
 from __future__ import annotations
@@ -56,6 +60,7 @@ import numpy as np
 from .memscan import (Candidates, Memory, approx, changed_scan, find_strings, finite, first_scan, read_values,
                       refine, snapshot)
 from .pointerscan import PointerMap, find_chains, find_chains_multi, resolve, to_hex
+from .tracks import CalTrack, TrackSet
 from ..paths import user_offsets_dir
 
 
@@ -552,8 +557,52 @@ def label_more(console: Console, mem: Memory, picks: list[tuple[int, str, dict]]
                 console.say(f"    valor {key} → «{name}»" + (f" (antes «{old}»)" if old and old != name else ""))
 
 
-def scan_track_path(console: Console, mem: Memory, deck: int, decks: int) -> list[int]:
+def _scan_track_path_known(console: Console, mem: Memory, deck: int, decks: int,
+                           ts: TrackSet) -> list[tuple[int, bool]]:
+    """Con el set de temas: la ruta del tema se reconoce por su ruta ANLZ exacta (la del tema
+    anterior, la del otro deck o la del tema elegido en el navegador se descartan solas)."""
+    a = ts.next(deck)
+    console.action(ts.load(deck, a))
+    pmap = PointerMap.build(mem)
+    slots: dict[int, bool] = {}
+    for addr, (text, utf16) in find_strings(mem, "USBANLZ").items():
+        if a.path_matches(text):
+            for slot in pmap.slots_pointing_to(addr):
+                slots[slot] = utf16
+    console.say(f"    {len(slots)} punteros a la ruta de análisis de {a.name}")
+    if not slots:
+        console.say(f"    ✗ No aparece la ruta de análisis de {a.name}: ¿está cargado en el deck {deck}?")
+        return []
+
+    def keep(track: CalTrack, why: str) -> None:
+        nonlocal slots
+        new = _slot_strings(mem, list(slots))
+        slots = {s: u for s, u in slots.items() if s in new and track.path_matches(new[s][0])}
+        console.say(f"    {why}: quedan {len(slots)}")
+
+    b = ts.next(deck)
+    console.action(ts.load(deck, b))
+    keep(b, f"con {b.name}")
+    other = 1 if deck != 1 else 2
+    if decks > 1 and slots:
+        console.action(ts.load(other, ts.next(other), f" (el deck {deck} no se toca)"))
+        keep(b, f"tras cargar un tema en el deck {other}")
+    if slots:
+        console.action(ts.load(deck, a, " otra vez"))
+        keep(a, f"con {a.name} otra vez")
+    return list(slots.items())
+
+
+def scan_track_path(console: Console, mem: Memory, deck: int, decks: int,
+                    tracks: TrackSet | None = None) -> list[tuple[int, bool]]:
     """Posiciones (slots) que contienen un puntero a la ruta ANLZ del tema del deck."""
+    if tracks is not None and tracks.has_paths:
+        found = _scan_track_path_known(console, mem, deck, decks, tracks)
+        if found:
+            return found
+        console.say("    Se busca como siempre, con temas cualesquiera.")
+    if tracks is not None:
+        tracks.forget(deck, 1 if deck != 1 else 2)
     console.action(f"Carga un tema en el deck {deck}")
     pmap = PointerMap.build(mem)
     strings = find_strings(mem, "USBANLZ")
@@ -674,7 +723,19 @@ MAX_STABLE_TARGETS = 400
 MAX_SAVED_CHAINS = 200
 
 
-def _stable_texts(field: str, deck: int, other: int) -> dict[str, str]:
+def _txt(value) -> str:
+    """Los textos que cargan un tema del set se crean al mostrarlos (apuntan qué hay en cada deck)."""
+    return value() if callable(value) else value
+
+
+def _stable_texts(field: str, deck: int, other: int, ts: TrackSet | None = None) -> dict:
+    if field == "position" and ts is not None:
+        texts = _stable_texts(field, deck, other)
+        texts["reload"] = lambda: ts.load(deck, ts.next(deck), ", reprodúcelo unos segundos, PAUSA y escribe "
+                                                             "el tiempo transcurrido que muestra el deck")
+        texts["other"] = lambda: ts.load(other, ts.next(other), ", dale al play unos segundos y páralo "
+                                                                f"(no toques el deck {deck})")
+        return texts
     if field == "bpm":
         reload = (f"Deck {deck}: carga OTRO tema en el deck {deck}, a ser posible con un BPM distinto, "
                   "y escribe el BPM que muestra el deck")
@@ -754,7 +815,7 @@ def _check_pool(console: Console, mem: Memory, pool: list, want: float, tol: flo
 
 def _ask_changed(console: Console, texts: dict, previous: float | None, min_change: float) -> float:
     """Pregunta el valor tras cambiar de tema; si es casi el de antes, pide otro (dos veces como mucho)."""
-    v = console.ask_float(texts["reload"])
+    v = console.ask_float(_txt(texts["reload"]))
     for _ in range(2):
         if previous is None or abs(v - previous) >= min_change:
             break
@@ -764,15 +825,15 @@ def _ask_changed(console: Console, texts: dict, previous: float | None, min_chan
 
 
 def _check_chains(console: Console, mem: Memory, pool: list, field: str, deck: int, other: int,
-                  cur: dict, reload_first: bool) -> list:
+                  cur: dict, reload_first: bool, ts: TrackSet | None = None) -> list:
     """Comprobación de las cadenas con acciones que mueven los objetos "de trabajo" de Rekordbox."""
-    texts = _stable_texts(field, deck, other)
+    texts = _stable_texts(field, deck, other, ts)
     tol = STABLE_TOL[field]
     if reload_first and pool:
         cur["v"] = _ask_changed(console, texts, cur["v"], MIN_CHANGE[field])
         pool = _check_pool(console, mem, pool, cur["v"], tol, f"tras cargar otro tema en el deck {deck}")
     if pool:
-        console.action(texts["other"])
+        console.action(_txt(texts["other"]))
         pool = _check_pool(console, mem, pool, cur["v"], tol, f"tras usar el deck {other}")
     if pool:
         cur["v"] = console.ask_float(texts["change"])
@@ -822,10 +883,18 @@ def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict |
 
 def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: Callable[[], PointerMap],
                 known: dict, previous: dict | None = None,
-                hints: list[list[int]] | None = None) -> list[tuple[list[int], str, dict]]:
+                hints: list[list[int]] | None = None,
+                tracks: TrackSet | None = None) -> list[tuple[list[int], str, dict]]:
     """BPM o posición de un deck: cadenas comprobadas, de la mejor a la peor (vacío = no encontrado)."""
     other = 2 if deck == 1 else 1
-    texts = _stable_texts(field, deck, other)
+    if field == "bpm" and tracks is not None:
+        ranked = _find_stable_bpm_known(console, mem, deck, get_pmap, known, previous, hints, tracks)
+        if ranked is not None:
+            return ranked
+        console.say("    Se sigue escribiendo el BPM que muestra el deck (con temas cualesquiera).")
+        tracks.forget(deck, other)
+        tracks = None
+    texts = _stable_texts(field, deck, other, tracks)
     tol = STABLE_TOL[field]
     scan = scan_bpm if field == "bpm" else scan_position
     groups, last = scan(console, mem, deck)
@@ -843,7 +912,7 @@ def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: 
     pool: list = []
     if kept:
         pool = _chain_pool(console, mem, get_pmap(), kept[:MAX_STABLE_TARGETS], texts["label"])
-        pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=False)
+        pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=False, ts=tracks)
     if not pool:
         console.say(f"    Ninguna dirección fija sirve: {texts['what']} debe de estar en un objeto que se crea "
                     "con cada tema. Se busca otra vez con el tema cargado ahora.")
@@ -851,7 +920,7 @@ def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: 
         targets = _stable_targets(mem, groups)[:MAX_STABLE_TARGETS]
         if targets:
             pool = _chain_pool(console, mem, get_pmap(), targets, texts["label"])
-            pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=True)
+            pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=True, ts=tracks)
     if not pool:
         console.say(f"    ✗ {texts['label']}: ninguna cadena de punteros sigue funcionando después de cambiar "
                     "de tema. Vuelve a intentarlo; si se repite, hay que buscar más hondo (línea de órdenes: "
@@ -859,6 +928,126 @@ def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: 
         return []
     ranked = rank_stable(pool, field, deck, known, previous, hints)
     console.say(f"    ✓ {texts['label']}: {len(ranked)} cadenas comprobadas; mejor: {to_hex(ranked[0][0])}")
+    return ranked
+
+
+# --- BPM con el set de temas (sin escribir valores) ---------------------------------------------
+ZERO_PITCH = " y deja el pitch/tempo en 0 % (tempo original; pulsa en el % para resetearlo)"
+MOVE_PITCH = "Deck {deck}: mueve un poco el slider de pitch/tempo (p. ej. a +3 %)"
+
+
+def _moved(v, x: float):
+    """El BPM cambió con el pitch (y sigue siendo un BPM de ese tema)."""
+    d = np.abs(np.asarray(v, dtype=np.float64) - x)
+    return (d >= 0.05) & (d <= 0.5 * x)
+
+
+def _bpm_scan_known(console: Console, mem: Memory, deck: int, ts: TrackSet,
+                    change_track: bool) -> list[tuple[Candidates, dict]] | None:
+    """Direcciones con el BPM del deck usando el set: el valor exacto del tema a pitch 0 %, el de
+    otro tema (`change_track`: caen las copias del anterior) y un movimiento del pitch (caen las que
+    guardan el BPM original del tema). None = el BPM del tema no aparece."""
+    t = None if change_track else ts.current(deck)
+    if t is None:
+        t = ts.next(deck)
+        console.action(ts.load(deck, t, ZERO_PITCH))
+    else:
+        console.action(f"Deck {deck}: deja el pitch/tempo en 0 % (tempo original; pulsa en el % para resetearlo)")
+    cands = [first_scan(mem, dt, approx(t.bpm, 0.06), save_as="a") for dt in ("f32", "f64")]
+    console.say("    " + ", ".join(_summary(c) for c in cands))
+    if not any(len(c) for c in cands):
+        console.say(f"    ✗ No aparece el BPM de {t.name} ({t.bpm:.2f}): ¿está cargado en el deck {deck} con el "
+                    "pitch/tempo a 0 %? Si el tema tiene BPM variable, elige otro en «Temas de calibración».")
+        return None
+    if change_track:
+        n0 = sum(len(c) for c in cands)
+        t = ts.next(deck)
+        console.action(ts.load(deck, t, " (con el pitch/tempo en 0 %)"))
+        cands = [refine(mem, c, lambda v, s, x=t.bpm: np.abs(v.astype(np.float64) - x) <= 0.06) for c in cands]
+        n = sum(len(c) for c in cands)
+        console.say(f"    {n} direcciones siguen teniendo el BPM con {t.name}"
+                    + (f"; se descartan {n0 - n} (copias del tema anterior)" if n < n0 else ""))
+        if not n:
+            return []
+    console.action(MOVE_PITCH.format(deck=deck))
+    cands = [refine(mem, c, lambda v, s, x=t.bpm: _moved(v, x)) for c in cands]
+    console.say(f"    {sum(len(c) for c in cands)} direcciones cambian con el pitch "
+                "(se descartan las que guardan el BPM original del tema)")
+    return [(c, {}) for c in cands if len(c)]
+
+
+def _pool_values(mem: Memory, pool: list) -> list[float | None]:
+    readers: dict[str, object] = {}
+    out: list[float | None] = []
+    for c, dt, extra in pool:
+        if dt not in readers:
+            readers[dt] = _raw_reader(mem, dt)
+        v = _num(readers[dt](to_hex(c)))  # type: ignore[operator]
+        out.append(None if v is None else v * float(extra.get("scale", 1.0) or 1.0))
+    return out
+
+
+def _keep_pool(console: Console, mem: Memory, pool: list, before: list, ok, why: str) -> tuple[list, list]:
+    """Cadenas cuyo valor nuevo cumple `ok(nuevo, anterior)`, y sus valores nuevos."""
+    now = _pool_values(mem, pool)
+    keep = [(p, v) for p, b, v in zip(pool, before, now) if v is not None and b is not None and ok(v, b)]
+    gone = len(pool) - len(keep)
+    console.say(f"    {why}: siguen {len(keep)} de {len(pool)} cadenas" + (f" (se descartan {gone})" if gone else ""))
+    return [p for p, _v in keep], [v for _p, v in keep]
+
+
+def _check_chains_known(console: Console, mem: Memory, pool: list, deck: int, other: int, ts: TrackSet) -> list:
+    """Cadenas del BPM con el set, sin escribir nada: (1) un tema en el otro deck y su pitch → no
+    cambia; (2) otro tema en este deck sin tocar el pitch → BPM del tema nuevo con el mismo pitch (o
+    sin pitch, si Rekordbox lo quita al cargar); (3) mover el pitch → cambia."""
+    if not pool:
+        return pool
+    vals = _pool_values(mem, pool)
+    console.action(ts.load(other, ts.next(other), f" y mueve un poco su pitch/tempo (no toques el deck {deck})"))
+    pool, vals = _keep_pool(console, mem, pool, vals, lambda v, b: abs(v - b) <= 0.06, f"tras usar el deck {other}")
+    if pool:
+        before = ts.current(deck)
+        t = ts.next(deck)
+        console.action(ts.load(deck, t, " (no toques el pitch/tempo)"))
+        ratio = t.bpm / before.bpm if before is not None else None
+        pool, vals = _keep_pool(
+            console, mem, pool, vals,
+            lambda v, b: abs(v - t.bpm) <= 0.06 or (ratio is not None and abs(v - b * ratio) <= 0.06),
+            f"tras cargar {t.name} en el deck {deck}")
+    if pool:
+        x = ts.current(deck).bpm
+        console.action(f"Deck {deck}: mueve otra vez el slider de pitch/tempo")
+        pool, vals = _keep_pool(console, mem, pool, vals, lambda v, b: abs(v - b) >= 0.05 and abs(v - x) <= 0.5 * x,
+                                "tras mover el pitch")
+    return pool
+
+
+def _find_stable_bpm_known(console: Console, mem: Memory, deck: int, get_pmap: Callable[[], PointerMap],
+                           known: dict, previous: dict | None, hints: list[list[int]] | None,
+                           ts: TrackSet) -> list[tuple[list[int], str, dict]] | None:
+    """`find_stable` del BPM con el set de temas. None = el BPM del set no aparece en memoria."""
+    other = 2 if deck == 1 else 1
+    pool: list = []
+    for change_track in (True, False):
+        groups = _bpm_scan_known(console, mem, deck, ts, change_track)
+        if groups is None:
+            return None                      # el BPM del tema no está en memoria: el set no sirve aquí
+        targets = _stable_targets(mem, groups)[:MAX_STABLE_TARGETS]
+        if targets:
+            pool = _chain_pool(console, mem, get_pmap(), targets, "BPM")
+            pool = _check_chains_known(console, mem, pool, deck, other, ts)
+        if pool:
+            break
+        if change_track:
+            console.say("    Ninguna dirección fija sirve: el BPM debe de estar en un objeto que se crea con cada "
+                        "tema. Se busca otra vez con el tema cargado ahora.")
+    if not pool:
+        console.say("    ✗ BPM: ninguna cadena de punteros sigue funcionando después de cambiar de tema. Vuelve a "
+                    "intentarlo; si se repite, hay que buscar más hondo (línea de órdenes: --depth 7 "
+                    "--max-offset 0x2000).")
+        return []
+    ranked = rank_stable(pool, "bpm", deck, known, previous, hints)
+    console.say(f"    ✓ BPM: {len(ranked)} cadenas comprobadas; mejor: {to_hex(ranked[0][0])}")
     return ranked
 
 
@@ -1055,7 +1244,7 @@ def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
 
 
 def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, cands: list[dict],
-                   nearby: tuple[str, dict] | None = None) -> dict | None:
+                   nearby: tuple[str, dict] | None = None, tracks: TrackSet | None = None) -> dict | None:
     """Comprueba con unas pocas acciones cuál de las candidatas lee de verdad (dato, deck).
 
     `nearby` = (versión, especificación) del mismo dato en una versión cercana de la misma serie
@@ -1083,7 +1272,32 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, 
         return readers[t](spec["chain"])  # type: ignore[operator]
 
     alive = list(cands)
-    if field == "track_path":
+    if field == "track_path" and tracks is not None and tracks.has_paths:
+        for _ in range(2):                       # dos temas del set: solo vale la ruta exacta de cada uno
+            t = tracks.next(deck)
+            console.action(tracks.load(deck, t))
+            alive = [c for c in alive if t.path_matches(read(c))]
+            if not alive:
+                break
+    elif field == "bpm" and tracks is not None:
+        def same(c, x):
+            v = _num(read(c))
+            return v is not None and abs(v * float(c.get("scale", 1.0) or 1.0) - x) <= 0.06
+        t = tracks.next(deck)
+        console.action(tracks.load(deck, t, ZERO_PITCH))
+        alive = [c for c in alive if same(c, t.bpm)]
+        if alive:
+            t = tracks.next(deck)
+            console.action(tracks.load(deck, t, " (con el pitch/tempo en 0 %)"))
+            alive = [c for c in alive if same(c, t.bpm)]
+        if alive:
+            console.action(MOVE_PITCH.format(deck=deck))
+            alive = [c for c in alive if _num(read(c)) is not None
+                     and bool(_moved(_num(read(c)) * float(c.get("scale", 1.0) or 1.0), t.bpm))]
+        alive = _strict_check(console, mem, field, deck, alive, None, near_chain, tracks)
+    elif field == "track_path":
+        if tracks is not None:
+            tracks.forget(deck)
         console.action(f"Carga un tema en el deck {deck}")
         first = {i: read(c) for i, c in enumerate(alive)}
         console.action(f"Carga OTRO tema distinto en el deck {deck}")
@@ -1107,7 +1321,7 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, 
                      if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.06]
             if not alive:
                 break
-        alive = _strict_check(console, mem, field, deck, alive, want, near_chain)
+        alive = _strict_check(console, mem, field, deck, alive, want, near_chain, tracks)
     elif field == "position":
         for n in range(2):
             text = (f"Deck {deck}: reproduce unos segundos, PAUSA y escribe el tiempo transcurrido que muestra el deck"
@@ -1117,7 +1331,7 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, 
                      if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.35]
             if not alive:
                 break
-        alive = _strict_check(console, mem, field, deck, alive, want, near_chain)
+        alive = _strict_check(console, mem, field, deck, alive, want, near_chain, tracks)
     elif field in FLAG_TEXTS:
         on_t, off_t = FLAG_TEXTS[field]
         for text, want_on in ((on_t, True), (off_t, False), (on_t, True)):
@@ -1161,15 +1375,18 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, 
     return alive[0]
 
 
-def _strict_check(console: Console, mem: Memory, field: str, deck: int, alive: list[dict], want: float,
-                  near_chain: list[str] | None) -> list[dict]:
+def _strict_check(console: Console, mem: Memory, field: str, deck: int, alive: list[dict], want: float | None,
+                  near_chain: list[str] | None, tracks: TrackSet | None = None) -> list[dict]:
     """BPM/posición con la cadena de otra versión: también tiene que aguantar otro tema y el otro deck
     (las deducidas de otro deck ya vienen de una cadena comprobada así)."""
     if near_chain is None or not any(list(c["chain"]) == near_chain for c in alive):
         return alive
     pool = [([int(x, 16) for x in c["chain"]], c["type"], c) for c in alive]
     other = 2 if deck == 1 else 1
-    pool = _check_chains(console, mem, pool, field, deck, other, {"v": want}, reload_first=True)
+    if field == "bpm" and tracks is not None:
+        pool = _check_chains_known(console, mem, pool, deck, other, tracks)
+    else:
+        pool = _check_chains(console, mem, pool, field, deck, other, {"v": want}, reload_first=True, ts=tracks)
     return [c for _chain, _dt, c in pool]
 
 
@@ -1204,13 +1421,17 @@ def nearby_from_dir(out_dir: Path, version: str) -> tuple[str, dict] | None:
 def run(mem: Memory, version: str, decks: list[int], fields: list[str], console: Console,
         out_dir: Path, plan: list[tuple[str, int | None]] | None = None,
         on_saved: Callable[[Path, list[Found]], None] | None = None,
-        nearby: tuple[str, dict] | None = None, find_nearby: bool = True) -> Path:
+        nearby: tuple[str, dict] | None = None, find_nearby: bool = True,
+        tracks: list[CalTrack] | None = None) -> Path:
     """Busca cada dato del plan y **lo guarda en cuanto termina** (decisión del usuario: no se pierde
     lo hecho si se cancela o falla después). Volver a calibrar un dato lo sustituye.
 
     `nearby` = (versión, datos de su <versión>.json) de una versión cercana de la misma serie (si no
     se da y `find_nearby`, se busca en `out_dir`): cada dato prueba primero la dirección de esa
-    versión con unas pocas acciones (decisión del usuario, diciembre 2026)."""
+    versión con unas pocas acciones (decisión del usuario, diciembre 2026).
+
+    `tracks` = set fijo de temas (`tracks.py`): cada paso nombra el tema que hay que cargar y el BPM
+    no se escribe."""
     plan = list(plan) if plan is not None else make_plan(decks, fields)
     console = _Tracked(console)
     out = out_dir / f"{version}.json"
@@ -1219,6 +1440,9 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
     max_deck = max(plan_decks or decks or [2])
     state: dict = {"pmap": None, "pmap_epoch": -1, "found": [], "known": load_known(out)}
     console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {plan_decks or decks}")
+    ts = TrackSet(tracks) if tracks else None
+    if ts is not None:
+        console.say(f"Temas de calibración: {ts.describe()}. Tenlos a mano (por ejemplo, en una playlist).")
     if nearby is None and find_nearby:
         nearby = nearby_from_dir(out_dir, version)
     near_known: dict = {}
@@ -1340,12 +1564,13 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         near = near_known.get((field, deck))
         if (deck is not None and field in DEDUCIBLE) or (deck is None and field in NEARBY_GLOBALS and near):
             cands = deduce_candidates(field, deck, state["known"]) if deck is not None else []
-            spec = verify_deduced(console, mem, field, deck, cands, nearby=(nearby[0], near) if near else None)
+            spec = verify_deduced(console, mem, field, deck, cands, nearby=(nearby[0], near) if near else None,
+                                  tracks=ts)
             if spec is not None:
                 commit_spec(field, deck, spec)
                 continue
         if field == "track_path":
-            slots = scan_track_path(console, mem, deck, max_deck)
+            slots = scan_track_path(console, mem, deck, max_deck, tracks=ts)
             if slots:
                 sl, utf16 = slots[0]
                 items.append(Found("track_path", deck, sl, "ptr_utf16" if utf16 else "ptr_utf8", {"max_len": 512}))
@@ -1353,7 +1578,7 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             previous = load_candidates(cand_path).get(cand_key(field, deck))
             hints = [[int(x, 16) for x in near["chain"]]] if near else None
             commit_ranked(field, deck, find_stable(console, mem, field, deck, get_pmap, state["known"], previous,
-                                                   hints))
+                                                   hints, tracks=ts))
             continue
         elif field == "fader":
             cands, _extra = scan_range_control(
@@ -1484,7 +1709,7 @@ def meta_of(cand: dict, chain: list[str]) -> dict:
                                                                "extra": cand.get("extra", {})}
 
 
-def recheck_one(console: Console, mem: Memory, cand: dict) -> list[list[str]]:
+def recheck_one(console: Console, mem: Memory, cand: dict, tracks: TrackSet | None = None) -> list[list[str]]:
     """Guía unas acciones y devuelve las cadenas que siguen leyendo valores correctos."""
     field, deck = cand["field"], cand["deck"]
     chains: list[list[str]] = cand["chains"]
@@ -1521,6 +1746,19 @@ def recheck_one(console: Console, mem: Memory, cand: dict) -> list[list[str]]:
                 keep.append(c)
             chains = keep
             console.say(f"    quedan {len(chains)}")
+    elif field == "bpm" and tracks is not None:
+        a = tracks.next(d)
+        console.action(tracks.load(d, a, ZERO_PITCH))
+        chains = _filter(chains, read, lambda v: _num(v) is not None and abs(_num(v) - a.bpm) <= 0.06)
+        console.action(MOVE_PITCH.format(deck=d))
+        chains = _filter(chains, read, lambda v: _num(v) is not None and bool(_moved(_num(v), a.bpm)))
+        before = {tuple(c): _num(read(c)) for c in chains}
+        b = tracks.next(d)
+        console.action(tracks.load(d, b, " (no toques el pitch/tempo)"))
+        chains = [c for c in chains if _num(read(c)) is not None
+                  and (abs(_num(read(c)) - b.bpm) <= 0.06
+                       or abs(_num(read(c)) - before[tuple(c)] * b.bpm / a.bpm) <= 0.06)]
+        console.say(f"    quedan {len(chains)}")
     elif field == "bpm":
         for i in range(2):
             b = console.ask_float(f"Deck {d}: mueve el pitch y escribe el BPM que muestra ({i + 1}/2)")
@@ -1533,7 +1771,15 @@ def recheck_one(console: Console, mem: Memory, cand: dict) -> list[list[str]]:
             chains = _filter(chains, read, lambda v, t=t: _num(v) is not None
                              and abs(_num(v) * scale - t) <= 0.15)
             console.say(f"    quedan {len(chains)}")
+    elif field == "track_path" and tracks is not None and tracks.has_paths:
+        for _ in range(2):
+            t = tracks.next(d)
+            console.action(tracks.load(d, t))
+            chains = [c for c in chains if t.path_matches(read(c))]
+        console.say(f"    quedan {len(chains)}")
     elif field == "track_path":
+        if tracks is not None:
+            tracks.forget(d)
         console.action(f"Carga un tema en el deck {d}")
         before = {tuple(c): read(c) for c in chains}
         console.action(f"Carga OTRO tema distinto en el deck {d}")
@@ -1601,7 +1847,7 @@ def _recheck_enum(console: Console, cand: dict, chains: list[list[str]], read) -
 
 
 def recheck(console: Console, mem: Memory, version: str, out_dir: Path,
-            only: list[str] | None, decks: list[int] | None) -> None:
+            only: list[str] | None, decks: list[int] | None, tracks: list[CalTrack] | None = None) -> None:
     cpath = candidates_path(out_dir, version)
     cands = load_candidates(cpath)
     if not cands:
@@ -1610,12 +1856,13 @@ def recheck(console: Console, mem: Memory, version: str, out_dir: Path,
     updated: dict[str, dict] = {}
     found: list[Found] = []
     best: dict[tuple, list[int]] = {}
+    ts = TrackSet(tracks) if tracks else None
     for key, cand in cands.items():
         if only and cand["field"] not in only:
             continue
         if decks and cand["deck"] is not None and cand["deck"] not in decks:
             continue
-        survivors = recheck_one(console, mem, cand)
+        survivors = recheck_one(console, mem, cand, ts)
         if not survivors:
             console.say(f"    ✗ {key}: ninguna cadena sobrevive. Vuelve a ejecutar el asistente para "
                         f"este campo (--fields {cand['field']}).")
@@ -1764,6 +2011,16 @@ def check_signatures(console: Console, mem: Memory, version: str, out_dir: Path,
     return ok
 
 
+def configured_tracks() -> list[CalTrack]:
+    """Temas de calibración guardados por la app (config.local.json); vacío si no hay."""
+    try:
+        from ..config import load_config
+        from .tracks import from_config
+        return from_config(load_config().rekordbox.calibration_tracks)
+    except Exception:  # noqa: BLE001 - sin configuración se calibra con temas cualesquiera
+        return []
+
+
 def main(argv: list[str] | None = None) -> int:
     from rkbx_practice.memory.offsets import normalize_version
     from .memscan import WinProcessMemory
@@ -1802,6 +2059,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Firmas alternativas por campo (por defecto 3)")
     p.add_argument("--test-signatures", action="store_true",
                    help="Resuelve signatures.json con Rekordbox abierto y lo compara con el archivo de offsets")
+    p.add_argument("--no-fixed-tracks", action="store_true",
+                   help="No usar los temas de calibración elegidos en la app (rekordbox.calibration_tracks)")
     p.add_argument("--no-nearby", action="store_true",
                    help="No probar primero las direcciones de una versión cercana de la misma serie")
     args = p.parse_args(argv)
@@ -1838,9 +2097,11 @@ def main(argv: list[str] | None = None) -> int:
                                     args.alternatives) else 1
     if args.test_signatures:
         return 0 if check_signatures(console, mem, version, Path(args.out_dir), args.from_file) else 1
+    tracks = [] if args.no_fixed_tracks else configured_tracks()
     if args.recheck:
         only = None if args.fields == ALL_FIELDS else fields
-        recheck(console, mem, version, Path(args.out_dir), only, args.decks)
+        recheck(console, mem, version, Path(args.out_dir), only, args.decks, tracks=tracks)
         return 0
-    run(mem, version, args.decks, fields, console, Path(args.out_dir), find_nearby=not args.no_nearby)
+    run(mem, version, args.decks, fields, console, Path(args.out_dir), find_nearby=not args.no_nearby,
+        tracks=tracks)
     return 0

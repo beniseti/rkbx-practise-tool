@@ -60,7 +60,7 @@ class FakeRekordbox:
         self.str_next += (len(data) + 15) // 16 * 16
         return addr
 
-    def load(self, n, addr=None):
+    def load(self, n, addr=None, text=None):
         """Carga un tema (nuevo, o el de `addr`). Como Rekordbox, guarda también el ANTERIOR (+0x48).
 
         Cada carga crea además un objeto "del tema" con COPIAS del BPM (+0x10) y la posición (+0x18):
@@ -75,7 +75,9 @@ class FakeRekordbox:
         self.m.write_ptr(HEAP + 0x1000 * n + 0x58, obj)
         self.m.write_ptr(BASE + 0x6100, obj)
         self.state[n]["pos"] = 0.0
-        if addr is None:
+        if text is not None:                     # un tema concreto (set de calibración): ruta nueva en memoria
+            addr = self._new_string(text)
+        elif addr is None:
             self.loads += 1
             path = f"C:/share/PIONEER/USBANLZ/{self.loads:03x}/track{self.loads}/ANLZ0000.DAT"
             addr = self._new_string(path)
@@ -557,3 +559,150 @@ def test_rank_stable_prefers_nearby_offsets():
     assert rank_stable(pool, "bpm", 1, {}, None)[0][0] == [0x5000, 0x10, 0x20]
     hints = [[0x58d38c8, 0x18, 0x2b0, 0x1a0]]                             # solo cambia la dirección del módulo
     assert rank_stable(pool, "bpm", 1, {}, None, hints)[0][0] == [0x5800, 0x18, 0x2b0, 0x1a0]
+
+
+# --- Set fijo de temas para calibrar ------------------------------------------------------------
+from rkbx_practice.offset_detect.tracks import CalTrack, TrackSet, from_config, problem  # noqa: E402
+
+SET = [CalTrack("Alpha", "DJ A", 124.0, "pioneer/usbanlz/p001/0000aaaa", "1"),
+       CalTrack("Beta", "DJ B", 128.0, "pioneer/usbanlz/p002/0000bbbb", "2"),
+       CalTrack("Gamma", "", 131.5, "pioneer/usbanlz/p003/0000cccc", "3")]
+
+
+class TrackConsole(ScriptedConsole):
+    """El usuario carga el tema del set que se le nombra; el BPM del deck = BPM del tema × pitch."""
+
+    def __init__(self, rb, tracks=SET):
+        super().__init__(rb)
+        self.by_name = {t.name: t for t in tracks}
+        self.pitch = {1: 1.0, 2: 1.0}
+        self.cur = {}
+        self.asked = []
+
+    def _bpm(self, n):
+        if n in self.cur:
+            self.rb.state[n]["bpm"] = round(self.cur[n].bpm * self.pitch[n], 2)
+
+    def _load_named(self, text):
+        m = re.search(r"Carga («.+?») en el deck (\d)", text)
+        if not m:
+            return None
+        t, n = self.by_name[m.group(1)], int(m.group(2))
+        folder = t.anlz.split("usbanlz/")[1].upper()
+        self.rb.load(n, text=f"C:/share/PIONEER/USBANLZ/{folder}/ANLZ0000.DAT")
+        self.cur[n] = t
+        if "0 %" in text:
+            self.pitch[n] = 1.0
+        if "mueve" in text and "pitch" in text:
+            self.pitch[n] = round(self.pitch[n] + self.rb.rng.uniform(0.02, 0.05), 4)
+            self.rb.last_touched = n
+        self._bpm(n)
+        if "play" in text:
+            self.rb.state[n]["pos"] += 4.0
+        return n
+
+    def action(self, text):
+        if self._load_named(text) is not None:
+            self.rb.flush()
+            return
+        t = text.lower()
+        if "pitch" in t:
+            n = self._deck(t)
+            self.pitch[n] = 1.0 if "0 %" in t and "deja" in t else round(
+                self.pitch[n] + self.rb.rng.uniform(0.02, 0.05), 4)
+            self.rb.last_touched = n
+            self._bpm(n)
+            self.rb.flush()
+            return
+        super().action(text)
+
+    def ask_float(self, text):
+        self.asked.append(text)
+        if self._load_named(text) is not None:
+            self.rb.flush()
+            text = text.split(",", 1)[1]            # «…, reprodúcelo unos segundos, PAUSA y escribe el tiempo…»
+        return super().ask_float(text)
+
+
+def test_track_set_rules():
+    assert problem(SET) is None and problem(SET[:2]) is None
+    assert "entre 2 y 3" in problem(SET[:1])
+    assert "BPM distintos" in problem([SET[0], CalTrack("Otra", "", 124.5)])
+    assert "no tiene BPM" in problem([SET[0], CalTrack("Sin analizar")])
+    assert from_config([t.to_dict() for t in SET]) == SET
+    assert from_config([SET[0].to_dict(), {"title": "x", "bpm": 124.2}]) == []      # no sirve → sin set
+    ts = TrackSet(SET)
+    assert ts.next(1) == SET[0]
+    ts.load(1, SET[0])
+    ts.load(2, SET[1])
+    assert ts.next(1) == SET[2] and ts.next(2) == SET[2]
+    assert SET[1].path_matches("C:\\x\\PIONEER\\USBANLZ\\P002\\0000BBBB\\ANLZ0000.EXT")
+
+
+def test_fixed_tracks_find_bpm_without_typing(tmp_path):
+    """Pedido del usuario: con el set fijo, el BPM se busca con el valor de cada tema y no se escribe
+    nada; la ruta del tema se reconoce por su ruta de análisis exacta."""
+    rb = FakeRekordbox(seed=31)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = TrackConsole(rb)
+    out = run(mem, "7.3.5", [1], ["track_path", "bpm"], console, tmp_path, tracks=SET)
+    d1 = json.loads(out.read_text())["decks"]["1"]
+    assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
+    assert d1["track_path"]["chain"] == ["0x5000", "0x10", "0x40"]
+    assert not any("bpm" in q.lower() for q in console.asked)              # no se escribió ningún BPM
+    assert any("copias del tema anterior" in line for line in console.log)
+    assert any("se descartan" in line and "usar el deck 2" in line for line in console.log)
+    rb.load(2)
+    rb.state[2]["bpm"], rb.last_touched = 99.0, 2
+    rb.flush()
+    d = DeckReader(rb.m, OffsetTable.from_dict(json.loads(out.read_text())), decks=1).read().decks[0]
+    assert abs(d.bpm - rb.state[1]["bpm"]) < 1e-3 and "USBANLZ" in d.track_path
+
+
+def test_fixed_tracks_bpm_in_object_created_with_each_track(tmp_path):
+    rb = FakeRekordbox(seed=32)
+    rb.values_in_deck = False
+    rb.flush()
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = TrackConsole(rb)
+    out = run(mem, "7.3.6", [1], ["bpm", "position"], console, tmp_path, tracks=SET)
+    d1 = json.loads(out.read_text())["decks"]["1"]
+    assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x58", "0x10"]
+    assert d1["position"]["chain"] == ["0x5000", "0x10", "0x58", "0x18"]
+    assert not any("bpm" in q.lower() for q in console.asked)
+    assert any("«" in q for q in console.asked)                            # la posición nombra el tema
+
+
+def test_fixed_tracks_not_found_falls_back_to_typing(tmp_path):
+    """Si el BPM del tema no aparece (pitch movido, BPM variable…), se sigue escribiendo el BPM."""
+    rb = FakeRekordbox(seed=33)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    wrong = [CalTrack("Alpha", "DJ A", 90.0, SET[0].anlz), CalTrack("Beta", "DJ B", 95.0, SET[1].anlz)]
+
+    class Liar(TrackConsole):                    # el deck no muestra el BPM de la biblioteca
+        def _bpm(self, n):
+            self.rb.state[n]["bpm"] = round(self.rb.rng.uniform(118, 135), 2)
+
+    console = Liar(rb, wrong)
+    out = run(mem, "7.3.7", [1], ["bpm"], console, tmp_path, tracks=wrong)
+    assert json.loads(out.read_text())["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
+    assert any("No aparece el BPM" in line for line in console.log)
+    assert any("bpm" in q.lower() for q in console.asked)
+
+
+def test_fixed_tracks_in_deduction_and_recheck(tmp_path):
+    from rkbx_practice.offset_detect.wizard import candidates_path, load_candidates, recheck
+    rb = FakeRekordbox(seed=34)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    run(mem, "7.3.8", [1], ["track_path", "bpm"], TrackConsole(rb), tmp_path, tracks=SET)
+    console = TrackConsole(rb)
+    run(mem, "7.3.8", [], [], console, tmp_path, plan=[("track_path", 2), ("bpm", 2)], tracks=SET)
+    d2 = json.loads((tmp_path / "7.3.8.json").read_text())["decks"]["2"]
+    assert d2["bpm"]["chain"] == ["0x5000", "0x20", "0x20"] and d2["track_path"]["chain"] == ["0x5000", "0x20", "0x40"]
+    assert sum("encontrada por deducción" in line for line in console.log) == 2
+    assert not console.asked
+    console = TrackConsole(rb)
+    recheck(console, mem, "7.3.8", tmp_path, ["bpm", "track_path"], [1, 2], tracks=SET)
+    cands = load_candidates(candidates_path(tmp_path, "7.3.8"))
+    assert cands["bpm:1"]["chains"][0] == ["0x5000", "0x10", "0x20"]
+    assert not console.asked

@@ -230,3 +230,82 @@ def test_poller_reconnect_reloads_source():
     p.step()                     # cierra la fuente y vuelve a conectar (offsets recargados)
     assert not made[0].connected and "Recargando offsets…" in statuses
     assert len(made) == 2 and made[1].connected
+
+
+def test_step_picture_follows_the_wizard(env):
+    """Pedido del usuario: el paso se ve dibujado (el control en la posición pedida), no solo en texto."""
+    cfg, rb, mem, _user_dir, _cfg_dir = env
+    dlg = _dialog(cfg, rb, mem)
+    pictures = []
+    dlg.step_shown.connect(lambda kind, text: pictures.append(dlg.picture.visual))
+    seen, result, loop = _drive(dlg, ScriptedConsole(rb))
+    dlg.set_selection([("fader", 1)])
+    dlg.start()
+    loop.exec()
+    assert result == ["done"]
+    assert pictures and all(v is not None for v in pictures)
+    assert {(v.kind, v.target) for v in pictures} >= {("fader", 1.0), ("fader", 0.0), ("fader", 0.5)}
+    assert dlg.picture.isHidden()                 # al terminar, sin dibujo
+    from rkbx_practice.ui.step_picture import caption
+    assert caption(pictures[0]).startswith("Fader del deck 1")
+    dlg.picture.show_step(pictures[0])
+    dlg.picture.grab()                            # se pinta sin errores
+    dlg.done(0)
+
+
+def test_choose_calibration_tracks(env, library, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDialogButtonBox
+    from rkbx_practice.ui.cal_tracks_dialog import CalTracksDialog
+    cfg, rb, mem, _user_dir, _cfg_dir = env
+    cfg.source_path = tmp_path / "config" / "config.json"
+    dlg = _dialog(cfg, rb, mem, library=library)
+    assert dlg.tracks_btn.isEnabled() and not dlg.tracks_clear_btn.isEnabled()
+    assert "Sin temas fijos" in dlg.tracks_label.text()
+
+    pick = CalTracksDialog(library, [], dlg)
+    ok = pick.buttons.button(QDialogButtonBox.Ok)
+    assert not ok.isEnabled()
+    pick.search.setText("o")
+    rows = [pick.table.item(r, 0) for r in range(pick.table.rowCount())]
+    bpms = {}
+    for it in rows:                               # tres temas con BPM distintos
+        t = pick.by_id[it.data(Qt.UserRole)]
+        if all(abs(t.bpm - b) >= 1 for b in bpms.values()):
+            bpms[t.id] = t.bpm
+            it.setCheckState(Qt.Checked)
+        if len(bpms) == 3:
+            break
+    assert len(pick.result_tracks()) == 3 and ok.isEnabled()
+    extra = next(it for it in (pick.table.item(r, 0) for r in range(pick.table.rowCount()))
+                 if it.data(Qt.UserRole) not in bpms)
+    extra.setCheckState(Qt.Checked)                       # un cuarto: no se deja
+    assert len(pick.result_tracks()) == 3 and "Como mucho" in pick.problem_label.text()
+
+    dlg.set_tracks(pick.result_tracks())
+    saved = json.loads((tmp_path / "config" / "config.local.json").read_text())
+    assert [t["id"] for t in saved["rekordbox"]["calibration_tracks"]] == list(bpms)
+    assert "Se usan" in dlg.tracks_label.text() and dlg.tracks_clear_btn.isEnabled()
+    assert all(t.anlz.startswith("pioneer/usbanlz/") for t in dlg.calibration_tracks()
+               if library.track(t.id).analysis_path)
+    dlg.set_tracks([])
+    assert dlg.calibration_tracks() == [] and "Sin temas fijos" in dlg.tracks_label.text()
+    dlg.done(0)
+
+
+def test_calibration_uses_the_fixed_tracks(env):
+    """Con el set elegido, la ventana se lo pasa al asistente: se nombra el tema y no se escribe el BPM."""
+    from tests.test_offset_detect import SET, TrackConsole
+    cfg, rb, mem, user_dir, _cfg_dir = env
+    cfg.rekordbox.calibration_tracks = [t.to_dict() for t in SET]
+    dlg = _dialog(cfg, rb, mem)
+    script = TrackConsole(rb)
+    seen, result, loop = _drive(dlg, script)
+    dlg.set_selection([("track_path", 1), ("bpm", 1)])
+    dlg.start()
+    loop.exec()
+    assert result == ["done"], dlg.log_view.toPlainText()[-2000:]
+    out = json.loads((user_dir / f"{VERSION}.json").read_text())
+    assert out["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
+    assert any("«Alpha — DJ A»" in s for s in seen) and not script.asked
+    dlg.done(0)

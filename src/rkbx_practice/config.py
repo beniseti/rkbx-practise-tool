@@ -33,6 +33,8 @@ class RekordboxConfig:
     use_signatures: bool = True
     use_nearby_versions: bool = True      # sin offsets de la versión: probar los de la 7.x.y más cercana
     disable_field_after: int = 100        # lecturas imposibles seguidas antes de desactivar un dato
+    # Set fijo de temas para calibrar (lo elige la ventana de calibración; offset_detect/tracks.py)
+    calibration_tracks: list = field(default_factory=list)
 
 
 @dataclass

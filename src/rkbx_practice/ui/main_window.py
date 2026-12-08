@@ -976,7 +976,8 @@ class MainWindow(QMainWindow):
             return
         from .calibrate_dialog import CalibrateDialog
         # Al guardar, la lectura en vivo se reconecta y carga los offsets nuevos.
-        CalibrateDialog(self.cfg, self, on_saved=lambda _p: self.ctl.reconnect_live()).exec()
+        CalibrateDialog(self.cfg, self, on_saved=lambda _p: self.ctl.reconnect_live(),
+                        library=getattr(self.ctl, "library", None)).exec()
 
     def show_history(self) -> None:
         HistoryDialog(self.cfg, self, open_review=self.ctl.open_review).exec()

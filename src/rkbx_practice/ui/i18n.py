@@ -360,6 +360,70 @@ EN: dict[str, str] = {
     "EQ agudos (HI)": "EQ high (HI)",
     "EQ medios (MID)": "EQ mid (MID)",
     "EQ graves (LOW)": "EQ low (LOW)",
+    # Calibración: temas fijos y dibujo de cada paso
+    "Los temas deben tener BPM distintos (al menos 1 BPM de diferencia).":
+        "The tracks must have different BPMs (at least 1 BPM apart).",
+    "Elige entre 2 y 3 temas.": "Choose 2 or 3 tracks.",
+    "{name} no tiene BPM (analízalo en Rekordbox).": "{name} has no BPM (analyse it in Rekordbox).",
+    "Temas de calibración": "Calibration tracks",
+    "Elige 2 o 3 temas ya analizados, con BPM fijo y distintos entre sí (al menos 1 BPM de diferencia). "
+    "Tenlos a mano, por ejemplo en una playlist: el asistente te dirá cuál cargar en cada paso y no "
+    "tendrás que escribir el BPM.":
+        "Choose 2 or 3 analysed tracks with a fixed BPM, each with a different BPM (at least 1 BPM apart). "
+        "Keep them handy, for example in a playlist: the assistant will tell you which one to load at each "
+        "step and you won't need to type the BPM.",
+    "Buscar por título o artista…": "Search by title or artist…",
+    "Algún tema no tiene ruta de análisis: la ruta del tema se calibrará como siempre.":
+        "A track has no analysis path: the track path will be calibrated the usual way.",
+    "Título": "Title",
+    "Artista": "Artist",
+    "Elegidos: {list}": "Chosen: {list}",
+    "Aún no has elegido ningún tema.": "You haven't chosen any tracks yet.",
+    "Como mucho {n} temas: quita uno antes.": "{n} tracks at most: remove one first.",
+    "Elegir temas…": "Choose tracks…",
+    "Se usan {list}. El asistente te dirá cuál cargar en cada paso y no tendrás que escribir el BPM.":
+        "Using {list}. The assistant will tell you which one to load at each step and you won't need to "
+        "type the BPM.",
+    "Sin temas fijos: el asistente te pedirá cargar temas cualesquiera y escribir su BPM. Elige 2 o 3 "
+    "temas con BPM distintos para no tener que escribirlo.":
+        "No fixed tracks: the assistant will ask you to load any tracks and type their BPM. Choose 2 or 3 "
+        "tracks with different BPMs so you don't have to type it.",
+    "Abre la calibración desde la ventana principal, con la biblioteca cargada, para elegir los temas.":
+        "Open calibration from the main window, with the library loaded, to choose the tracks.",
+    "{knob} del deck {n}: {pos}": "{knob} deck {n}: {pos}",
+    "Tempo del deck {n}: 0 %": "Deck {n} tempo: 0 %",
+    "Deck {n} ← {what}": "Deck {n} ← {what}",
+    "Deck {n}: ▶ unos segundos y luego ⏸": "Deck {n}: ▶ for a few seconds, then ⏸",
+    "Deck {n}: MASTER": "Deck {n}: MASTER",
+    "tempo a 0 %": "tempo at 0 %",
+    "mueve el tempo": "move the tempo",
+    "no toques el tempo": "don't touch the tempo",
+    "▶ play y ⏸": "▶ play and ⏸",
+    "escribe el BPM": "type the BPM",
+    "escribe el tiempo": "type the time",
+    "no toques el otro deck": "don't touch the other deck",
+    "Fader del deck {n}: {pos}": "Deck {n} fader: {pos}",
+    "Crossfader: {pos}": "Crossfader: {pos}",
+    "Beat FX LEVEL/DEPTH: {pos}": "Beat FX LEVEL/DEPTH: {pos}",
+    "Tempo del deck {n}: muévelo un poco (p. ej. +3 %)": "Deck {n} tempo: move it a little (e.g. +3 %)",
+    "Beat FX: encendido": "Beat FX: on",
+    "Beat FX: apagado": "Beat FX: off",
+    "Pulsa uno y escribe su nombre": "Press one and type its name",
+    "Elige «{name}»": "Choose \u201c{name}\u201d",
+    "Escribe el BPM que muestra el deck {n}": "Type the BPM shown on deck {n}",
+    "Escribe el tiempo que muestra el deck {n}": "Type the time shown on deck {n}",
+    "un tema": "a track",
+    "OTRO tema": "ANOTHER track",
+    "el PRIMER tema": "the FIRST track",
+    "TIEMPO": "TIME",
+    "arriba del todo": "all the way up",
+    "abajo del todo": "all the way down",
+    "a la mitad": "halfway",
+    "al máximo": "to maximum",
+    "al mínimo": "to minimum",
+    "en el centro": "in the centre",
+    "a la derecha (B)": "to the right (B)",
+    "a la izquierda (A)": "to the left (A)",
 }
 
 

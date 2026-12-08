@@ -211,6 +211,12 @@ Al calibrar una versión nueva, cada dato prueba primero la dirección de esa ve
 cercana con unas pocas acciones (BPM y posición, además, con otro tema y el otro deck);
 si no vale, se hace la búsqueda completa (`--no-nearby` para saltárselo).
 
+**Temas de calibración:** en la ventana de calibración puedes elegir 2 o 3 temas de tu
+biblioteca (analizados, con BPM fijo y distintos). Con ellos el asistente te dice qué tema cargar
+en cada paso y no hay que escribir el BPM; la línea de órdenes también los usa
+(`--no-fixed-tracks` para no usarlos). Cada paso se muestra además con un dibujo del control en la
+posición en que debe quedar.
+
 Para generarlos, con Rekordbox abierto:
 
 ```powershell
