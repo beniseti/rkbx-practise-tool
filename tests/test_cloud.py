@@ -772,3 +772,52 @@ def test_set_calibrator_cli(tmp_path, capsys):
         assert c.get("/api/v1/me", headers=app_token(c)).json()["is_calibrator"] is True
     finally:
         del os.environ["DATABASE_URL"]
+
+
+# ------------------------------------------------------------------ panel de administración
+def test_admin_panel(tmp_path):
+    s = make_settings(tmp_path, offset_submissions_dir=str(tmp_path / "subs"), offsets_dir=str(tmp_path / "offs"))
+    app = create_app(s)
+    c = TestClient(app)
+    register(c)
+    H = app_token(c)
+    other = TestClient(app)
+    register(other, "otro@example.com")
+    H2 = app_token(other, "otro@example.com")
+    assert c.get("/api/v1/admin/metrics", headers=H).status_code == 403
+    assert c.get("/admin", follow_redirects=False).status_code == 303
+    with app.state.sessionmaker() as db:
+        db.query(User).filter(User.email == "dj@example.com").one().is_admin = True
+        db.commit()
+    m = c.get("/api/v1/admin/metrics", headers=H).json()
+    assert m["users"] == 2 and m["signups_7d"] == 2 and m["by_plan"]["free"] == 2 and len(m["signups_per_day"]) == 30
+    page = c.get("/admin", headers=H)
+    assert page.status_code == 200 and "Panel de administración" in page.text
+    users = c.get("/api/v1/admin/users?q=otro", headers=H).json()
+    assert users["total"] == 1
+    uid = users["users"][0]["id"]
+    r = c.post(f"/api/v1/admin/users/{uid}", headers=H, json={"plan": "pro", "is_calibrator": True})
+    assert r.status_code == 200 and r.json()["plan"] == "pro" and r.json()["is_calibrator"] is True
+    assert c.get("/api/v1/admin/users?role=calibrator", headers=H).json()["total"] == 1
+    assert c.post(f"/api/v1/admin/users/{uid}", headers=H, json={"plan": "gold"}).status_code == 400
+    me_id = c.get("/api/v1/admin/users?q=dj@", headers=H).json()["users"][0]["id"]
+    assert c.post(f"/api/v1/admin/users/{me_id}", headers=H, json={"is_admin": False}).status_code == 400
+    # el calibrador envía y el administrador aprueba
+    table = {"version": "7.1.4", "decks": {"1": {"bpm": {"chain": ["0x1"], "type": "f32"}}}}
+    assert other.post("/api/v1/offsets/submit", headers=H2, json={"offsets": table}).status_code == 200
+    assert c.post("/api/v1/offsets/submit", headers=H, json={"offsets": table, "note": "dup"}).status_code == 200
+    subs = c.get("/api/v1/admin/offsets", headers=H).json()["submissions"]
+    assert len(subs) == 2
+    subs = [x for x in subs if x["submitted_by"] == "otro@example.com"]
+    path = f"/api/v1/admin/offsets/7.1.4/{subs[0]['id']}"
+    assert c.get(path, headers=H).json() == table
+    assert c.get("/api/v1/admin/offsets/..%2f/x", headers=H).status_code == 404
+    assert c.post(path, headers=H, json={"action": "approve"}).status_code == 200
+    published = json.loads((tmp_path / "offs" / "7.1.4.json").read_text(encoding="utf-8"))
+    assert published["decks"] == table["decks"]
+    assert c.get("/api/v1/offsets", headers=H).json()  # la lista pública sigue funcionando
+    assert c.get("/api/v1/admin/offsets", headers=H).json()["submissions"] == []   # el duplicado se cierra
+    # versión ya validada: nadie puede volver a enviarla (ni conseguir otra recompensa por ella)
+    r = other.post("/api/v1/offsets/submit", headers=H2, json={"offsets": table})
+    assert r.status_code == 409 and r.json()["code"] == "already_published"
+    assert c.get("/api/v1/admin/metrics", headers=H2).status_code == 403

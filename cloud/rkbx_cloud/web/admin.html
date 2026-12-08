@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administración</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  main { max-width: 1180px; }
+  .tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+  .tile b { display: block; font: 800 24px Unbounded, system-ui, sans-serif; color: var(--cyan); }
+  .tile span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-family: "JetBrains Mono", monospace; }
+  .tile.alert b { color: var(--warn); }
+  .chart { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-top: 6px; }
+  .chart i { flex: 1; background: linear-gradient(180deg, var(--accent), var(--violet)); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .chart.cy i { background: linear-gradient(180deg, var(--cyan), var(--violet)); }
+  .nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { font: 12px "JetBrains Mono", monospace; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .pill.on { border-color: var(--cyan); color: var(--cyan); }
+  td select { width: auto; padding: 4px 8px; }
+  .filters { display: grid; grid-template-columns: 1fr 220px; gap: 8px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--accent)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--accent)"></i></span>{{BRAND}}</a>
+  <span class="row">{{LANGS}}<a class="btn" href="/cuenta">← Mi cuenta</a></span>
+</header>
+<main>
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2>Panel de administración</h2>
+      <nav class="nav"><a class="btn" href="#metrics">Métricas</a><a class="btn" href="#users">Usuarios</a>
+        <a class="btn" href="#offsets">Offsets enviados</a><a class="btn" href="#takedowns">Retiradas</a></nav>
+    </div>
+  </section>
+
+  <section class="card" id="metrics">
+    <div class="row" style="justify-content:space-between"><h2>Métricas</h2><button id="reload">↻ Actualizar</button></div>
+    <div class="tiles" id="tiles">…</div>
+    <div class="grid" style="margin-top:14px">
+      <div><div class="hint">Altas por día (últimos 30 días)</div><div class="chart" id="chartSignups"></div></div>
+      <div><div class="hint">Sesiones subidas por día (últimos 30 días)</div><div class="chart cy" id="chartUploads"></div></div>
+    </div>
+    <p class="hint">Ingresos al mes: aproximados, usuarios en cada plan de pago × precio con IVA (sin comisiones).</p>
+  </section>
+
+  <section class="card" id="users">
+    <h2>Usuarios</h2>
+    <div class="filters">
+      <input id="q" placeholder="Buscar por correo…">
+      <select id="role">
+        <option value="">Todos</option><option value="paid">De pago</option><option value="admin">Administradores</option>
+        <option value="calibrator">Calibradores</option><option value="unconfirmed">Sin confirmar</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Correo</th><th>Alta</th><th>Plan</th><th>Sesiones</th><th>Equipos</th><th>Último uso</th><th>Permisos</th></tr></thead>
+        <tbody id="userRows"><tr><td colspan="7" class="muted">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="prev">←</button><span class="hint" id="pageInfo"></span><button id="next">→</button></div>
+    <p class="hint">Plan «Automático» = el que corresponde por su suscripción de Paddle. Un plan puesto a mano no se cobra.</p>
+    <div class="msg" id="userMsg"></div>
+  </section>
+
+  <section class="card" id="offsets">
+    <h2>Offsets enviados por los calibradores</h2>
+    <p class="hint">Al aprobar, la tabla se publica al momento en este servidor y la app la descarga sola. Súbela también a
+      data/offsets en GitHub: si no, la próxima versión que haya allí la sustituirá.</p>
+    <div id="offList" class="hint">…</div>
+    <div class="msg" id="offMsg"></div>
+  </section>
+
+  <section class="card" id="takedowns">
+    <h2>Solicitudes de retirada</h2>
+    <p class="hint">Al llegar una solicitud, la sesión denunciada se bloquea sola (sus enlaces se anulan). Revisa cada una y
+      borra la sesión o restáurala.</p>
+    <div id="tdList" class="hint">…</div>
+    <div class="msg" id="tdMsg"></div>
+  </section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+"use strict";
+let PAGE = 0, ME = null;
+const PLAN_NAMES = {free: "Gratis", normal: "Normal", pro: "Pro"};
+const TD_STATUS = {open: "Pendiente", removed: "Sesión borrada", restored: "Restaurada", dismissed: "Cerrada"};
+
+function tile(label, value, alert) {
+  return `<div class="tile${alert ? " alert" : ""}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+}
+function bars(el, values) {
+  const max = Math.max(1, ...values);
+  el.innerHTML = values.map((v) => `<i style="height:${Math.max(2, v / max * 100)}%" title="${v}"></i>`).join("");
+}
+
+async function loadMetrics() {
+  const m = await api("GET", "/api/v1/admin/metrics");
+  $("tiles").innerHTML = [
+    tile("Usuarios", m.users), tile("Confirmados", m.confirmed),
+    tile("Altas 7 días", m.signups_7d), tile("Altas 30 días", m.signups_30d),
+    tile("Plan Gratis", m.by_plan.free || 0), tile("Plan Normal", m.by_plan.normal || 0), tile("Plan Pro", m.by_plan.pro || 0),
+    tile("Suscripciones activas", m.active_subscriptions), tile("Ingresos al mes", fmtEur(m.mrr_eur)),
+    tile("Sesiones en la nube", m.sessions), tile("Subidas 7 días", m.uploads_7d),
+    tile("Almacenamiento", fmtBytes(m.storage_bytes)), tile("Horas de audio", m.audio_hours),
+    tile("Equipos con la app", m.app_devices), tile("Enlaces activos", m.active_links),
+    tile("Calibradores", m.calibrators), tile("Administradores", m.admins),
+    tile("Offsets por revisar", m.pending_offsets, m.pending_offsets > 0),
+    tile("Retiradas pendientes", m.open_takedowns, m.open_takedowns > 0),
+  ].join("");
+  bars($("chartSignups"), m.signups_per_day);
+  bars($("chartUploads"), m.uploads_per_day);
+}
+
+async function loadUsers() {
+  const q = encodeURIComponent($("q").value.trim()), role = $("role").value;
+  const d = await api("GET", `/api/v1/admin/users?q=${q}&role=${role}&page=${PAGE}`);
+  const pages = Math.max(1, Math.ceil(d.total / d.page_size));
+  $("pageInfo").textContent = `${d.total} · ${PAGE + 1}/${pages}`;
+  $("prev").disabled = PAGE === 0; $("next").disabled = PAGE + 1 >= pages;
+  $("userRows").innerHTML = !d.users.length ? `<tr><td colspan="7" class="muted">Ningún usuario.</td></tr>` : d.users.map((u) => `<tr>
+    <td>${esc(u.email)}${u.confirmed ? "" : ` <span class="pill warn">sin confirmar</span>`}${u.over_limit ? ` <span class="pill warn">excede el plan</span>` : ""}</td>
+    <td>${esc(fmtDate(u.created_at))}</td>
+    <td><select data-plan="${u.id}">
+      <option value="auto"${u.plan_override ? "" : " selected"}>Automático (${esc(PLAN_NAMES[u.plan] || u.plan)})</option>
+      ${["free", "normal", "pro"].map((p) => `<option value="${p}"${u.plan_override === p ? " selected" : ""}>${PLAN_NAMES[p]} (a mano)</option>`).join("")}
+    </select></td>
+    <td>${u.sessions} · ${esc(fmtBytes(u.storage_bytes))}</td>
+    <td>${u.devices}</td>
+    <td>${esc(fmtDate(u.last_seen))}</td>
+    <td class="actions">
+      <button data-flag="is_calibrator" data-id="${u.id}" data-val="${u.is_calibrator ? 0 : 1}" class="${u.is_calibrator ? "primary" : ""}">Calibrador</button>
+      <button data-flag="is_admin" data-id="${u.id}" data-val="${u.is_admin ? 0 : 1}" class="${u.is_admin ? "primary" : ""}"${u.email === ME.email ? " disabled" : ""}>Admin</button>
+      ${u.confirmed ? "" : `<button data-confirm="${u.id}">Confirmar correo</button>`}
+    </td></tr>`).join("");
+  for (const sel of $("userRows").querySelectorAll("[data-plan]")) sel.onchange = () => updateUser(sel.dataset.plan, {plan: sel.value});
+  for (const b of $("userRows").querySelectorAll("[data-flag]")) b.onclick = () => updateUser(b.dataset.id, {[b.dataset.flag]: b.dataset.val === "1"});
+  for (const b of $("userRows").querySelectorAll("[data-confirm]")) b.onclick = () => updateUser(b.dataset.confirm, {confirm: true});
+}
+
+async function updateUser(id, body) {
+  try { const u = await api("POST", `/api/v1/admin/users/${id}`, body); say($("userMsg"), `Guardado: ${u.email}`, "ok"); }
+  catch (e) { say($("userMsg"), e.message, "err"); }
+  await loadUsers(); loadMetrics();
+}
+
+async function loadOffsets() {
+  const d = await api("GET", "/api/v1/admin/offsets");
+  $("offList").innerHTML = !d.submissions.length ? "No hay offsets por revisar." : d.submissions.map((x) => `<div class="plan" style="margin-bottom:8px">
+    <div class="row" style="justify-content:space-between"><b>Rekordbox ${esc(x.version)}</b><span class="hint">${esc(fmtDate(x.submitted_at))}</span></div>
+    <div>${esc(x.submitted_by || "?")}${x.app_version ? ` · app ${esc(x.app_version)}` : ""}${x.replaces ? ` · <span class="warn">sustituye a la que hay publicada</span>` : ""}</div>
+    <div class="row" style="margin:6px 0">${x.fields.map((f) => `<span class="pill on">${esc(f)}</span>`).join("")}</div>
+    ${x.note ? `<div style="white-space:pre-wrap">${esc(x.note)}</div>` : ""}
+    <div class="row" style="margin-top:6px">
+      <a class="btn" href="/api/v1/admin/offsets/${esc(x.version)}/${esc(x.id)}">⬇ Descargar</a>
+      <button class="primary" data-off="${esc(x.version)}/${esc(x.id)}" data-act="approve">Aprobar y publicar</button>
+      <button class="danger" data-off="${esc(x.version)}/${esc(x.id)}" data-act="reject">Rechazar</button></div>
+  </div>`).join("");
+  for (const b of $("offList").querySelectorAll("[data-off]")) b.onclick = async () => {
+    if (b.dataset.act === "approve" && !confirm("¿Publicar estos offsets para todos los usuarios de esa versión?")) return;
+    try {
+      await api("POST", `/api/v1/admin/offsets/${b.dataset.off}`, {action: b.dataset.act});
+      say($("offMsg"), b.dataset.act === "approve" ? "Publicada. Recuerda subirla a data/offsets en GitHub." : "Rechazada.", "ok");
+    } catch (e) { say($("offMsg"), e.message, "err"); }
+    loadOffsets(); loadMetrics();
+  };
+}
+
+async function loadTakedowns() {
+  const d = await api("GET", "/api/v1/admin/takedowns");
+  $("tdList").innerHTML = !d.requests.length ? "No hay solicitudes." : d.requests.map((r) => `<div class="plan" style="margin-bottom:8px">
+    <div class="row" style="justify-content:space-between"><b>${esc(r.ref)} · ${esc(fmtDate(r.created_at))}</b>
+      <span class="${r.status === "open" ? "warn" : "muted"}">${TD_STATUS[r.status] || r.status}</span></div>
+    <div>${esc(r.name)} &lt;${esc(r.email)}&gt;</div>
+    <div class="hint" style="word-break:break-all">${esc(r.url)}</div>
+    <div style="white-space:pre-wrap">${esc(r.work)}</div>
+    ${r.details ? `<div class="hint" style="white-space:pre-wrap">${esc(r.details)}</div>` : ""}
+    <div class="hint">${r.session ? `Sesión de ${esc(r.session.owner)} · ${esc(r.session.started_at || "")}${r.session.blocked ? " · bloqueada" : ""}`
+                                  : "No se encontró la sesión (o ya se borró)"}</div>
+    ${r.status === "open" ? `<div class="row" style="margin-top:6px">
+      ${r.session ? `<button class="danger" data-td="${r.id}" data-act="remove">Borrar la sesión</button>
+                     <button data-td="${r.id}" data-act="restore">Restaurar</button>` : ""}
+      <button data-td="${r.id}" data-act="close">Cerrar sin hacer nada</button></div>` : ""}
+  </div>`).join("");
+  for (const b of $("tdList").querySelectorAll("[data-td]")) b.onclick = async () => {
+    if (b.dataset.act === "remove" && !confirm("¿Borrar la sesión denunciada? No se puede deshacer.")) return;
+    try { await api("POST", `/api/v1/admin/takedowns/${b.dataset.td}`, {action: b.dataset.act}); await loadTakedowns(); loadMetrics(); }
+    catch (e) { say($("tdMsg"), e.message, "err"); }
+  };
+}
+
+let timer = null;
+$("q").oninput = () => { clearTimeout(timer); timer = setTimeout(() => { PAGE = 0; loadUsers(); }, 300); };
+$("role").onchange = () => { PAGE = 0; loadUsers(); };
+$("prev").onclick = () => { PAGE = Math.max(0, PAGE - 1); loadUsers(); };
+$("next").onclick = () => { PAGE += 1; loadUsers(); };
+$("reload").onclick = () => loadMetrics();
+
+(async () => {
+  try {
+    ME = await api("GET", "/api/v1/me");
+    await Promise.all([loadMetrics(), loadUsers(), loadOffsets(), loadTakedowns()]);
+  } catch (e) {
+    if (e.status === 401) location.href = "/entrar";
+    else say($("userMsg"), e.message, "err");
+  }
+})();
+</script>
+</body>
+</html>

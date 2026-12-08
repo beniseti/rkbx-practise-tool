@@ -35,7 +35,7 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
                                StreamingResponse)
 from sqlalchemy import select
 
-from . import i18n, mail, paddle, service
+from . import admin, i18n, mail, paddle, service
 from .db import (AuthToken, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
                  make_sessionmaker, utcnow, aware)
 from .plans import FREE, ORDER, check_pricing, plans
@@ -238,6 +238,71 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 return RedirectResponse(i18n.url("/entrar"), status_code=303)
         return page("account.html", request)
 
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin_page(request: Request):
+        """Panel de administración (métricas, usuarios, offsets enviados, retiradas)."""
+        with Session_() as db:
+            user = auth(request, db, required=False)
+            if user is None:
+                return RedirectResponse(i18n.url("/entrar"), status_code=303)
+            if not user.is_admin:
+                return RedirectResponse(i18n.url("/cuenta"), status_code=303)
+        return page("admin.html", request, noindex=True)
+
+    @app.get("/api/v1/admin/metrics")
+    def admin_metrics(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+            return admin.metrics(s, db)
+
+    @app.get("/api/v1/admin/users")
+    def admin_users(request: Request, q: str = "", role: str = "", page: int = 0):
+        with Session_() as db:
+            require_admin(request, db)
+            return admin.list_users(s, db, q, role, page)
+
+    @app.post("/api/v1/admin/users/{user_id}")
+    async def admin_user_update(request: Request, user_id: str):
+        data = await body_json(request)
+        with Session_() as db:
+            me = require_admin(request, db)
+            return admin.update_user(s, db, me, user_id, data)
+
+    @app.get("/api/v1/admin/offsets")
+    def admin_offsets(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+        return {"submissions": admin.list_submissions(s)}
+
+    @app.get("/api/v1/admin/offsets/{version}/{sub_id}")
+    def admin_offset_file(request: Request, version: str, sub_id: str):
+        with Session_() as db:
+            require_admin(request, db)
+        data = admin.submission_file(s, version, sub_id)
+        return Response(json.dumps(data["offsets"], ensure_ascii=False, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{version}.json"'})
+
+    @app.post("/api/v1/admin/offsets/{version}/{sub_id}")
+    async def admin_offset_review(request: Request, version: str, sub_id: str):
+        data = await body_json(request)
+        with Session_() as db:
+            require_admin(request, db)
+        res = admin.review_submission(s, version, sub_id, str(data.get("action") or ""))
+        if res["submitted_by"]:
+            ok = data.get("action") == "approve"
+            mail.send(s, res["submitted_by"],
+                      tr("Tu calibración de Rekordbox {version}", version=version),
+                      tr("¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa "
+                         "versión la reciben solos. Te escribiremos con tu recompensa.", version=version) if ok else
+                      tr("Gracias por calibrar Rekordbox {version}. Esta vez no hemos podido usarla; escríbenos a "
+                         "{support} si quieres repetirla con nuestra ayuda.", version=version, support=s.support_email))
+        for email in res.get("superseded", []):
+            mail.send(s, email, tr("Tu calibración de Rekordbox {version}", version=version),
+                      tr("Gracias por calibrar Rekordbox {version}. Otra calibración de esa versión ya se ha validado "
+                         "antes, así que la tuya no se usará. Si tienes otra versión sin calibrar, nos ayudas mucho "
+                         "con ella.", version=version))
+        return res
+
     @app.get("/terminos", response_class=HTMLResponse)
     def terms(request: Request):
         return page("terms.html", request, noindex=True)
@@ -423,6 +488,10 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             if not OFFSET_NAME.match(version + ".json") or version == "signatures" \
                     or not isinstance(table.get("decks"), dict):
                 raise ServiceError(400, "La tabla de offsets no es válida")
+            if (Path(s.offsets_dir) / f"{version}.json").is_file():
+                # Ya calibrada y validada: no se vuelve a calibrar (ni a dar otra recompensa) por ella.
+                raise ServiceError(409, "Rekordbox {version} ya está calibrada y validada; no hace falta enviarla "
+                                        "otra vez.", params={"version": version}, code="already_published")
             raw = json.dumps(table, ensure_ascii=False, indent=2)
             if len(raw) > 512 * 1024:
                 raise ServiceError(413, "La tabla de offsets es demasiado grande")
@@ -449,8 +518,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     @app.get("/robots.txt")
     def robots():
-        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\nDisallow: /lang/\n"
-                        "Disallow: /en/s/\nDisallow: /en/r/\nDisallow: /en/account\n",
+        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\nDisallow: /admin\nDisallow: /lang/\n"
+                        "Disallow: /en/s/\nDisallow: /en/r/\nDisallow: /en/account\nDisallow: /en/admin\n",
                         media_type="text/plain")
 
     def review_page(request: Request, banner: str, index: bool = False) -> HTMLResponse:

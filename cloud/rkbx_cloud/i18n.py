@@ -33,7 +33,7 @@ _prefixed: ContextVar[bool] = ContextVar("lang_prefixed", default=False)
 
 # Páginas con dirección propia en cada idioma (español → inglés)
 SLUGS = {"entrar": "login", "cuenta": "account", "terminos": "terms", "privacidad": "privacy",
-         "retirada": "takedown"}
+         "retirada": "takedown", "admin": "admin"}
 SLUGS_EN = {v: k for k, v in SLUGS.items()}
 ES_PAGES = {"/", *("/" + k for k in SLUGS)}
 
@@ -351,6 +351,23 @@ EN: dict[str, str] = {
     "La tabla de offsets no es válida": "The offsets table isn't valid",
     "La tabla de offsets es demasiado grande": "The offsets table is too large",
     "Acción no válida": "Invalid action",
+    "Plan no válido": "Invalid plan",
+    "Rekordbox {version} ya está calibrada y validada; no hace falta enviarla otra vez.":
+        "Rekordbox {version} is already calibrated and validated; there's no need to submit it again.",
+    "Tu calibración de Rekordbox {version}": "Your Rekordbox {version} calibration",
+    "Gracias por calibrar Rekordbox {version}. Otra calibración de esa versión ya se ha validado antes, así que la "
+    "tuya no se usará. Si tienes otra versión sin calibrar, nos ayudas mucho con ella.":
+        "Thank you for calibrating Rekordbox {version}. Another calibration of that version was validated first, so "
+        "yours won't be used. If you have another version that isn't calibrated yet, it would help us a lot.",
+    "¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa versión la reciben "
+    "solos. Te escribiremos con tu recompensa.":
+        "Thank you for calibrating Rekordbox {version}! It's now published: everyone on that version gets it "
+        "automatically. We'll be in touch about your reward.",
+    "Gracias por calibrar Rekordbox {version}. Esta vez no hemos podido usarla; escríbenos a {support} si quieres "
+    "repetirla con nuestra ayuda.":
+        "Thank you for calibrating Rekordbox {version}. We couldn't use it this time; write to {support} if you'd "
+        "like to try again with our help.",
+    "No puedes quitarte a ti mismo el permiso de administrador": "You can't remove your own administrator access",
     "Hemos retirado una de tus sesiones": "We have removed one of your sessions",
     "Tras revisar la solicitud de retirada {ref}, hemos borrado tu sesión del {date}.\n\nDudas: {support}":
         "After reviewing removal request {ref}, we have deleted your session from {date}.\n\nQuestions: {support}",

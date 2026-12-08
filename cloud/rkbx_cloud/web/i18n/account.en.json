@@ -92,16 +92,7 @@
  "title=\"Hay una solicitud de retirada en revisión: sus enlaces están anulados\">⚠ en revisión</span>": "title=\"A removal request is under review: its links have been revoked\">⚠ under review</span>",
  "title=\"En revisión por una solicitud de retirada\">Compartir</button>": "title=\"Under review following a removal request\">Share</button>",
  "\"¿Usar esta sesión como demo pública? Cualquiera con la dirección podrá escucharla en /demo (sin enlace secreto ni caducidad; no sale en los buscadores). Usa solo música sin copyright o tuya.\"": "\"Use this session as the public demo? Anyone with the address will be able to listen to it at /demo (no secret link or expiry; it does not appear in search engines). Only use copyright-free music or your own.\"",
- "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\",\n                  blocked: \"bloqueado (retirada en revisión)\"};\nconst TD_ES = {open: \"pendiente\", removed: \"sesión borrada\", restored: \"restaurada\", dismissed: \"cerrada\"};": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\",\n                  blocked: \"blocked (removal under review)\"};\nconst TD_ES = {open: \"pending\", removed: \"session deleted\", restored: \"restored\", dismissed: \"closed\"};",
- "<h2>Solicitudes de retirada</h2>": "<h2>Removal requests</h2>",
- "Al llegar una solicitud, la sesión denunciada se bloquea sola (sus enlaces se anulan). Revisa cada una y\n      borra la sesión o restáurala.": "When a request arrives, the reported session is blocked automatically (its links are revoked). Review each one and\n      delete the session or restore it.",
  "<a href=\"/retirada\">Retirada de contenido</a>": "<a href=\"/retirada\">Content removal</a>",
- "\"No hay solicitudes.\"": "\"There are no requests.\"",
- "`Sesión de ${esc(r.session.owner)}": "`Session by ${esc(r.session.owner)}",
- "\" · bloqueada\"": "\" · blocked\"",
- "\"No se encontró la sesión (o ya se borró)\"": "\"The session was not found (or has already been deleted)\"",
- "data-act=\"remove\">Borrar la sesión</button>": "data-act=\"remove\">Delete the session</button>",
- "data-act=\"restore\">Restaurar</button>": "data-act=\"restore\">Restore</button>",
- "data-act=\"close\">Cerrar sin hacer nada</button>": "data-act=\"close\">Close without action</button>",
- "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This cannot be undone.\""
+ "⚙ Administración": "⚙ Administration",
+ "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\",\n                  blocked: \"bloqueado (retirada en revisión)\"};": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\",\n                  blocked: \"blocked (removal under review)\"};"
 }
