@@ -34,8 +34,8 @@ from typing import Callable
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy,
-                               QSplitter,
+                               QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QSizePolicy, QSplitter, QWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .i18n import tr
@@ -265,11 +265,27 @@ class CalibrateDialog(QDialog):
         self._mem = None
 
         self.setWindowTitle(tr("Calibrar Rekordbox"))
-        self.resize(860, 880)
-        lay = QVBoxLayout(self)
+        self.resize(860, 820)
+        # Todo menos los botones va en una zona con desplazamiento: así los botones se ven siempre,
+        # también en pantallas bajas (visto por el usuario: la ventana no cabía y no se veían).
+        root = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("calBody")
+        body.setStyleSheet("#calBody { background: transparent; }")
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+        self._scroll = scroll
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(0, 0, 6, 0)
         from . import neon, theme
         if theme.is_neon():                    # cabecera como la web
-            lay.setContentsMargins(20, 18, 20, 16)
+            root.setContentsMargins(20, 18, 20, 16)
             lay.setSpacing(10)
             lay.addWidget(neon.kicker(tr("Opciones"), "kickerCyan"))
             lay.addWidget(neon.title(tr("Calibrar Rekordbox"), 15))
@@ -383,6 +399,7 @@ class CalibrateDialog(QDialog):
         self.done_btn.clicked.connect(self._done)
         sl.addWidget(self.done_btn)
         lay.addWidget(step)
+        self._step_panel = step
 
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
@@ -393,6 +410,7 @@ class CalibrateDialog(QDialog):
         self.split = QSplitter(Qt.Vertical)
         self.split.setChildrenCollapsible(False)
         self.split.addWidget(self.log_view)
+        self.log_view.setMinimumHeight(120)
         lay.addWidget(self.split, 1)
 
         # --- probar ---
@@ -434,7 +452,7 @@ class CalibrateDialog(QDialog):
         brow.addStretch(1)
         brow.addWidget(self.cancel_btn)
         brow.addWidget(self.close_btn)
-        lay.addLayout(brow)
+        root.addLayout(brow)
 
         self.unavailable: str | None = None
         self.detect()
@@ -782,6 +800,7 @@ class CalibrateDialog(QDialog):
 
     def _on_action(self, text: str) -> None:
         self.picture.show_step(step_visual(text))
+        self._scroll.ensureWidgetVisible(self._step_panel, 0, 10)
         self._mode = "action"
         self.step_label.setText(text)
         self.log_view.appendPlainText(f">>> {text}")
@@ -791,6 +810,7 @@ class CalibrateDialog(QDialog):
 
     def _on_ask(self, text: str) -> None:
         self.picture.show_step(step_visual(text))
+        self._scroll.ensureWidgetVisible(self._step_panel, 0, 10)
         self._mode = "ask"
         self.step_label.setText(text)
         self.log_view.appendPlainText(f">>> {text}")

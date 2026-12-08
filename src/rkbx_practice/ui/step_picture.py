@@ -106,7 +106,7 @@ class StepPicture(QWidget):
         self._t0 = time.monotonic()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.update)
-        self.setFixedSize(290, 250)
+        self.setFixedSize(250, 215)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
     def show_step(self, visual: StepVisual | None) -> None:
