@@ -2044,6 +2044,71 @@ def recheck(console: Console, mem: Memory, version: str, out_dir: Path,
         console.say(f"\nActualizado {out}. Si quieres más seguridad, reinicia Rekordbox y repite --recheck.")
 
 
+GLOBAL_TYPES = {"f32": "<f4", "f64": "<f8", "u8": "u1", "u16": "<u2", "i32": "<i4"}
+
+
+def _module_snapshot(mem: Memory, chunk: int = 0x10000) -> dict[int, bytes]:
+    out = {}
+    for off in range(0, mem.module_size, chunk):
+        data = mem.read(mem.module_base + off, min(chunk, mem.module_size - off))
+        if data:
+            out[off] = data
+    return out
+
+
+def _snap_values(snap: dict[int, bytes], dtype: str) -> dict[int, np.ndarray]:
+    dt = np.dtype(GLOBAL_TYPES[dtype])
+    return {off: np.frombuffer(b[: len(b) - len(b) % dt.itemsize], dtype=dt).astype(np.float64)
+            for off, b in snap.items()}
+
+
+def find_global(console: Console, mem: Memory, lo_text: str, hi_text: str, mid_text: str,
+                limit: int = 30) -> list[tuple[int, str, float, float, float]]:
+    """Visto en 7.3.0: COLOR y crossfader sin ninguna cadena que aguante el reinicio. Busca solo en el
+    módulo (variables globales, como fader/TRIM/EQ) y también enteros (u8/u16/i32, p. ej. MIDI 0-127)."""
+    console.action(lo_text)
+    lo = _module_snapshot(mem)
+    console.action(hi_text)
+    hi = _module_snapshot(mem)
+    keep = {}
+    for dt in GLOBAL_TYPES:
+        L, H = _snap_values(lo, dt), _snap_values(hi, dt)
+        for off in L:
+            if off in H and len(H[off]) == len(L[off]):
+                ok = np.isfinite(L[off]) & np.isfinite(H[off]) & (H[off] != L[off]) & (np.abs(H[off]) < 1e6) \
+                    & ((np.abs(H[off]) > 1e-12) | (H[off] == 0)) & ((np.abs(L[off]) > 1e-12) | (L[off] == 0))
+                for i in np.nonzero(ok)[0]:
+                    keep[(off + i * np.dtype(GLOBAL_TYPES[dt]).itemsize, dt)] = (L[off][i], H[off][i])
+    console.say(f"    {len(keep)} valores cambian")
+    for text, idx in ((lo_text, 0), (hi_text, 1), (lo_text, 0)):
+        console.action(text)
+        snap = _module_snapshot(mem)
+        for (rva, dt), vals in list(keep.items()):
+            size = np.dtype(GLOBAL_TYPES[dt]).itemsize
+            base = rva - rva % 0x10000
+            b = snap.get(base)
+            if b is None or rva - base + size > len(b):
+                keep.pop((rva, dt)); continue
+            v = float(np.frombuffer(b[rva - base: rva - base + size], dtype=GLOBAL_TYPES[dt])[0])
+            if abs(v - vals[idx]) > 1e-6 + abs(vals[idx]) * 0.01:
+                keep.pop((rva, dt))
+        console.say(f"    quedan {len(keep)}")
+    console.action(mid_text)
+    snap = _module_snapshot(mem)
+    out = []
+    for (rva, dt), (l, h) in keep.items():
+        size = np.dtype(GLOBAL_TYPES[dt]).itemsize
+        base = rva - rva % 0x10000
+        b = snap.get(base)
+        v = float(np.frombuffer(b[rva - base: rva - base + size], dtype=GLOBAL_TYPES[dt])[0])
+        if min(l, h) < v < max(l, h):
+            out.append((rva, dt, l, v, h))
+    console.say(f"    a media posición quedan {len(out)}:")
+    for rva, dt, l, v, h in out[:limit]:
+        console.say(f"      módulo+0x{rva:X}  {dt:4}  {l:.4g} → {v:.4g} → {h:.4g}")
+    return out
+
+
 def watch(console: Console, mem: Memory, start_rva: int, end_rva: int, dtype: str = "f64",
           interval: float = 0.3, iterations: int | None = None) -> None:
     """Muestra en directo qué valores de una zona del módulo cambian (para localizar controles
@@ -2208,6 +2273,9 @@ def main(argv: list[str] | None = None) -> int:
                         "archivo de offsets (p. ej. --anchor bpm). Mucho más fiable tras reiniciar.")
     p.add_argument("--watch", nargs=2, metavar=("DESDE", "HASTA"), type=lambda x: int(x, 0),
                    help="Muestra en directo los valores que cambian entre módulo+DESDE y módulo+HASTA")
+    p.add_argument("--find-global", choices=["crossfader", "color_fx"],
+                   help="Busca el control solo como variable global del módulo (f32/f64/u8/u16/i32)")
+    p.add_argument("--deck-for-global", type=int, default=1, help="Deck para --find-global color_fx")
     p.add_argument("--watch-type", choices=["f64", "f32", "u8", "i32"], default="f64",
                    help="Tipo de los valores vigilados; u8/i32 para enumerados (tipo de efecto, beat…)")
     p.add_argument("--compare-decks", metavar="CAMPO",
@@ -2251,6 +2319,17 @@ def main(argv: list[str] | None = None) -> int:
                                          args.anchor, args.decks)
         if not SEARCH["anchors"]:
             return 1
+    if args.find_global:
+        what, d = args.find_global, args.deck_for_global
+        texts = {"crossfader": ("Lleva el crossfader del todo a la IZQUIERDA (lado A)",
+                                "Lleva el crossfader del todo a la DERECHA (lado B)",
+                                "Pon el crossfader en el centro"),
+                 "color_fx": (f"Gira el knob COLOR del deck {d} del todo a la izquierda",
+                              f"Gira el knob COLOR del deck {d} del todo a la derecha",
+                              f"Pon el knob COLOR del deck {d} en el centro")}[what]
+        console.say("No toques ningún otro control mientras tanto.")
+        find_global(console, mem, *texts)
+        return 0
     if args.watch:
         watch(console, mem, args.watch[0], args.watch[1], args.watch_type)
         return 0
