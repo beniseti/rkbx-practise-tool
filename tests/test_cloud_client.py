@@ -95,10 +95,10 @@ def test_login_and_upload_flac(server, tmp_path):
         CloudClient(server, res["token"]).me()
     assert e.value.status == 401
     # como mucho 2 PCs
-    CloudClient(server).login("dj@example.com", "secreto123", device_id="a")
-    CloudClient(server).login("dj@example.com", "secreto123", device_id="b")
+    CloudClient(server).login("dj@example.com", "secreto123", "PC a", device_id="a")
+    CloudClient(server).login("dj@example.com", "secreto123", "PC b", device_id="b")
     with pytest.raises(CloudError, match="2 equipos") as e:
-        CloudClient(server).login("dj@example.com", "secreto123", device_id="c")
+        CloudClient(server).login("dj@example.com", "secreto123", "PC c", device_id="c")
     assert e.value.status == 409
 
 

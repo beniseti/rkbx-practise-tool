@@ -529,6 +529,23 @@ def test_two_devices_max(env):
     assert login("pc-3").status_code == 200
 
 
+def test_same_pc_with_other_device_id(env):
+    # Visto en real: el mismo PC llegaba con otro identificador (app instalada y desde el código,
+    # reinstalación) y daba «máximo de equipos». El nombre del equipo que envía la app también vale.
+    s, app, c = env
+    register(c)
+
+    def login(device, name):
+        return c.post("/api/v1/auth/token", json={"email": "dj@example.com", "password": "secreto123",
+                                                 "device_id": device, "name": name})
+    assert login("a", "App de escritorio (PC-SALON)").status_code == 200
+    assert login("b", "App de escritorio (PORTATIL)").status_code == 200
+    assert login("c", "App de escritorio (PC-SALON)").status_code == 200   # mismo PC, otro id
+    assert login("d", "App de escritorio (OTRO)").status_code == 409
+    c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
+    assert len(c.get("/api/v1/tokens").json()["tokens"]) == 2
+
+
 def test_landing_demo_comes_from_the_session_engine():
     """La demo de la landing está generada con el motor real y la biblioteca de ejemplo."""
     import importlib.util

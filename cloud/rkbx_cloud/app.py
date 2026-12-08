@@ -560,7 +560,10 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             user = check_login(db, data)
             require_confirmed(user)
             apps = [t for t in user.tokens if t.kind == "app"]
-            same = [t for t in apps if device and t.device_id == device]
+            name = str(data.get("name") or "")[:120] or None
+            # Mismo PC: mismo identificador o, si no coincide (app instalada y desde el código, reinstalación,
+            # versiones anteriores con identificador aleatorio), mismo nombre de equipo que envía la app.
+            same = [t for t in apps if (device and t.device_id == device) or (name and t.name == name)]
             for t in same:                       # el mismo PC vuelve a entrar: no ocupa otro hueco
                 db.delete(t)
             if len(apps) - len(same) >= s.max_app_devices:
@@ -569,7 +572,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                                    max_devices=s.max_app_devices)
             tok = new_token()
             db.add(AuthToken(user_id=user.id, token_hash=token_hash(tok), kind="app", device_id=device,
-                             name=str(data.get("name") or tr("App de escritorio"))[:120]))
+                             name=name or tr("App de escritorio")))
             db.commit()
             return {"token": tok, "account": service.account_info(s, db, user)}
 
