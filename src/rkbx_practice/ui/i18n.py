@@ -124,6 +124,7 @@ EN: dict[str, str] = {
         "Green: loaded (click to un-strike) · Yellow: next · Orange: wildcard · Red: you skipped it",
     "Fader de canal": "Channel fader",
     "Nueva sesión": "New session",
+    "⚙ Cambiar sesión": "⚙ Change session",
     "Se perderá el tachado de la sesión actual. ¿Continuar?":
         "The struck tracks of the current session will be lost. Continue?",
     "{n} tema(s) sin analizar (sin BPM o tonalidad) excluidos: {names}":
