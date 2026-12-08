@@ -15,7 +15,6 @@
  ">Administradores<": ">Administrators<",
  ">Calibradores<": ">Calibrators<",
  ">Sin confirmar<": ">Unconfirmed<",
- "<th>Correo</th><th>Alta</th><th>Plan</th><th>Sesiones</th><th>Equipos</th><th>Último uso</th><th>Permisos</th>": "<th>Email</th><th>Joined</th><th>Plan</th><th>Sessions</th><th>Computers</th><th>Last seen</th><th>Permissions</th>",
  ">Cargando…<": ">Loading…<",
  "Plan «Automático» = el que corresponde por su suscripción de Paddle. Un plan puesto a mano no se cobra.": "“Automatic” plan = the one from their Paddle subscription. A plan set by hand isn't charged.",
  ">Offsets enviados por los calibradores<": ">Offsets submitted by calibrators<",
@@ -100,5 +99,11 @@
  "\"Copiado.\"": "\"Copied.\"",
  "\"¿Anular este código? Quien ya lo canjeó conserva lo que tenga.\"": "\"Revoke this code? Anyone who already redeemed it keeps what they have.\"",
  "`Creado: ${c.code}`": "`Created: ${c.code}`",
- ">Fundador ${": ">Founder ${"
+ ">Fundador ${": ">Founder ${",
+ "<th>Correo</th><th>Alta</th><th>Plan</th><th>Sesiones</th><th>Equipos</th><th>Perfil</th><th>Último uso</th><th>Permisos</th>": "<th>Email</th><th>Joined</th><th>Plan</th><th>Sessions</th><th>Computers</th><th>Profile</th><th>Last seen</th><th>Permissions</th>",
+ ">Nivel de los DJs<": ">DJ level<",
+ ">Decks que usan<": ">Decks used<",
+ ">Controladoras más usadas<": ">Most used controllers<",
+ "const LV = {beginner: \"Principiante\", amateur: \"Amateur\", pro: \"Profesional\"};": "const LV = {beginner: \"Beginner\", amateur: \"Amateur\", pro: \"Professional\"};",
+ "const LV_SHORT = {beginner: \"Principiante\", amateur: \"Amateur\", pro: \"Profesional\"};": "const LV_SHORT = {beginner: \"Beginner\", amateur: \"Amateur\", pro: \"Professional\"};"
 }

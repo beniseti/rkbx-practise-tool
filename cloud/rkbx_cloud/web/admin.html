@@ -49,6 +49,11 @@
       <div><div class="hint">Altas por día (últimos 30 días)</div><div class="chart" id="chartSignups"></div></div>
       <div><div class="hint">Sesiones subidas por día (últimos 30 días)</div><div class="chart cy" id="chartUploads"></div></div>
     </div>
+    <div class="grid" style="margin-top:14px">
+      <div><div class="hint">Nivel de los DJs</div><div id="lvl"></div></div>
+      <div><div class="hint">Decks que usan</div><div id="dks"></div></div>
+      <div><div class="hint">Controladoras más usadas</div><div id="ctl"></div></div>
+    </div>
     <p class="hint">Ingresos al mes: aproximados, usuarios con plan de pago por Paddle × precio con IVA (sin comisiones; los planes puestos a mano no cuentan).</p>
   </section>
 
@@ -63,8 +68,8 @@
     </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Correo</th><th>Alta</th><th>Plan</th><th>Sesiones</th><th>Equipos</th><th>Último uso</th><th>Permisos</th></tr></thead>
-        <tbody id="userRows"><tr><td colspan="7" class="muted">Cargando…</td></tr></tbody>
+        <thead><tr><th>Correo</th><th>Alta</th><th>Plan</th><th>Sesiones</th><th>Equipos</th><th>Perfil</th><th>Último uso</th><th>Permisos</th></tr></thead>
+        <tbody id="userRows"><tr><td colspan="8" class="muted">Cargando…</td></tr></tbody>
       </table>
     </div>
     <div class="row" style="margin-top:8px"><button id="prev">←</button><span class="hint" id="pageInfo"></span><button id="next">→</button></div>
@@ -145,6 +150,11 @@ async function loadMetrics() {
     tile("Offsets por revisar", m.pending_offsets, m.pending_offsets > 0),
     tile("Retiradas pendientes", m.open_takedowns, m.open_takedowns > 0),
   ].join("");
+  const LV = {beginner: "Principiante", amateur: "Amateur", pro: "Profesional"};
+  const list = (o, names) => Object.keys(o).length ? Object.entries(o).map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc((names || {})[k] || k)}</span><b>${v}</b></div>`).join("") : `<span class="muted">—</span>`;
+  $("lvl").innerHTML = list(m.levels, LV);
+  $("dks").innerHTML = list(Object.fromEntries(Object.entries(m.decks).map(([k, v]) => [`${k} decks`, v])));
+  $("ctl").innerHTML = list(m.controllers);
   bars($("chartSignups"), m.signups_per_day);
   bars($("chartUploads"), m.uploads_per_day);
 }
@@ -155,7 +165,7 @@ async function loadUsers() {
   const pages = Math.max(1, Math.ceil(d.total / d.page_size));
   $("pageInfo").textContent = `${d.total} · ${PAGE + 1}/${pages}`;
   $("prev").disabled = PAGE === 0; $("next").disabled = PAGE + 1 >= pages;
-  $("userRows").innerHTML = !d.users.length ? `<tr><td colspan="7" class="muted">Ningún usuario.</td></tr>` : d.users.map((u) => `<tr>
+  $("userRows").innerHTML = !d.users.length ? `<tr><td colspan="8" class="muted">Ningún usuario.</td></tr>` : d.users.map((u) => `<tr>
     <td>${esc(u.email)}${u.promo_plan ? ` <span class="pill on">Fundador ${esc(PLAN_NAMES[u.promo_plan])}</span>` : ""}${u.confirmed ? "" : ` <span class="pill warn">sin confirmar</span>`}${u.over_limit ? ` <span class="pill warn">excede el plan</span>` : ""}</td>
     <td>${esc(fmtDate(u.created_at))}</td>
     <td><select data-plan="${u.id}">
@@ -164,6 +174,7 @@ async function loadUsers() {
     </select></td>
     <td>${u.sessions} · ${esc(fmtBytes(u.storage_bytes))}</td>
     <td>${u.devices}</td>
+    <td class="hint">${u.profile ? `${esc(LV_SHORT[u.profile.level] || u.profile.level)} · ${u.profile.decks} decks<br>${esc(u.profile.controller || "")}` : "—"}</td>
     <td>${esc(fmtDate(u.last_seen))}</td>
     <td class="actions">
       <button data-flag="is_calibrator" data-id="${u.id}" data-val="${u.is_calibrator ? 0 : 1}" class="${u.is_calibrator ? "primary" : ""}">Calibrador</button>
@@ -242,6 +253,7 @@ async function loadTakedowns() {
   };
 }
 
+const LV_SHORT = {beginner: "Principiante", amateur: "Amateur", pro: "Profesional"};
 const REASONS = {feedback: "Opiniones", calibration: "Calibración", other: "Otro"};
 async function loadFounder() {
   const d = await api("GET", "/api/v1/admin/founder");
@@ -250,7 +262,7 @@ async function loadFounder() {
     : p.active ? `Promoción activa hasta el ${fmtDate(p.end)}. Después no se pueden crear ni canjear códigos.`
     : `La promoción terminó el ${fmtDate(p.end)}.`;
   $("cCreate").disabled = !p.active;
-  $("codeRows").innerHTML = !d.codes.length ? `<tr><td colspan="7" class="muted">Ningún código.</td></tr>` : d.codes.map((c) => `<tr>
+  $("codeRows").innerHTML = !d.codes.length ? `<tr><td colspan="8" class="muted">Ningún código.</td></tr>` : d.codes.map((c) => `<tr>
     <td><code>${esc(c.code)}</code></td><td>${esc(PLAN_NAMES[c.plan] || c.plan)} · ${c.months} m</td>
     <td>${c.uses}/${c.max_uses}</td><td>${esc(REASONS[c.reason] || c.reason)}</td><td>${esc(c.note)}</td>
     <td>${esc(fmtDate(c.created_at))}</td>

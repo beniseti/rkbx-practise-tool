@@ -311,11 +311,41 @@ def test_calibration_uses_the_fixed_tracks(env):
     dlg.done(0)
 
 
+def _wait(cond, seconds=5.0):
+    import time
+    end = time.monotonic() + seconds
+    while not cond() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert cond()
+
+
+def test_simple_mode_rekordbox_closed(env):
+    cfg, rb, mem, user_dir, cfg_dir = env
+    from rkbx_practice.ui.calibrate_dialog import CalibrateDialog
+
+    def closed():
+        raise RuntimeError("no está abierto")
+    dlg = CalibrateDialog(cfg, memory_factory=closed, access_factory=lambda: rb.m, simple=True,
+                          controller_detector=lambda: ["DDJ-400"])
+    _wait(lambda: dlg._ctl_checked)
+    assert "❌" in dlg.rb_check.text() and not dlg.start_btn.isEnabled()
+    dlg.close()
+
+
 def test_simple_mode_for_calibrators(env):
     cfg, rb, mem, user_dir, cfg_dir = env
-    dlg = _dialog(cfg, rb, mem, simple=True)
+    found = []
+    dlg = _dialog(cfg, rb, mem, simple=True, controller_detector=lambda: list(found))
     assert dlg.simple and dlg.simple_intro.isVisibleTo(dlg) and not dlg._grid_box.isVisibleTo(dlg)
     assert not dlg.log_view.isVisibleTo(dlg) and not dlg.recheck_btn.isVisibleTo(dlg)
+    _wait(lambda: dlg._ctl_checked)
+    assert not dlg.start_btn.isEnabled() and "❌" in dlg.ctl_check.text()     # sin controladora no se empieza
+    found.append("DDJ-FLX4")
+    dlg._ctl_checked = False
+    dlg._check_controllers()
+    _wait(lambda: dlg._ctl_checked)
+    assert "DDJ-FLX4" in dlg.ctl_check.text() and "✅" in dlg.rb_check.text()
     assert dlg.start_btn.isEnabled() and len(dlg.selected_plan()) > 5          # todo lo que falta
     dlg.details_btn.setChecked(True)
     assert dlg.log_view.isVisibleTo(dlg)
@@ -324,6 +354,6 @@ def test_simple_mode_for_calibrators(env):
     dlg.close()
     # versión ya publicada (offsets incluidos o descargados): un calibrador no la vuelve a calibrar
     (cfg_dir / f"{VERSION}.json").write_text(json.dumps({"version": VERSION, "decks": {}}), encoding="utf-8")
-    dlg = _dialog(cfg, rb, mem, simple=True)
+    dlg = _dialog(cfg, rb, mem, simple=True, controller_detector=lambda: None)
     assert dlg.published and not dlg.start_btn.isEnabled() and "ya funciona" in dlg.version_label.text()
     dlg.close()

@@ -319,6 +319,13 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                          "con ella.", version=version))
         return res
 
+    @app.post("/api/v1/me/profile")
+    async def me_profile(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            return {"profile": service.set_profile(db, user, data)}
+
     # ------------------------------------------------------------ códigos «Fundador»
     @app.get("/api/v1/founder")
     def founder_status(request: Request):

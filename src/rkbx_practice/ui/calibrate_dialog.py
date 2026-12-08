@@ -240,10 +240,12 @@ class CalibrateDialog(QDialog):
     finished_run = Signal(str)
     #: Un dato encontrado y ya escrito en el archivo (desde el hilo del asistente).
     step_saved = Signal(str)
+    #: Resultado de buscar controladoras (desde otro hilo)
+    controllers_found = Signal(object)
 
     def __init__(self, cfg: AppConfig, parent=None, memory_factory=None, access_factory=None,
                  on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 30.0,
-                 library=None, simple: bool | None = None):
+                 library=None, simple: bool | None = None, controller_detector=None):
         super().__init__(parent)
         self.cfg = cfg
         self.library = library             # para elegir los temas de calibración
@@ -261,9 +263,16 @@ class CalibrateDialog(QDialog):
                 simple = False
         self.simple = bool(simple)
         self._plan_total = 0
+        # Comprobación antes de empezar (modo sencillo): Rekordbox abierto y controladora conectada.
+        from .. import devices
+        self.controller_detector = controller_detector or devices.detect_controllers
+        self.controllers: list[str] | None = None       # None = no se puede saber (no se bloquea)
+        self._ctl_checked = False
+        self._ctl_thread: threading.Thread | None = None
         self.version: str | None = None
         self.saved_in_run = False          # esta ejecución ya escribió algo en el archivo
         self.step_saved.connect(self._on_step_saved)
+        self.controllers_found.connect(self._on_controllers)
         self.console: GuiConsole | None = None
         self._runner: _Runner | None = None
         self._thread: threading.Thread | None = None
@@ -321,6 +330,24 @@ class CalibrateDialog(QDialog):
         self.simple_intro.setWordWrap(True)
         self.simple_intro.setTextFormat(Qt.RichText)
         lay.addWidget(self.simple_intro)
+        pre = QFrame()
+        pre.setObjectName("card")
+        pl = QVBoxLayout(pre)
+        pl.addWidget(QLabel("<b>" + tr("Antes de empezar") + "</b>"))
+        self.rb_check = QLabel()
+        self.ctl_check = QLabel()
+        for w in (self.rb_check, self.ctl_check):
+            w.setWordWrap(True)
+            w.setStyleSheet("font-size: 12pt;")
+            pl.addWidget(w)
+        self.decks_check = QLabel()
+        self.decks_check.setWordWrap(True)
+        self.decks_check.setProperty("role", "dim")
+        pl.addWidget(self.decks_check)
+        lay.addWidget(pre)
+        self._precheck = pre
+        self._pre_timer = QTimer(self)
+        self._pre_timer.timeout.connect(self._precheck_tick)
         self.advanced_cb = QCheckBox(tr("Modo avanzado (elegir qué calibrar y ver los detalles técnicos)"))
         self.advanced_cb.setChecked(not self.simple)
         self.advanced_cb.toggled.connect(lambda on: self.set_simple(not on))
@@ -398,12 +425,11 @@ class CalibrateDialog(QDialog):
         # --- paso actual ---
         step = QFrame()
         step.setObjectName("suggestionPanel")
-        outer = QHBoxLayout(step)
+        # Texto del paso arriba y dibujo guía debajo (pedido del usuario)
+        sl = QVBoxLayout(step)
         # Dibujo del control en la posición pedida (pedido del usuario: «que no sea texto»).
         self.picture = StepPicture()
-        outer.addWidget(self.picture, 0, Qt.AlignTop | Qt.AlignLeft)
-        sl = QVBoxLayout()
-        outer.addLayout(sl, 1)
+        self.picture.setFixedSize(380, 320)           # más grande: es la guía principal
         self.step_label = QLabel(tr("Pulsa «Empezar calibración». Ten Rekordbox abierto y la controladora "
                                     "conectada."))
         self.step_label.setWordWrap(True)
@@ -413,6 +439,7 @@ class CalibrateDialog(QDialog):
         self.step_label.setStyleSheet("font-size: 15pt; font-weight: 600;")
         self.step_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         sl.addWidget(self.step_label)
+        sl.addWidget(self.picture, 0, Qt.AlignHCenter)
         self.progress = QProgressBar()
         self.progress.setTextVisible(True)
         self.progress.setVisible(False)
@@ -516,6 +543,16 @@ class CalibrateDialog(QDialog):
         for w in (self._intro, self._grid_box, self.recheck_btn, self.detect_btn):
             w.setVisible(not simple)
         self.simple_intro.setVisible(simple)
+        self._precheck.setVisible(simple)
+        self.advanced_cb.setVisible(True)
+        self._tracks_box.setVisible(True)
+        self.version_label.setVisible(True)
+        if simple:
+            self._pre_timer.start(3000)
+            self._refresh_precheck()
+            self._check_controllers()
+        else:
+            self._pre_timer.stop()
         self.details_btn.setVisible(simple)
         self.log_view.setVisible(not simple or self.details_btn.isChecked())
         self.start_btn.setText(tr("Empezar") if simple else tr("Empezar calibración"))
@@ -530,6 +567,69 @@ class CalibrateDialog(QDialog):
         if simple:
             self.mark_missing(all_fields=True)
         self.detect()
+
+    # --- comprobación previa (modo sencillo) -------------------------------------------
+    def controller_ok(self) -> bool:
+        return self.controllers is None or bool(self.controllers)
+
+    def _simple_layout(self) -> None:
+        """Modo sencillo: mientras se calibra solo se ve el paso (texto arriba, dibujo debajo)."""
+        if not self.simple:
+            return
+        idle = self._mode == "idle"
+        for w in (self.simple_intro, self._precheck, self.advanced_cb, self._tracks_box):
+            w.setVisible(idle)
+        self.version_label.setVisible(idle and self.unavailable is None)
+
+    def ready_to_start(self) -> bool:
+        return self.unavailable is None and self._ctl_checked and self.controller_ok()
+
+    def _check_controllers(self) -> None:
+        if self._ctl_thread is not None and self._ctl_thread.is_alive():
+            return
+
+        def work():
+            found = self.controller_detector()
+            self.controllers_found.emit(found)
+        self._ctl_thread = threading.Thread(target=work, name="detect-controllers", daemon=True)
+        self._ctl_thread.start()
+
+    def _on_controllers(self, found) -> None:
+        self.controllers = found
+        self._ctl_checked = True
+        self._refresh_precheck()
+        self._update_buttons()
+
+    def _precheck_tick(self) -> None:
+        if self._mode != "idle" or not self.simple:
+            return
+        if self.unavailable is not None:
+            self.detect()
+        if not self.controller_ok() or not self._ctl_checked:
+            self._check_controllers()
+        if self.ready_to_start():
+            self._pre_timer.setInterval(10000)
+        self._refresh_precheck()
+
+    def _refresh_precheck(self) -> None:
+        ok, bad = "✅ ", "❌ "
+        self.rb_check.setText((ok + tr("Rekordbox {version} está abierto.", version=self.version))
+                              if self.unavailable is None else
+                              (bad + tr("Rekordbox está cerrado. Ábrelo y espera a que cargue; esto se actualiza "
+                                        "solo.")))
+        if not self._ctl_checked:
+            self.ctl_check.setText("… " + tr("Buscando la controladora en los dispositivos del PC…"))
+        elif self.controllers is None:
+            self.ctl_check.setText("ℹ️ " + tr("No se puede comprobar la controladora en este PC: asegúrate de que "
+                                             "está conectada por USB y encendida."))
+        elif self.controllers:
+            self.ctl_check.setText(ok + tr("Controladora conectada: {name}.", name=", ".join(self.controllers)))
+        else:
+            self.ctl_check.setText(bad + tr("No encuentro ninguna controladora. Conéctala por USB (y enciéndela, "
+                                            "si tiene interruptor); esto se actualiza solo."))
+        n = self.n_decks
+        self.decks_check.setText(tr("Se calibrarán {n} decks, los que tienes configurados en la app (Ver → Decks).",
+                                    n=n))
 
     def _is_published(self) -> bool:
         """La versión ya tiene offsets publicados (descargados o incluidos), no calibrados en este PC."""
@@ -560,7 +660,7 @@ class CalibrateDialog(QDialog):
                 return p
         return None
 
-    def detect(self) -> None:
+    def detect(self) -> None:  # noqa: C901
         """Comprueba que se puede calibrar y lee la versión de Rekordbox."""
         self.unavailable = None
         try:
@@ -601,6 +701,8 @@ class CalibrateDialog(QDialog):
                 + (tr("Ya hay offsets para esta versión: lo que calibres se añadirá o sustituirá.")
                    if existing else tr("Aún no hay offsets para esta versión.")))
         self.refresh_grid()
+        if hasattr(self, "rb_check"):
+            self._refresh_precheck()
         self._update_buttons()
 
     # --- estado de los botones -------------------------------------------------
@@ -609,8 +711,11 @@ class CalibrateDialog(QDialog):
 
     def _update_buttons(self) -> None:
         running = self._mode != "idle"
+        if hasattr(self, "_precheck"):
+            self._simple_layout()
         ok = self.unavailable is None
-        self.start_btn.setEnabled(ok and not running and not (self.simple and getattr(self, "published", False)))
+        self.start_btn.setEnabled(ok and not running and not (self.simple and getattr(self, "published", False))
+                                  and (not self.simple or self.ready_to_start()))
         self.recheck_btn.setEnabled(ok and not running and self._has_candidates())
         self.probe_btn.setEnabled(not running and self.saved_file() is not None and self.version is not None)
         self.cancel_btn.setEnabled(running)
@@ -1087,6 +1192,7 @@ class CalibrateDialog(QDialog):
 
     # --- cerrar ----------------------------------------------------------------
     def done(self, r: int) -> None:  # noqa: D401  (QDialog.done: Cerrar, Esc o la X de la ventana)
+        self._pre_timer.stop()
         if self._mode != "idle" and self.console is not None:
             ans = QMessageBox.question(self, tr("Calibrar Rekordbox"),
                                        tr("La calibración está en curso. ¿Cancelarla y cerrar?"))

@@ -175,6 +175,10 @@ class CloudClient:
     def me(self) -> dict:
         return self._request("GET", "/api/v1/me")
 
+    def set_profile(self, profile: dict) -> dict:
+        """Perfil del DJ (decks, controladora, nivel) que se pregunta la primera vez."""
+        return self._request("POST", "/api/v1/me/profile", profile)
+
     def submit_offsets(self, table: dict, note: str = "") -> dict:
         """Envía una tabla de offsets calibrada para que el equipo la revise (calibradores)."""
         from ..branding import APP_VERSION

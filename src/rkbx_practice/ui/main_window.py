@@ -1222,6 +1222,11 @@ def show_login(cfg: AppConfig, library: InMemoryLibrary, ctl: PracticeController
     lw = LoginWindow(cfg, check_first=check_first, message=message)
 
     def accepted(state) -> None:
+        # Primera vez con la cuenta: decks, controladora y nivel (pedido del usuario)
+        from .profile_dialog import ask_profile, needs_profile
+        if needs_profile(getattr(state, "account", None)):
+            lw.hide()
+            ask_profile(cfg)
         open_main_window(cfg, library, ctl, module, account_state=state)
         lw.close()
         if getattr(app, "_login_window", None) is lw:

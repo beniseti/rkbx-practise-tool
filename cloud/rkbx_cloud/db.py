@@ -43,6 +43,8 @@ class User(Base):
     # Puede calibrar Rekordbox en la app y enviar los offsets para revisión (sin ser administrador)
     is_calibrator: Mapped[bool] = mapped_column(Boolean, default=False)
     # Plan regalado con un código «Fundador» (normal | pro) y hasta cuándo
+    # Perfil que se pregunta la primera vez que entra desde la app: {decks, controller, level, at}
+    profile: Mapped[dict | None] = mapped_column(JSON)
     promo_plan: Mapped[str | None] = mapped_column(String(16))
     promo_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
@@ -229,6 +231,9 @@ def _migrate(engine) -> None:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {ts}"))
             # las cuentas que ya existían se dan por confirmadas
             conn.execute(text("UPDATE users SET email_confirmed_at = created_at"))
+        if "profile" not in cols("users"):
+            conn.execute(text("ALTER TABLE users ADD COLUMN profile " +
+                              ("JSON" if engine.dialect.name == "postgresql" else "TEXT")))
         if "promo_plan" not in cols("users"):
             conn.execute(text("ALTER TABLE users ADD COLUMN promo_plan VARCHAR(16)"))
             conn.execute(text(f"ALTER TABLE users ADD COLUMN promo_until {ts}"))

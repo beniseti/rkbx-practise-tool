@@ -361,6 +361,7 @@ EN: dict[str, str] = {
     "Tu recompensa Fundador: {months} meses del plan {plan} gratis. Canjea este código en «Mi cuenta»: {code}":
         "Your Founder reward: {months} months of the {plan} plan for free. Redeem this code in “My account”: {code}",
     "La promoción Fundador ha terminado": "The Founder promotion has ended",
+    "Perfil no válido": "Invalid profile",
     "Meses (1-24) o usos (1-1000) no válidos": "Invalid months (1-24) or uses (1-1000)",
     "Ese código no existe o ya no vale": "That code doesn't exist or is no longer valid",
     "Ese código ya se ha usado": "That code has already been used",

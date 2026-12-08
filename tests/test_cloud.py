@@ -879,3 +879,19 @@ def test_founder_codes(tmp_path):
             founder.redeem(s, db, u, res["reward_code"], now=later)
         with _p.raises(service.ServiceError):
             founder.create_code(s, db, "normal", 1, now=later)
+
+
+def test_profile_saved(env):
+    s, app, c = env
+    register(c)
+    H = app_token(c)
+    assert c.get("/api/v1/me", headers=H).json()["profile"] is None
+    assert c.post("/api/v1/me/profile", headers=H, json={"decks": 5, "level": "pro"}).status_code == 400
+    r = c.post("/api/v1/me/profile", headers=H, json={"decks": 4, "level": "beginner", "controller": "DDJ-FLX4"})
+    assert r.status_code == 200
+    assert c.get("/api/v1/me", headers=H).json()["profile"]["decks"] == 4
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_admin = True
+        db.commit()
+    m = c.get("/api/v1/admin/metrics", headers=H).json()
+    assert m["levels"] == {"beginner": 1} and m["controllers"] == {"DDJ-FLX4": 1} and m["decks"] == {"4": 1}

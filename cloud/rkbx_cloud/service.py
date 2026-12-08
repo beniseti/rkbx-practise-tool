@@ -105,12 +105,32 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
             "scheduled_change": sub.scheduled_change},
         "is_admin": user.is_admin,
         "is_calibrator": bool(user.is_calibrator),
+        "profile": user.profile,
         "promo": None if user.promo_until is None or aware(user.promo_until) <= utcnow() else {
             "plan": user.promo_plan, "until": aware(user.promo_until).isoformat()},
         "can_calibrate": bool(user.is_admin or user.is_calibrator),
         "email_confirmed": user.email_confirmed_at is not None,
         "support_email": s.support_email,
     }
+
+
+LEVELS = ("beginner", "amateur", "pro")
+
+
+def set_profile(db: Session, user: User, data: dict) -> dict:
+    """Perfil del DJ (decks que usa, controladora y nivel), para conocer a los usuarios."""
+    try:
+        decks = int(data.get("decks"))
+    except (TypeError, ValueError):
+        decks = 0
+    level = str(data.get("level") or "")
+    if decks not in (2, 3, 4) or level not in LEVELS:
+        raise ServiceError(400, "Perfil no válido")
+    user.profile = {"decks": decks, "controller": str(data.get("controller") or "")[:80].strip(),
+                    "detected": str(data.get("detected") or "")[:120].strip(), "level": level,
+                    "at": utcnow().isoformat()}
+    db.commit()
+    return user.profile
 
 
 def plans_public(s: Settings) -> list[dict]:
