@@ -12,7 +12,7 @@ Nombre y versión: `src/rkbx_practice/branding.py` (**MixReplay**, decisión del
 ## Cómo generarlo (en Windows)
 
 1. Instala **Python 3.11 o más nuevo** (marca «Add python.exe to PATH») e
-   **Inno Setup 6** (<https://jrsoftware.org/isinfo.php>, gratis).
+   **Inno Setup 7** (o 6) (<https://jrsoftware.org/isinfo.php>, gratis).
 2. Doble clic en `packaging\build.bat` (o ejecútalo desde una consola en la carpeta del proyecto).
    Crea un entorno `.venv-build`, instala las dependencias y PyInstaller, empaqueta la app y
    compila los dos instaladores.
