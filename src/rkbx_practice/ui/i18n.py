@@ -16,6 +16,11 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "&Decks": "&Decks",
+    "Decks": "Decks",
+    "{n} decks": "{n} decks",
+    "Guardado: {n} decks. Cierra y vuelve a abrir la app para usarlos.":
+        "Saved: {n} decks. Close and reopen the app to use them.",
     "Aquí se dibuja cada paso al calibrar": "Each step is drawn here while calibrating",
     # --- ventana principal y menús ---
     "Práctica Rekordbox": "Rekordbox Practice",

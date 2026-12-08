@@ -862,6 +862,14 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _c=False, code=code: self.change_theme(code))
             tgroup.addAction(act)
             tm.addAction(act)
+        dm = m.addMenu(tr("&Decks"))
+        dgroup = QActionGroup(self)
+        for n in (2, 3, 4):
+            act = QAction(tr("{n} decks").format(n=n), self, checkable=True)
+            act.setChecked(n == self.cfg.rekordbox.decks)
+            act.triggered.connect(lambda _c=False, n=n: self.change_decks(n))
+            dgroup.addAction(act)
+            dm.addAction(act)
 
         # Solo administradores (decisión del usuario): para el resto el menú no aparece.
         self.options_menu = mb.addMenu(tr("&Opciones"))
@@ -1072,6 +1080,16 @@ class MainWindow(QMainWindow):
             save_value(self.cfg.source_path, ["ui", "theme"], name)
         # Lo que se monta según el tema (tarjetas, cabecera, brillos) se rehace sin cortar nada.
         QTimer.singleShot(0, self.rebuild)
+
+    def change_decks(self, n: int) -> None:
+        """Número de decks (rekordbox.decks, 2-4). La lectura en vivo se monta al arrancar: hace falta reabrir."""
+        if n == self.cfg.rekordbox.decks:
+            return
+        if self.cfg.source_path is not None:
+            from ..config import save_value
+            save_value(self.cfg.source_path, ["rekordbox", "decks"], n)
+        QMessageBox.information(self, tr("Decks"),
+                                tr("Guardado: {n} decks. Cierra y vuelve a abrir la app para usarlos.").format(n=n))
 
     def about(self) -> None:
         QMessageBox.about(self, tr("Acerca de"), f"{APP_NAME} {APP_VERSION}\n\n" +
