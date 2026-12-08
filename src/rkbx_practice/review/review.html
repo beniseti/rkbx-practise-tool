@@ -120,6 +120,7 @@
   .strip.bfx { outline: 2px solid var(--beatfx); outline-offset: 2px; }
   .strip.cfx .knob[data-key="color"] svg { filter: drop-shadow(0 0 8px var(--colorfx)); }
   .strip .fxtag { font: 700 10px var(--mono); color: var(--beatfx); min-height: 13px; letter-spacing: .08em; }
+  .fxpanel .fxl, .strip .fxtag, .platter .ploop { white-space: nowrap; overflow: hidden; max-width: 100%; min-width: 0; }
   .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
   .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
   .dstat:empty { display: none; }
@@ -859,7 +860,7 @@ function updateMixer(t) {
     const cv = el.querySelector(".pwave");
     if (cv) drawDeckWave(cv, tr && MIX.waves[tr.anlz_path], deckPosAt(k, t));
     const pl = el.querySelector(".ploop");
-    if (pl) { const lp = spansAt("loop", t).filter((e) => e.deck === k + 1).pop(); pl.textContent = lp ? `🔁 LOOP ${fb(lp.d.beats)}` : ""; }
+    if (pl) { const lp = spansAt("loop", t).filter((e) => e.deck === k + 1).pop(); fitText(pl, lp ? `🔁 LOOP ${fb(lp.d.beats)} ${(lp.d.beats ?? 1) > 1 ? "BEATS" : "BEAT"}` : "", lp ? "🔁 LOOP" : ""); }
   });
   // Beat FX: encendido, efecto, beat, nivel y canal (del registro si lo hay; si no, del evento activo)
   const fxp = box.querySelector(".fxpanel");
@@ -870,12 +871,21 @@ function updateMixer(t) {
     const bt = fe ? (fe.d.beats || []).filter(Boolean) : [];
     fxp.classList.toggle("on", on);
     fxp.querySelector(".fxn").textContent = fe ? fxName(fe.d.fx) : "–";
+    fitText(fxp.querySelector(".fxl"), "BEAT FX", "FX");
     fxp.querySelector(".fxb").textContent = bt.length ? beatsText([bt[bt.length - 1]]) : "–";
     fxp.querySelector(".fxc").textContent = fe ? chanShort(fe.d.channel) : "–";
     setKnob(fxp.querySelector(".knob"), lvl, true);
   }
   updateNowFx(t, box);
   $("clash").innerHTML = lowOpenCount >= 2 ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
+}
+
+// Pedido del usuario: si no cabe, texto corto (Beat FX → FX, «LOOP 4 BEATS» → LOOP).
+function fitText(el, long, short) {
+  if (!el) return;
+  el.textContent = long;
+  el.title = "";
+  if (short != null && long && el.scrollWidth > el.clientWidth + 1) { el.textContent = short; el.title = long; }
 }
 
 // Lo que está activo ahora: píldoras arriba (destellan al empezar), insignias en cada plato y marcas en
@@ -889,10 +899,10 @@ function updateNowFx(t, box) {
     const ds = fxDecks(e.d);
     const where = e.d.deck_guessed ? `deck ${e.d.deck} (supuesto)` : ds.length ? chanText(ds.join("+")) : "";
     const beats = (e.d.beats || []).filter(Boolean);
-    pills.push({k: `b${e.t}`, cls: "beatfx", txt: ["✨ " + fxName(e.d.fx).toUpperCase(), beats.length ? beatsText([beats[beats.length - 1]]) : "", where].filter(Boolean).join(" · ")});
+    pills.push({k: `b${e.t}`, cls: "beatfx", short: `✨ FX ${ds.join("+")}`.trim(), txt: ["✨ " + fxName(e.d.fx).toUpperCase(), beats.length ? beatsText([beats[beats.length - 1]]) : "", where].filter(Boolean).join(" · ")});
   }
-  for (const e of cfx) pills.push({k: `c${e.t}`, cls: "colorfx", txt: [`🎛 ${colorName(e.d.fx).toUpperCase()}`, `deck ${e.deck}`, `${sideArrow(e.d.side)} ${e.d.depth_max != null ? pct(e.d.depth_max) : ""}`.trim()].join(" · ")});
-  for (const e of lps) pills.push({k: `l${e.t}`, cls: "loop", txt: `🔁 LOOP ${fb(e.d.beats)} · deck ${e.deck ?? "?"}`});
+  for (const e of cfx) pills.push({k: `c${e.t}`, cls: "colorfx", short: `🎛 D${e.deck} ${sideArrow(e.d.side)}`, txt: [`🎛 ${colorName(e.d.fx).toUpperCase()}`, `deck ${e.deck}`, `${sideArrow(e.d.side)} ${e.d.depth_max != null ? pct(e.d.depth_max) : ""}`.trim()].join(" · ")});
+  for (const e of lps) pills.push({k: `l${e.t}`, cls: "loop", short: `🔁 LOOP D${e.deck ?? "?"}`, txt: `🔁 LOOP ${fb(e.d.beats)} ${(e.d.beats ?? 1) > 1 ? "BEATS" : "BEAT"} · deck ${e.deck ?? "?"}`});
   if (bar) {
     const key = pills.map((p) => p.k + p.txt).join("|");
     if (key !== nowKey) {
@@ -901,12 +911,16 @@ function updateNowFx(t, box) {
         : '<span class="idle">SIN EFECTOS AHORA</span>';
       nowKey = key;
     }
+    // Si las píldoras no caben en una línea, versión corta
+    const ps = [...bar.querySelectorAll(".pill")];
+    ps.forEach((x, i) => { x.textContent = pills[i].txt; });
+    if (ps.length && bar.scrollHeight > ps[0].offsetHeight + 12) ps.forEach((x, i) => { x.textContent = pills[i].short; x.title = pills[i].txt; });
   }
   box.querySelectorAll(".platter").forEach((el) => {
     const n = Number(el.dataset.k) + 1;
     const tags = [];
     const b = bfx.find((e) => fxDecks(e.d).includes(n));
-    if (b) tags.push(["beatfx", "✨ " + fxName(b.d.fx)]);
+    if (b) tags.push(["beatfx", "✨ " + (b.d.fx ? fxName(b.d.fx) : "FX")]);
     const c = cfx.find((e) => e.deck === n);
     if (c) tags.push(["colorfx", `🎛 ${colorName(c.d.fx)} ${sideArrow(c.d.side)}`]);
     el.classList.toggle("bfx", !!b);
@@ -919,7 +933,7 @@ function updateNowFx(t, box) {
     el.classList.toggle("bfx", !!b);
     el.classList.toggle("cfx", cfx.some((e) => e.deck === n));
     const tag = el.querySelector(".fxtag");
-    if (tag) tag.textContent = b ? `✨ ${fxName(b.d.fx)}` : "";
+    if (tag) fitText(tag, b ? `✨ ${b.d.fx ? fxName(b.d.fx) : "FX"}` : "", b ? "✨ FX" : "");
   });
 }
 
