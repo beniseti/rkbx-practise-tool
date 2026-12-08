@@ -211,6 +211,6 @@
     }
   },
   "_source": "calibrated",
-  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar",
+  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); comprobado tras reiniciar y en «Probar»",
   "_note_crossfader": "Crossfader por vtable (módulo+0x5912F20, 4 objetos con el mismo valor 0..1023); aguanta reinicio"
 }
