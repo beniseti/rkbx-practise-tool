@@ -235,7 +235,9 @@ def test_bpm_and_position_in_object_created_with_each_track(tmp_path):
     d1 = json.loads(out.read_text())["decks"]["1"]
     assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x58", "0x10"]
     assert d1["position"]["chain"] == ["0x5000", "0x10", "0x58", "0x18"]
-    assert sum("debe de estar en un objeto que se crea" in line for line in console.log) == 2
+    # El BPM sale de la búsqueda completa; la posición, junto al BPM (mismo objeto).
+    assert sum("debe de estar en un objeto que se crea" in line for line in console.log) == 1
+    assert any("encontrada por deducción" in line for line in console.log)
     rb.load(1)
     rb.load(2)                                   # el puntero de trabajo pasa al deck 2
     rb.state[1].update(bpm=124.5, pos=12.0)
@@ -670,7 +672,6 @@ def test_fixed_tracks_bpm_in_object_created_with_each_track(tmp_path):
     assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x58", "0x10"]
     assert d1["position"]["chain"] == ["0x5000", "0x10", "0x58", "0x18"]
     assert not any("bpm" in q.lower() for q in console.asked)
-    assert any("«" in q for q in console.asked)                            # la posición nombra el tema
 
 
 def test_fixed_tracks_not_found_falls_back_to_typing(tmp_path):
@@ -706,3 +707,18 @@ def test_fixed_tracks_in_deduction_and_recheck(tmp_path):
     cands = load_candidates(candidates_path(tmp_path, "7.3.8"))
     assert cands["bpm:1"]["chains"][0] == ["0x5000", "0x10", "0x20"]
     assert not console.asked
+
+
+def test_position_is_tried_next_to_the_bpm(tmp_path):
+    """Visto por el usuario en 7.3: la cadena del BPM sobrevive al reinicio y la de la posición no.
+    Con el BPM del deck ya calibrado, la posición se busca primero en su mismo objeto."""
+    rb = FakeRekordbox(seed=31)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    run(mem, "7.3.5", [1], ["bpm"], ScriptedConsole(rb), tmp_path)
+    bpm = json.loads((tmp_path / "7.3.5.json").read_text())["decks"]["1"]["bpm"]["chain"]
+    console = ScriptedConsole(rb)
+    run(mem, "7.3.5", [], [], console, tmp_path, plan=[("position", 1)])
+    pos = json.loads((tmp_path / "7.3.5.json").read_text())["decks"]["1"]["position"]
+    assert pos["chain"][:-1] == bpm[:-1] and pos["type"] == "f64"
+    assert any("encontrada por deducción" in line for line in console.log)
+    assert not any("búsqueda completa" in line for line in console.log)

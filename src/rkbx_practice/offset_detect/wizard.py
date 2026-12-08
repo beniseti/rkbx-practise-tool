@@ -1202,6 +1202,12 @@ def make_plan(decks: list[int], fields: list[str]) -> list[tuple[str, int | None
 # completa como siempre.
 DEDUCE_STRIDES = [0x8, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x50, 0x60, 0x80, 0x100]
 SAME_DECK_EQ_DELTAS = [-0x10, -0x8, 0x8, 0x10, -0x18, 0x18, -0x20, 0x20]
+# Posición dentro del mismo objeto que el BPM del deck (7.2.3: BPM en +0x1a0, posición en +0x138).
+# Visto por el usuario en 7.3: la cadena del BPM sobrevive al reinicio y la de la posición no, así que
+# se prueba primero la posición junto al BPM ya calibrado (misma cadena, otro desplazamiento final).
+POSITION_FROM_BPM = -0x68
+POSITION_NEAR_BPM_SPAN = 0x300
+POSITION_TYPES = [{"type": "f64"}, {"type": "f64", "scale": 0.001}, {"type": "f32"}]
 DEDUCIBLE = {"track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx"}
 # Datos globales que se pueden comprobar con unas pocas acciones si hay una versión cercana.
 NEARBY_GLOBALS = {"crossfader", "beat_fx_level", "beat_fx_on"}
@@ -1240,6 +1246,21 @@ def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
             c = list(chain)
             c[-1] += delta
             add(spec, c)
+    if field == "position" and ("bpm", deck) in known:
+        chain = [int(x, 16) for x in known[("bpm", deck)]["chain"]]
+        if len(chain) > 1:
+            deltas = sorted(range(-POSITION_NEAR_BPM_SPAN, POSITION_NEAR_BPM_SPAN + 1, 8),
+                            key=lambda d: (d != POSITION_FROM_BPM, abs(d), d))
+            for kind in POSITION_TYPES:
+                for delta in deltas:
+                    if delta == 0:
+                        continue
+                    c = list(chain)
+                    c[-1] += delta
+                    h = tuple(hex(x) for x in c) + (kind["type"], kind.get("scale", 1))
+                    if min(c) >= 0 and h not in seen:
+                        seen.add(h)
+                        out.append(dict(kind, chain=[hex(x) for x in c]))
     return out
 
 
