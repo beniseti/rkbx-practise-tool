@@ -103,7 +103,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         if s.trust_proxy:
             fwd = request.headers.get("x-forwarded-for")
             if fwd:
-                return fwd.split(",")[0].strip()
+                return fwd.split(",")[-1].strip()   # la última la añade nuestro proxy (Caddy); las anteriores las puede inventar el cliente
         return request.client.host if request.client else "?"
 
     def limit(request: Request, bucket: str, n: int, per_s: float) -> None:
@@ -193,6 +193,9 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
     # ------------------------------------------------------------ middleware
     @app.middleware("http")
     async def headers_and_db(request: Request, call_next):
+        head = request.method == "HEAD"          # comprobadores de enlaces y monitores: como GET sin cuerpo
+        if head:
+            request.scope["method"] = "GET"
         try:
             response = await call_next(request)
         except ServiceError as exc:
@@ -200,12 +203,32 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")   # el token del enlace no sale
         response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy",
+                                    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if s.secure_cookies:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         p = request.url.path
         if p.startswith(("/api/", "/r/", "/s/", "/cuenta", "/storage/")):
             response.headers.setdefault("Cache-Control", "no-store")
         if p.startswith(("/s/", "/r/", "/cuenta", "/storage/", "/api/")):
             response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+        if head:
+            from starlette.responses import Response as _R
+            return _R(status_code=response.status_code, headers=dict(response.headers))
         return response
+
+    from starlette.exceptions import HTTPException as _StarletteHTTP
+
+    @app.exception_handler(_StarletteHTTP)
+    async def http_error(request: Request, exc: _StarletteHTTP):
+        """404 de una página (no de la API): página propia en vez de JSON en crudo."""
+        p = request.url.path
+        if exc.status_code == 404 and request.method in ("GET", "HEAD") and "/api/" not in p \
+                and not p.startswith(("/storage/", "/static/")) \
+                and "text/html" in request.headers.get("accept", ""):
+            return page("notfound.html", request, status=404)
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
     @app.exception_handler(ServiceError)
     async def service_error(_request: Request, exc: ServiceError):
