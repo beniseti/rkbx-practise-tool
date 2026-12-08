@@ -21,6 +21,7 @@ OutputBaseFilename={#AppId}-Luces-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=app.ico
 UninstallFilesDir={app}\addons\lights\uninstall
 
 [Languages]

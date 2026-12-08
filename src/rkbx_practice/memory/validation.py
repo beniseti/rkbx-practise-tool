@@ -5,7 +5,10 @@ sobrevivió a un reinicio) no fallan: leen números sin sentido. Antes de usar u
 que su valor es posible; un campo que lee valores imposibles muchas veces seguidas se **desactiva**
 (se queda en «sin dato») y se avisa, en vez de llenar la sesión de transiciones o loops falsos.
 
-Un valor ausente (`None`: deck vacío, puntero nulo) no cuenta como imposible.
+Un valor ausente (`None`: deck vacío, puntero nulo) no cuenta como imposible, ni lo que deja
+Rekordbox en un deck sin tema (BPM 0, ruta vacía; visto en real con 7.3.0: con la app abierta antes
+de cargar ningún tema, BPM y tema quedaban desactivados para siempre). Un campo desactivado se
+sigue mirando de vez en cuando y **vuelve a activarse** si lee valores reales varias veces seguidas.
 """
 
 from __future__ import annotations
@@ -23,9 +26,23 @@ _CONTROLS = {"fader", "eq_low", "eq_mid", "eq_high", "gain", "color_fx", "crossf
 _ENUMS = {"color_fx_type", "beat_fx_type", "beat_fx_beat", "beat_fx_channel", "master_deck"}
 
 
+def is_empty(name: str, raw) -> bool:
+    """Lo que hay en un deck sin tema: nada, ruta vacía o BPM 0. No prueba que el offset esté mal."""
+    if raw is None:
+        return True
+    if isinstance(raw, str):
+        return raw.strip("\x00 \t\r\n") == ""
+    if name in ("bpm", "track_id"):
+        try:
+            return float(raw) == 0.0
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
 def plausible(name: str, spec: FieldSpec, raw) -> bool:
     """¿Puede ser real este valor leído (crudo, antes de normalizar) para el campo `name`?"""
-    if raw is None:
+    if is_empty(name, raw):
         return True
     if isinstance(raw, str):
         if name == "track_path":
@@ -62,14 +79,27 @@ def plausible(name: str, spec: FieldSpec, raw) -> bool:
 class FieldGuard:
     """Cuenta lecturas imposibles seguidas por campo y desactiva los que no se recuperan."""
 
-    def __init__(self, disable_after: int = 100):
+    def __init__(self, disable_after: int = 100, recover_after: int = 10):
         self.disable_after = disable_after
+        self.recover_after = recover_after
         self._bad: dict[str, int] = {}
+        self._good: dict[str, int] = {}          # lecturas reales seguidas de un campo desactivado
         self.disabled: dict[str, str] = {}      # campo → motivo (en español)
 
     def check(self, key: str, name: str, spec: FieldSpec, raw) -> bool:
         """True si el valor se puede usar. `key` identifica el campo (p. ej. «deck1.bpm»)."""
         if key in self.disabled:
+            # Desactivado: vuelve si lee valores reales (no vacíos) varias veces seguidas
+            if plausible(name, spec, raw) and not is_empty(name, raw):
+                n = self._good.get(key, 0) + 1
+                if n >= self.recover_after:
+                    self.disabled.pop(key, None)
+                    self._good.pop(key, None)
+                    self._bad.pop(key, None)
+                    return True
+                self._good[key] = n
+            else:
+                self._good.pop(key, None)
             return False
         if plausible(name, spec, raw):
             self._bad.pop(key, None)

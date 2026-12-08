@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QKeySequence
@@ -1209,6 +1210,10 @@ def ensure_app(cfg: AppConfig) -> QApplication:
         app.setStyle("Fusion")
         app.setApplicationName(APP_NAME)
         theme.install(app, cfg.ui.theme)
+        icon = Path(__file__).resolve().parent / "assets" / "app_icon.png"
+        if icon.is_file():                  # icono de todas las ventanas y de la barra de tareas
+            from PySide6.QtGui import QIcon
+            app.setWindowIcon(QIcon(str(icon)))
         app._rkbx_ready = True
     return app
 

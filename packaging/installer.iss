@@ -23,6 +23,8 @@ OutputBaseFilename={#AppId}-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Icono del instalador (generado con packaging\make_icon.py; el .exe de la app lo lleva por el .spec)
+SetupIconFile=app.ico
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppName}.exe
 

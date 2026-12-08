@@ -139,8 +139,37 @@ def test_reader_disables_impossible_field():
         assert res.disabled == ()
     res = reader.read()
     assert res.disabled == ("deck1.bpm",)
-    mem.write_f32(BASE + 0x110, 128.0)        # aunque vuelva a tener sentido, sigue desactivado
-    assert reader.read().decks[0].bpm is None
+    mem.write_f32(BASE + 0x110, 128.0)        # vuelve a tener sentido: se recupera tras varias lecturas
+    for _ in range(reader.guard.recover_after - 1):
+        assert reader.read().decks[0].bpm is None
+    res = reader.read()
+    assert res.decks[0].bpm == pytest.approx(128.0) and res.disabled == ()
+
+
+def test_empty_decks_at_connect_are_not_impossible():
+    """Visto en real (7.3.0): app abierta con los decks vacíos → BPM 0 y sin ruta no desactivan nada."""
+    t = OffsetTable.from_dict(table_dict())
+    f = t.deck_fields(1)
+    assert plausible("bpm", f["bpm"], 0.0) and plausible("track_path", f["bpm"], "")
+    mem = memory(bpm=0.0, pos=0.0)
+    reader = DeckReader(mem, t, decks=1, disable_after=3)
+    assert reader.check_now() == {}
+    for _ in range(5):
+        assert reader.read().disabled == ()
+    mem.write_f32(BASE + 0x110, 124.0)        # se carga un tema
+    assert reader.read().decks[0].bpm == pytest.approx(124.0)
+
+
+def test_disabled_field_does_not_recover_with_empty_values():
+    g = FieldGuard(disable_after=1, recover_after=3)
+    spec = OffsetTable.from_dict(table_dict()).deck_fields(1)["bpm"]
+    g.check("deck1.bpm", "bpm", spec, 1e30)
+    for raw in (0.0, 0.0, 0.0, 0.0):          # deck vacío: no prueba que el dato funcione
+        g.check("deck1.bpm", "bpm", spec, raw)
+    assert "deck1.bpm" in g.disabled
+    for raw in (128.0, 128.0, 128.0):
+        g.check("deck1.bpm", "bpm", spec, raw)
+    assert g.disabled == {}
 
 
 def test_good_values_reset_counter():
