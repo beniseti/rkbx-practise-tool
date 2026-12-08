@@ -19,3 +19,15 @@ def test_discard_saves_nothing(tmp_path):
     rec.discard()
     assert not rec.recording
     assert list(tmp_path.iterdir()) == []
+
+
+def test_tracklist_relative_to_audio():
+    from rkbx_practice.history.recorder import build_tracklist, tracklist_text
+    a = {"title": "Uno", "artist": "A"}
+    b = {"title": "Dos", "artist": "B"}
+    c = {"title": "Tres", "artist": None}
+    data = {"started_at": "2026-12-08T20:00:00",
+            "audio": {"file": "x.flac", "started_at": "2026-12-08T20:00:10"},
+            "transitions": [{"start": "2026-12-08T20:05:10", "out": a, "in": b},
+                            {"start": "2026-12-08T21:10:15", "out": b, "in": c}]}
+    assert tracklist_text(build_tracklist(data)) == "00:00 A - Uno\n05:00 B - Dos\n1:10:05 Tres\n"

@@ -217,6 +217,7 @@ class HistoryDialog(QDialog):
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(12)
         self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)   # borrar varias (Ctrl/Mayús)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         mono = QFont(theme.mono_family() if theme.is_neon() else "Consolas")
@@ -243,8 +244,14 @@ class HistoryDialog(QDialog):
                                       "revisarla en cualquier navegador o compartirla de forma privada"))
         self.upload_btn.clicked.connect(self._upload)
         row.addWidget(self.upload_btn)
+        self.tracklist_btn = QPushButton(tr("📋 Copiar tracklist"))
+        self.tracklist_btn.setToolTip(tr("Copia la lista de temas con sus tiempos, lista para pegar en "
+                                         "Mixcloud o SoundCloud junto con el archivo de audio"))
+        self.tracklist_btn.clicked.connect(self._copy_tracklist)
+        row.addWidget(self.tracklist_btn)
         self.delete_btn = QPushButton(tr("🗑 Borrar"))
-        self.delete_btn.setToolTip(tr("Borra la sesión elegida de este PC (datos y audio)"))
+        self.delete_btn.setToolTip(tr("Borra de este PC las sesiones elegidas (datos y audio). "
+                                      "Ctrl o Mayús + clic para elegir varias"))
         self.delete_btn.clicked.connect(self._delete)
         row.addWidget(self.delete_btn)
         row.addStretch(1)
@@ -288,18 +295,38 @@ class HistoryDialog(QDialog):
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
 
-    def _delete(self) -> None:
+    def _copy_tracklist(self) -> None:
         item = self.list.currentItem()
         if item is None:
             return
-        ans = QMessageBox.question(self, tr("Borrar sesión"),
-                                   tr("¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}",
-                                      name=item.text()))
-        if ans != QMessageBox.Yes:
+        from ..history.recorder import build_tracklist, tracklist_text
+        try:
+            data = self._load(item.data(Qt.UserRole))
+        except Exception:  # noqa: BLE001
+            return
+        text = tracklist_text(data.get("tracklist") or build_tracklist(data))
+        if not text:
+            self.cloud_label.setText(tr("Esta sesión no tiene temas identificados."))
+            return
+        QApplication.clipboard().setText(text)
+        self.cloud_label.setText(tr("Tracklist copiada. El audio está en {path}",
+                                    path=str(Path(item.data(Qt.UserRole)).parent)))
+
+    def _delete(self) -> None:
+        items = self.list.selectedItems()
+        if not items:
+            return
+        if len(items) == 1:
+            msg = tr("¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}",
+                     name=items[0].text())
+        else:
+            msg = tr("¿Borrar {n} sesiones y su audio de este PC? No se puede deshacer.", n=len(items))
+        if QMessageBox.question(self, tr("Borrar sesión"), msg) != QMessageBox.Yes:
             return
         from ..history.recorder import delete_session
-        delete_session(item.data(Qt.UserRole))
-        self.list.takeItem(self.list.row(item))
+        for item in items:
+            delete_session(item.data(Qt.UserRole))
+            self.list.takeItem(self.list.row(item))
         if not self.list.count():
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
