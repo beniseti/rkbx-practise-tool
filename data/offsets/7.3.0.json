@@ -1,0 +1,191 @@
+{
+  "version": "7.3.0",
+  "module": "rekordbox.exe",
+  "pointer_size": 8,
+  "decks": {
+    "1": {
+      "eq_mid": {
+        "chain": [
+          "0x6013460"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "track_path": {
+        "chain": [
+          "0x61870f8",
+          "0x8",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x6214440",
+          "0x4d8",
+          "0x3f8"
+        ],
+        "type": "f64"
+      },
+      "position": {
+        "chain": [
+          "0x64414a0",
+          "0x80",
+          "0x230"
+        ],
+        "type": "f32",
+        "scale": 0.001
+      },
+      "fader": {
+        "chain": [
+          "0x62176e8"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_low": {
+        "chain": [
+          "0x6013468"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_high": {
+        "chain": [
+          "0x6013458"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "gain": {
+        "chain": [
+          "0x62176d0"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "color_fx": {
+        "chain": [
+          "0x615c9a0",
+          "0x680",
+          "0x138",
+          "0x500"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "2": {
+      "track_path": {
+        "chain": [
+          "0x61870f8",
+          "0x10",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x61690e8",
+          "0x1d0",
+          "0x920"
+        ],
+        "type": "f32"
+      },
+      "position": {
+        "chain": [
+          "0x614f190",
+          "0xd8",
+          "0x104"
+        ],
+        "type": "f32",
+        "scale": 0.001
+      },
+      "fader": {
+        "chain": [
+          "0x62176f0"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_low": {
+        "chain": [
+          "0x6013480"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_high": {
+        "chain": [
+          "0x6013470"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_mid": {
+        "chain": [
+          "0x6013478"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "gain": {
+        "chain": [
+          "0x62176d8"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "color_fx": {
+        "chain": [
+          "0x615c9a0",
+          "0x680",
+          "0x138",
+          "0x500"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "global": {},
+  "_source": "calibrated"
+}
