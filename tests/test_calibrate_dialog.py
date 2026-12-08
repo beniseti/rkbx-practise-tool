@@ -245,7 +245,7 @@ def test_step_picture_follows_the_wizard(env):
     assert result == ["done"]
     assert pictures and all(v is not None for v in pictures)
     assert {(v.kind, v.target) for v in pictures} >= {("fader", 1.0), ("fader", 0.0), ("fader", 0.5)}
-    assert dlg.picture.isHidden()                 # al terminar, sin dibujo
+    assert dlg.picture.visual is None             # al terminar, dibujo en reposo
     from rkbx_practice.ui.step_picture import caption
     assert caption(pictures[0]).startswith("Fader del deck 1")
     dlg.picture.show_step(pictures[0])

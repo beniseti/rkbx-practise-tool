@@ -16,6 +16,7 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "Aquí se dibuja cada paso al calibrar": "Each step is drawn here while calibrating",
     # --- ventana principal y menús ---
     "Práctica Rekordbox": "Rekordbox Practice",
     "&Archivo": "&File",

@@ -108,12 +108,10 @@ class StepPicture(QWidget):
         self._timer.timeout.connect(self.update)
         self.setFixedSize(290, 250)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.hide()
 
     def show_step(self, visual: StepVisual | None) -> None:
         self.visual = visual
         self._t0 = time.monotonic()
-        self.setVisible(visual is not None)
         if visual is not None:
             self._timer.start(33)
         else:
@@ -134,8 +132,6 @@ class StepPicture(QWidget):
     # --- pintar -----------------------------------------------------------------------------
     def paintEvent(self, _ev) -> None:  # noqa: N802 (Qt)
         v = self.visual
-        if v is None:
-            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -143,6 +139,20 @@ class StepPicture(QWidget):
         p.setBrush(_c("PANEL_2"))
         p.drawRoundedRect(r, 14, 14)
         cap_h = 40.0
+        if v is None:
+            # En reposo: la mesa quieta y una pista de lo que saldrá aquí.
+            idle = StepVisual(kind="fader", deck=1, target=0.0)
+            self._t0 = time.monotonic() - MOVE_S
+            p.setOpacity(0.35)
+            self._draw_mixer(p, r.adjusted(12, 12, -12, -cap_h - 4), idle)
+            p.setOpacity(1.0)
+            p.setPen(_c("TEXT"))
+            p.setFont(self._font(9, bold=True))
+            p.drawText(QRectF(r.left() + 8, r.bottom() - cap_h, r.width() - 16, cap_h - 4),
+                       Qt.AlignCenter | Qt.TextWordWrap,
+                       tr("Aquí se dibuja cada paso al calibrar"))
+            p.end()
+            return
         area = r.adjusted(12, 12, -12, -cap_h - 4)
         extra = badges(v)
         if extra:
