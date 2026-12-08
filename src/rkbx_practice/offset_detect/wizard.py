@@ -585,7 +585,11 @@ def _enum_picks(console: Console, mem: Memory, cands: list[Candidates], names: l
     Primero los enteros (índice → `labels`); un valor en coma flotante (beat) va sin `labels`.
     """
     items = _ordered(mem, cands)
-    items.sort(key=lambda x: (x[1].dtype in ("f32", "f64"), not x[0]))
+    def big(x) -> bool:
+        # Un índice de lista vale 0, 1, 2…; 48/112/144 (visto en real) son bits de otra cosa.
+        c, i = x[1], x[2]
+        return max(abs(c.saved[f"opt{k}"][i].item()) for k in range(len(names))) > 31
+    items.sort(key=lambda x: (x[1].dtype in ("f32", "f64"), big(x), not x[0]))
     out = []
     for static, c, i, a in items:
         values = [c.saved[f"opt{k}"][i].item() for k in range(len(names))]
