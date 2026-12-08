@@ -191,7 +191,10 @@ def test_cloud_serves_offsets(tmp_path):
                  database_url=f"sqlite:///{tmp_path / 'db.sqlite'}", local_storage_dir=str(tmp_path / "f"),
                  cleanup_interval_h=0, offsets_dir=str(d))
     c = TestClient(create_app(s))
-    assert c.get("/api/v1/offsets").json() == {"versions": ["7.2.3"], "signatures": True}
+    idx = c.get("/api/v1/offsets").json()
+    assert idx["versions"] == ["7.2.3"] and idx["signatures"] is True
+    comp = idx["components"]["7.2.3"]
+    assert comp["decks"] and "bpm" in comp["deck"] and "chain" not in json.dumps(idx)
     assert c.get("/api/v1/offsets/7.2.3.json").json()["version"] == "7.2.3"
     assert c.get("/api/v1/offsets/7.2.3.candidates.json").status_code == 404
     assert c.get("/api/v1/offsets/..%2Fsecret.json").status_code == 404
