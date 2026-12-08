@@ -1896,6 +1896,21 @@ def recheck_one(console: Console, mem: Memory, cand: dict, tracks: TrackSet | No
                 keep.append(c)
             chains = keep
             console.say(f"    quedan {len(chains)}")
+        if field in PAIRED_FIELDS and d and chains:
+            # Visto en 7.3.0: un «último COLOR tocado» sobrevive moviendo solo este deck. Con este en el
+            # centro se mueve el del otro deck: la buena no cambia.
+            other = d + 1 if d % 2 else d - 1
+            console.action(f"Pon el knob COLOR del deck {d} en el centro y después gira el del deck {other} "
+                           f"del todo a la derecha")
+            keep = []
+            for c in chains:
+                v = _num(read(c))
+                mp = meta_of(cand, c)["extra"].get("map") or [0.0, 1.0]
+                mid = (mp[0] + mp[1]) / 2
+                if v is not None and abs(v - mid) <= abs(mp[1] - mp[0]) * 0.1:
+                    keep.append(c)
+            chains = keep
+            console.say(f"    sin seguir al deck {other}: quedan {len(chains)}")
     elif field == "bpm" and tracks is not None:
         a = tracks.next(d)
         console.action(tracks.load(d, a, ZERO_PITCH))
