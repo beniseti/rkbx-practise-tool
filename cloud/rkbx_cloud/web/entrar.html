@@ -105,7 +105,7 @@ $("loginForm").onsubmit = async (e) => {
   try {
     await api("POST", "/api/v1/auth/login", {email: $("lEmail").value, password: $("lPass").value});
     const me = await api("GET", "/api/v1/me");
-    location.href = me.email_confirmed === false ? "/cuenta" : "/r/";
+    location.href = me.email_confirmed === false ? "/cuenta" : me.is_admin ? "/admin" : "/r/";
   } catch (err) { say($("lMsg"), err.message, "err"); }
 };
 $("registerForm").onsubmit = async (e) => {
@@ -148,7 +148,7 @@ $("resetForm").onsubmit = async (e) => {
     return;
   }
   if (params.has("registro")) tab("register");
-  try { await api("GET", "/api/v1/me"); location.replace("/r/"); } catch (e) { /* sin sesión */ }
+  try { const me = await api("GET", "/api/v1/me"); location.replace(me.is_admin ? "/admin" : "/r/"); } catch (e) { /* sin sesión */ }
 })();
 </script>
 </body>

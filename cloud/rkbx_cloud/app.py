@@ -218,8 +218,10 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         # sesiones (/r/). `?web=1` (enlace «Ver la web» de «Mi cuenta») la muestra igualmente.
         if web is None and request.cookies.get(COOKIE):
             with Session_() as db:
-                if auth(request, db, required=False) is not None:
-                    resp = RedirectResponse(i18n.url("/r/"), status_code=302)
+                user = auth(request, db, required=False)
+                if user is not None:
+                    # Decisión del usuario: un administrador va directo al panel.
+                    resp = RedirectResponse(i18n.url("/admin" if user.is_admin else "/r/"), status_code=302)
                     resp.headers["Vary"] = "Accept-Language, Cookie"
                     resp.headers["Cache-Control"] = "no-store"
                     return resp
