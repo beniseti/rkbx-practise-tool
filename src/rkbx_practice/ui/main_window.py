@@ -414,6 +414,11 @@ class PracticePage(QWidget):
             self.rec_button.setStyleSheet("min-height: 24px; border-radius: 20px;")
         self.rec_button.clicked.connect(win.set_recording)
         rec_row.addWidget(self.rec_button, 1)
+        # Tras generar se ocultan los ajustes (pedido del usuario); este botón los vuelve a mostrar.
+        self.show_settings_button = QPushButton(tr("⚙ Cambiar sesión"))
+        self.show_settings_button.clicked.connect(lambda: self._set_settings_visible(True))
+        self.show_settings_button.setVisible(False)
+        rec_row.addWidget(self.show_settings_button)
         root.addLayout(rec_row)
 
         # --- sugerencia y lista ------------------------------------------
@@ -514,6 +519,14 @@ class PracticePage(QWidget):
         else:
             self.info_label.setText("")
         self.refresh_session()
+        # Pedido del usuario: con la sesión generada, ocultar los ajustes y empezar a grabar.
+        self._set_settings_visible(False)
+        if not self.ctl.recorder.recording:
+            self.win.set_recording(True)
+
+    def _set_settings_visible(self, visible: bool) -> None:
+        self.settings_box.setVisible(visible)
+        self.show_settings_button.setVisible(not visible)
 
     def refresh_session(self) -> None:
         s = self.ctl.session
