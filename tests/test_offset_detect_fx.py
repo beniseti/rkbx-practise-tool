@@ -32,6 +32,8 @@ class FxRekordbox(FakeRekordbox):
             m.write_f64(BASE + 0x7200 + 8 * (n - 1), fx["color"][n])
         # Como en 7.3.0: también un «último knob COLOR tocado» (antes en la memoria que los buenos).
         m.write_f64(BASE + 0x71f0, fx.get("last_color", 0.5))
+        # Y como en 7.3: un valor que sigue al deck 1 y al 2 (el último que se movió de verdad).
+        m.write_f64(BASE + 0x71e8, fx.get("moved_color", 0.5))
         m.write(HEAP + 0x70, bytes([fx["on"]]))
         m.write(BASE + 0x7300, BEAT_FX[fx["type"]].to_bytes(4, "little"))      # i32
         m.write_f32(HEAP + 0x74, BEATS[fx["beat"]])                            # beat en coma flotante
@@ -63,7 +65,10 @@ class FxConsole(ScriptedConsole):
             # Los dos decks a la vez: «primero el del deck A a X y DESPUÉS el del deck B a Y».
             parts = re.findall(r"deck (\d)[^,]*?(izquierda|derecha|centro)", t)
             for d, where in parts:
-                fx["color"][int(d)] = {"izquierda": 0.0, "derecha": 1.0}.get(where, 0.5)
+                new = {"izquierda": 0.0, "derecha": 1.0}.get(where, 0.5)
+                if new != fx["color"][int(d)]:
+                    fx["moved_color"] = new
+                fx["color"][int(d)] = new
                 fx["last_color"] = fx["color"][int(d)]
                 rb.flush()
         elif "knob color" in t:
