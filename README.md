@@ -200,8 +200,16 @@ python -m rkbx_practice lights send flash color=rojo dur_ms=200 --simulator
 
 Las direcciones de memoria cambian con cada versión de Rekordbox y van en
 `data/offsets/<versión>.json` (nunca en el código). Sin archivo para tu versión
-la app funciona en **modo limitado** (biblioteca y sesiones, sin detección en
-vivo).
+(ni descarga ni firmas), la app **prueba los de la versión más cercana de la misma
+serie** (para 7.3.12, los de 7.3.2; la ventana dice «offsets de 7.3.2, de prueba»):
+cada dato se comprueba al leerlo y el que da valores imposibles se desactiva. Se
+puede quitar con `"rekordbox": {"use_nearby_versions": false}`. Si tampoco hay de
+la misma serie, funciona en **modo limitado** (biblioteca y sesiones, sin detección
+en vivo).
+
+Al calibrar una versión nueva, cada dato prueba primero la dirección de esa versión
+cercana con unas pocas acciones (BPM y posición, además, con otro tema y el otro deck);
+si no vale, se hace la búsqueda completa (`--no-nearby` para saltárselo).
 
 Para generarlos, con Rekordbox abierto:
 

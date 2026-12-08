@@ -1093,8 +1093,11 @@ class MainWindow(QMainWindow):
     def on_status(self, status: ConnectionStatus) -> None:
         color = (NEON_MODE_COLORS if theme.is_neon() else MODE_COLORS)[status.mode]
         version = f" {status.version}" if status.version else ""
-        self.conn_label.setText(f"<span style='color:{color}'>●</span> " +
-                                tr("Rekordbox{version} — {mode}", version=version, mode=tr(status.mode.label_es)))
+        text = tr("Rekordbox{version} — {mode}", version=version, mode=tr(status.mode.label_es))
+        if getattr(status, "offsets_from", None):
+            # Offsets de otra versión de la misma serie (offset_store, paso 4): que se vea que son de prueba
+            text += tr(" · offsets de {other}, de prueba", other=status.offsets_from)
+        self.conn_label.setText(f"<span style='color:{color}'>●</span> " + text)
         self.conn_label.setToolTip(status.message)
         if status.message:
             self.statusBar().showMessage(status.message, 8000)

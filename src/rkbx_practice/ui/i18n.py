@@ -43,6 +43,7 @@ EN: dict[str, str] = {
         "Practice assistant for Rekordbox: sessions, mix recording and lights.",
     "● Buscando Rekordbox…": "● Looking for Rekordbox…",
     "Rekordbox{version} — {mode}": "Rekordbox{version} — {mode}",
+    " · offsets de {other}, de prueba": " · trial offsets from {other}",
     "desconectado": "disconnected",
     "modo limitado": "limited mode",
     "modo completo": "full mode",

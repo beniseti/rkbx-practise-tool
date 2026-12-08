@@ -195,3 +195,80 @@ def test_cloud_serves_offsets(tmp_path):
     assert c.get("/api/v1/offsets/7.2.3.json").json()["version"] == "7.2.3"
     assert c.get("/api/v1/offsets/7.2.3.candidates.json").status_code == 404
     assert c.get("/api/v1/offsets/..%2Fsecret.json").status_code == 404
+
+
+# ------------------------------------------------------------ versión cercana de la misma serie
+def test_nearby_version_of_same_series_is_tried(cfg, tmp_path):
+    """Decisión del usuario: sin offsets para 7.9.12 se prueban los de la 7.9.x más cercana (no de
+    otra serie), sin guardarlos como de 7.9.12."""
+    for v in ("7.9.1", "7.9.10", "7.8.12", "7.10.12"):
+        (tmp_path / "bundled" / f"{v}.json").write_text(json.dumps(table_dict(version=v)))
+    found = offset_store.find_table(cfg, "7.9.12", fetch=lambda url: None)
+    assert found.source == "nearby" and found.from_version == "7.9.10"
+    assert found.table.version == "7.9.10" and "7.9.10, de prueba" in found.label
+    assert not (tmp_path / "user" / "7.9.12.json").exists()
+    # La versión exacta, si aparece, manda
+    (tmp_path / "bundled" / "7.9.12.json").write_text(json.dumps(table_dict(version="7.9.12")))
+    assert offset_store.find_table(cfg, "7.9.12", fetch=lambda url: None).source == "local"
+
+
+def test_nearby_choice_order():
+    assert offset_store.same_series("7.3.2", "7.3.12") and not offset_store.same_series("7.2.3", "7.3.0")
+    assert not offset_store.same_series("7.3.2", "7.3.2")
+    # 7.3.12: 7.3.10 y 7.3.14 están igual de cerca → la anterior primero; luego 7.3.2
+    assert offset_store.nearby_choices({"7.3.2": None, "7.3.14": None}, ["7.3.10"], "7.3.12") == \
+        ["7.3.10", "7.3.14", "7.3.2"]
+
+
+def test_nearby_version_downloaded_from_server(cfg, tmp_path):
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if url.endswith("/offsets"):
+            return {"versions": ["7.9.3", "7.8.12", "7.9.1"], "signatures": False}
+        if url.endswith("/7.9.3.json"):
+            return table_dict(version="7.9.3")
+        return None
+
+    found = offset_store.find_table(cfg, "7.9.5", fetch=fetch)
+    assert found.source == "nearby" and found.from_version == "7.9.3"
+    assert "https://example.invalid/api/v1/offsets/7.8.12.json" not in calls
+    saved = json.loads((tmp_path / "user" / "7.9.3.json").read_text())
+    assert saved["_source"] == "download" and saved["version"] == "7.9.3"     # archivo bueno de 7.9.3
+
+
+def test_no_nearby_failure_remembered_and_can_be_disabled(cfg, tmp_path):
+    calls = []
+    fetch = lambda url: calls.append(url) or ({"versions": ["7.8.1"]} if url.endswith("/offsets") else None)  # noqa: E731
+    assert offset_store.find_table(cfg, "7.9.5", fetch=fetch) is None
+    n = len(calls)
+    assert offset_store.find_table(cfg, "7.9.5", fetch=fetch) is None
+    assert len(calls) == n                       # no se pregunta al servidor en cada reintento
+    (tmp_path / "bundled" / "7.9.1.json").write_text(json.dumps(table_dict(version="7.9.1")))
+    cfg.rekordbox.use_nearby_versions = False
+    assert offset_store.find_table(cfg, "7.9.5", fetch=fetch) is None
+
+
+def test_memory_source_with_nearby_offsets(cfg, tmp_path):
+    from rkbx_practice.live.sources import MemorySource
+    from rkbx_practice.state import ConnectionMode
+
+    (tmp_path / "bundled" / "7.9.1.json").write_text(json.dumps(table_dict(version="7.9.1")))
+    for kind in ("download", "sig", "nearby"):          # sin red en el test
+        offset_store._mark_failed(kind, "7.9.4")
+
+    class Proc:
+        version = "7.9.4.0"
+        access = memory(fader=999.0)      # el fader de la 7.9.1 lee basura en esta versión
+        access.pointer_size = 8
+
+        def is_alive(self):
+            return True
+
+        def close(self):
+            pass
+
+    status = MemorySource(cfg, attach=lambda name: Proc()).connect()
+    assert status.mode == ConnectionMode.FULL and status.offsets_from == "7.9.1"
+    assert "de prueba" in status.message and "deck1.fader" in status.message

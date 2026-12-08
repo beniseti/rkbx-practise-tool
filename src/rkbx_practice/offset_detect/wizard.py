@@ -789,11 +789,15 @@ def _common_prefix(a: list[int], b: list[int]) -> int:
     return n
 
 
-def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict | None) -> list:
+def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict | None,
+                hints: list[list[int]] | None = None) -> list:
     """Ordena las cadenas comprobadas: (1) misma estructura que el mismo dato en otro deck (cambia
-    un solo desplazamiento, que no es el último), (2) ya salieron en una calibración anterior,
-    (3) comparten objeto con otro dato del mismo deck (en 7.2.3 BPM y posición), (4) más cortas."""
+    un solo desplazamiento, que no es el último), (2) mismos desplazamientos que en una versión
+    cercana (`hints`; solo cambia la dirección del módulo), (3) ya salieron en una calibración
+    anterior, (4) comparten objeto con otro dato del mismo deck (en 7.2.3 BPM y posición), (5) más
+    cortas."""
     prev = {tuple(c) for c in (previous or {}).get("chains", [])}
+    tails = {tuple(h[1:]) for h in (hints or []) if len(h) > 1}
     same_field = [[int(x, 16) for x in spec["chain"]] for (f, d), spec in known.items()
                   if f == field and d is not None and d != deck]
     same_deck = [[int(x, 16) for x in spec["chain"]] for (f, d), spec in known.items()
@@ -811,12 +815,14 @@ def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict |
         best = max((_common_prefix(c, k) for k in same_deck), default=0)
         return best if best >= 2 else 0
 
-    return sorted(pool, key=lambda p: (not mirror(p[0]), tuple(to_hex(p[0])) not in prev, -shared(p[0]),
+    return sorted(pool, key=lambda p: (not mirror(p[0]), tuple(p[0][1:]) not in tails,
+                                       tuple(to_hex(p[0])) not in prev, -shared(p[0]),
                                        len(p[0]), sum(p[0][1:]), p[0][0]))
 
 
 def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: Callable[[], PointerMap],
-                known: dict, previous: dict | None = None) -> list[tuple[list[int], str, dict]]:
+                known: dict, previous: dict | None = None,
+                hints: list[list[int]] | None = None) -> list[tuple[list[int], str, dict]]:
     """BPM o posición de un deck: cadenas comprobadas, de la mejor a la peor (vacío = no encontrado)."""
     other = 2 if deck == 1 else 1
     texts = _stable_texts(field, deck, other)
@@ -851,7 +857,7 @@ def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: 
                     "de tema. Vuelve a intentarlo; si se repite, hay que buscar más hondo (línea de órdenes: "
                     "--depth 7 --max-offset 0x2000).")
         return []
-    ranked = rank_stable(pool, field, deck, known, previous)
+    ranked = rank_stable(pool, field, deck, known, previous, hints)
     console.say(f"    ✓ {texts['label']}: {len(ranked)} cadenas comprobadas; mejor: {to_hex(ranked[0][0])}")
     return ranked
 
@@ -1008,6 +1014,10 @@ def make_plan(decks: list[int], fields: list[str]) -> list[tuple[str, int | None
 DEDUCE_STRIDES = [0x8, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x50, 0x60, 0x80, 0x100]
 SAME_DECK_EQ_DELTAS = [-0x10, -0x8, 0x8, 0x10, -0x18, 0x18, -0x20, 0x20]
 DEDUCIBLE = {"track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx"}
+# Datos globales que se pueden comprobar con unas pocas acciones si hay una versión cercana.
+NEARBY_GLOBALS = {"crossfader", "beat_fx_level", "beat_fx_on"}
+CROSSFADER_TEXTS = ("Lleva el crossfader del todo a la IZQUIERDA (lado A)",
+                    "Lleva el crossfader del todo a la DERECHA (lado B)", "Pon el crossfader en el centro")
 
 
 def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
@@ -1044,11 +1054,26 @@ def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
     return out
 
 
-def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: list[dict]) -> dict | None:
-    """Comprueba con unas pocas acciones cuál de las candidatas lee de verdad (dato, deck)."""
+def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, cands: list[dict],
+                   nearby: tuple[str, dict] | None = None) -> dict | None:
+    """Comprueba con unas pocas acciones cuál de las candidatas lee de verdad (dato, deck).
+
+    `nearby` = (versión, especificación) del mismo dato en una versión cercana de la misma serie
+    (decisión del usuario): se prueba la primera. Como no se sabe cómo se calibró allí, con BPM y
+    posición se comprueba además que la cadena aguanta un cambio de tema y el otro deck."""
+    near_chain = None
+    if nearby is not None:
+        near_chain = list(nearby[1]["chain"])
+        cands = [nearby[1]] + [c for c in cands if list(c["chain"]) != near_chain]
     if not cands:
         return None
-    console.say(f"    probando {len(cands)} posiciones deducidas de otro deck (unas pocas acciones)…")
+    if nearby is None:
+        what = f"{len(cands)} direcciones deducidas de otro deck"
+    elif len(cands) == 1:
+        what = f"la dirección de Rekordbox {nearby[0]}"
+    else:
+        what = f"{len(cands)} direcciones (la de Rekordbox {nearby[0]} y deducidas de otro deck)"
+    console.say(f"    {field}{'' if deck is None else f' (deck {deck})'}: probando {what} (unas pocas acciones)…")
     readers: dict[str, object] = {}
 
     def read(spec):
@@ -1066,8 +1091,13 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: 
         for i, c in enumerate(alive):
             a, b = first[i], read(c)
             if isinstance(a, str) and isinstance(b, str) and "anlz" in a.lower() and "anlz" in b.lower() and a != b:
-                keep.append(c)
-        alive = keep
+                keep.append((i, c))
+        if keep:
+            # Rekordbox guarda también el tema ANTERIOR del deck: solo la posición del tema actual
+            # vuelve a mostrar el primero al recargarlo.
+            console.action(f"Vuelve a cargar en el deck {deck} el PRIMER tema que cargaste en este paso")
+            keep = [(i, c) for i, c in keep if read(c) == first[i]]
+        alive = [c for _i, c in keep]
     elif field == "bpm":
         for n in range(2):
             text = (f"Deck {deck}: con un tema cargado, escribe el BPM que muestra el deck (p. ej. 128.00)" if n == 0
@@ -1077,6 +1107,7 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: 
                      if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.06]
             if not alive:
                 break
+        alive = _strict_check(console, mem, field, deck, alive, want, near_chain)
     elif field == "position":
         for n in range(2):
             text = (f"Deck {deck}: reproduce unos segundos, PAUSA y escribe el tiempo transcurrido que muestra el deck"
@@ -1086,11 +1117,19 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: 
                      if _num(read(c)) is not None and abs(_num(read(c)) * float(c.get("scale", 1.0) or 1.0) - want) < 0.35]
             if not alive:
                 break
+        alive = _strict_check(console, mem, field, deck, alive, want, near_chain)
+    elif field in FLAG_TEXTS:
+        on_t, off_t = FLAG_TEXTS[field]
+        for text, want_on in ((on_t, True), (off_t, False), (on_t, True)):
+            console.action(text)
+            alive = [c for c in alive if _num(read(c)) is not None and (_num(read(c)) == 1) == want_on]
     else:
         if field == "fader":
             hi_t, lo_t, mid_t = (f"Sube el fader de canal del deck {deck} del todo",
                                  f"Baja el fader de canal del deck {deck} del todo",
                                  f"Pon el fader de canal del deck {deck} más o menos a la mitad")
+        elif field == "crossfader":
+            lo_t, hi_t, mid_t = CROSSFADER_TEXTS
         else:
             lo_s, hi_s, mid_s, _label = RANGE_SCANS[field]
             hi_t, lo_t, mid_t = hi_s.format(d=deck), lo_s.format(d=deck), mid_s.format(d=deck)
@@ -1112,10 +1151,26 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int, cands: 
                 keep.append(c)
         alive = keep
     if not alive:
-        console.say("    ✗ ninguna posición deducida encaja: se hace la búsqueda completa.")
+        console.say("    ✗ ninguna dirección probada encaja: se hace la búsqueda completa.")
         return None
+    if near_chain is not None and list(alive[0]["chain"]) == near_chain:
+        console.say(f"    ✓ vale la de Rekordbox {nearby[0]} ({' '.join(alive[0]['chain'])}).")
+        spec = {k: v for k, v in alive[0].items() if not k.startswith("_")}
+        return dict(spec, _note=f"De Rekordbox {nearby[0]}, comprobada en esta versión al calibrar.")
     console.say(f"    ✓ encontrada por deducción ({' '.join(alive[0]['chain'])}).")
     return alive[0]
+
+
+def _strict_check(console: Console, mem: Memory, field: str, deck: int, alive: list[dict], want: float,
+                  near_chain: list[str] | None) -> list[dict]:
+    """BPM/posición con la cadena de otra versión: también tiene que aguantar otro tema y el otro deck
+    (las deducidas de otro deck ya vienen de una cadena comprobada así)."""
+    if near_chain is None or not any(list(c["chain"]) == near_chain for c in alive):
+        return alive
+    pool = [([int(x, 16) for x in c["chain"]], c["type"], c) for c in alive]
+    other = 2 if deck == 1 else 1
+    pool = _check_chains(console, mem, pool, field, deck, other, {"v": want}, reload_first=True)
+    return [c for _chain, _dt, c in pool]
 
 
 def load_known(path: Path) -> dict:
@@ -1126,6 +1181,10 @@ def load_known(path: Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return known_from_data(data)
+
+
+def known_from_data(data: dict) -> dict:
     known = {(f, int(d)): spec for d, fields in (data.get("decks") or {}).items() if str(d).isdigit()
              for f, spec in fields.items() if isinstance(spec, dict) and spec.get("chain")}
     known.update({(f, None): spec for f, spec in (data.get("global") or {}).items()
@@ -1133,11 +1192,25 @@ def load_known(path: Path) -> dict:
     return known
 
 
+def nearby_from_dir(out_dir: Path, version: str) -> tuple[str, dict] | None:
+    """(versión, datos) de la versión más cercana de la misma serie que haya en `out_dir`."""
+    from ..memory.offset_store import nearby_choices, nearby_local
+    local = nearby_local([Path(out_dir)], version)
+    for v in nearby_choices(local, [], version):
+        return v, local[v][1]
+    return None
+
+
 def run(mem: Memory, version: str, decks: list[int], fields: list[str], console: Console,
         out_dir: Path, plan: list[tuple[str, int | None]] | None = None,
-        on_saved: Callable[[Path, list[Found]], None] | None = None) -> Path:
+        on_saved: Callable[[Path, list[Found]], None] | None = None,
+        nearby: tuple[str, dict] | None = None, find_nearby: bool = True) -> Path:
     """Busca cada dato del plan y **lo guarda en cuanto termina** (decisión del usuario: no se pierde
-    lo hecho si se cancela o falla después). Volver a calibrar un dato lo sustituye."""
+    lo hecho si se cancela o falla después). Volver a calibrar un dato lo sustituye.
+
+    `nearby` = (versión, datos de su <versión>.json) de una versión cercana de la misma serie (si no
+    se da y `find_nearby`, se busca en `out_dir`): cada dato prueba primero la dirección de esa
+    versión con unas pocas acciones (decisión del usuario, diciembre 2026)."""
     plan = list(plan) if plan is not None else make_plan(decks, fields)
     console = _Tracked(console)
     out = out_dir / f"{version}.json"
@@ -1146,6 +1219,12 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
     max_deck = max(plan_decks or decks or [2])
     state: dict = {"pmap": None, "pmap_epoch": -1, "found": [], "known": load_known(out)}
     console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {plan_decks or decks}")
+    if nearby is None and find_nearby:
+        nearby = nearby_from_dir(out_dir, version)
+    near_known: dict = {}
+    if nearby is not None and nearby[0] != version:
+        near_known = known_from_data(nearby[1])
+        console.say(f"Hay offsets de Rekordbox {nearby[0]} (misma serie): cada dato prueba primero su dirección.")
     mod_lo, mod_hi = mem.module_base, mem.module_base + mem.module_size
 
     def get_pmap() -> PointerMap:
@@ -1213,12 +1292,14 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         if on_saved is not None:
             on_saved(out, items)
 
-    def commit_spec(field: str, deck: int, spec: dict) -> None:
-        """Guarda una cadena ya conocida (deducida y comprobada) sin buscar punteros."""
+    def commit_spec(field: str, deck: int | None, spec: dict) -> None:
+        """Guarda una cadena ya conocida (deducida o de una versión cercana, y comprobada) sin buscar
+        punteros."""
         data = {"version": version, "module": "rekordbox.exe", "pointer_size": 8,
-                "decks": {str(deck): {field: spec}}, "global": {}}
+                "decks": {str(deck): {field: spec}} if deck is not None else {},
+                "global": {field: spec} if deck is None else {}}
         merge_into_file(out, data)
-        extra = {k: v for k, v in spec.items() if k not in ("chain", "type")}
+        extra = {k: v for k, v in spec.items() if k not in ("chain", "type") and not k.startswith("_")}
         save_candidates(cand_path, {cand_key(field, deck): {
             "field": field, "deck": deck, "type": spec["type"], "extra": extra, "chains": [spec["chain"]],
             "chain_meta": {" ".join(spec["chain"]): {"type": spec["type"], "extra": extra}}}})
@@ -1226,7 +1307,7 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         addr = resolve(mem, [int(x, 16) for x in spec["chain"]]) or 0
         found = Found(field, deck, addr, spec["type"], extra)
         state["found"].append(found)          # el deck master se busca cerca de los demás datos del deck
-        console.say(f"    ✓ guardado: {field} (deck {deck})")
+        console.say(f"    ✓ guardado: {field}" + (f" (deck {deck})" if deck is not None else ""))
         if on_saved is not None:
             on_saved(out, [found])
 
@@ -1256,8 +1337,10 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             console.say(f"\n===== DECK {deck} =====")
             current_deck = deck
         items: list[Found] = []
-        if deck is not None and field in DEDUCIBLE:
-            spec = verify_deduced(console, mem, field, deck, deduce_candidates(field, deck, state["known"]))
+        near = near_known.get((field, deck))
+        if (deck is not None and field in DEDUCIBLE) or (deck is None and field in NEARBY_GLOBALS and near):
+            cands = deduce_candidates(field, deck, state["known"]) if deck is not None else []
+            spec = verify_deduced(console, mem, field, deck, cands, nearby=(nearby[0], near) if near else None)
             if spec is not None:
                 commit_spec(field, deck, spec)
                 continue
@@ -1268,7 +1351,9 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                 items.append(Found("track_path", deck, sl, "ptr_utf16" if utf16 else "ptr_utf8", {"max_len": 512}))
         elif field in ("bpm", "position") and deck is not None:
             previous = load_candidates(cand_path).get(cand_key(field, deck))
-            commit_ranked(field, deck, find_stable(console, mem, field, deck, get_pmap, state["known"], previous))
+            hints = [[int(x, 16) for x in near["chain"]]] if near else None
+            commit_ranked(field, deck, find_stable(console, mem, field, deck, get_pmap, state["known"], previous,
+                                                   hints))
             continue
         elif field == "fader":
             cands, _extra = scan_range_control(
@@ -1285,9 +1370,7 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             continue                       # se busca junto, más abajo
         elif field == "crossfader":
             console.say("\n===== CROSSFADER =====")
-            cands, _extra = scan_range_control(
-                console, mem, "crossfader", "Lleva el crossfader del todo a la IZQUIERDA (lado A)",
-                "Lleva el crossfader del todo a la DERECHA (lado B)", "Pon el crossfader en el centro")
+            cands, _extra = scan_range_control(console, mem, "crossfader", *CROSSFADER_TEXTS)
             items += [Found("crossfader", None, a, dt, ex)
                       for a, dt, ex in _range_picks(console, cands, "crossfader", mem=mem)]
         elif field in ("color_fx_type", "beat_fx_type", "beat_fx_beat", "beat_fx_channel"):
@@ -1719,6 +1802,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Firmas alternativas por campo (por defecto 3)")
     p.add_argument("--test-signatures", action="store_true",
                    help="Resuelve signatures.json con Rekordbox abierto y lo compara con el archivo de offsets")
+    p.add_argument("--no-nearby", action="store_true",
+                   help="No probar primero las direcciones de una versión cercana de la misma serie")
     args = p.parse_args(argv)
     SEARCH["max_depth"], SEARCH["max_offset"] = args.depth, args.max_offset
     fields = expand_fields(args.fields)
@@ -1757,5 +1842,5 @@ def main(argv: list[str] | None = None) -> int:
         only = None if args.fields == ALL_FIELDS else fields
         recheck(console, mem, version, Path(args.out_dir), only, args.decks)
         return 0
-    run(mem, version, args.decks, fields, console, Path(args.out_dir))
+    run(mem, version, args.decks, fields, console, Path(args.out_dir), find_nearby=not args.no_nearby)
     return 0

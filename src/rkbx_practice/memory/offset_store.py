@@ -11,17 +11,25 @@ Orden al conectar:
    instrucciones que usan cada dato y de ahí sale su dirección en esta versión. El resultado se
    guarda como `<versión>.json` con `"_source": "signatures"`; un archivo así nunca tapa a uno
    descargado (se vuelve a intentar la descarga antes de usarlo).
-4. Nada: modo limitado.
+4. **Versión cercana, de prueba** (decisión del usuario, diciembre 2026: «entre versiones minor que
+   se pueda compartir un offset… por si algo funciona»): si no hay nada para la versión exacta, los
+   offsets de la versión más cercana de la MISMA serie (7.3.12 → 7.3.2: mismos dos primeros
+   números), del disco o del servidor (`GET <offsets_url>` lista las versiones). Se usan tal cual,
+   sin guardarlos como de esta versión; la ventana lo dice («offsets de 7.3.2, de prueba») y lo que
+   lea valores imposibles se desactiva. `rekordbox.use_nearby_versions: false` lo apaga.
+5. Nada: modo limitado.
 
-Nunca se usan los offsets de otra versión (CLAUDE.md §3). Todo lo que sale de 2 y 3 pasa además
-por las comprobaciones de `validation.py` al conectar. Los fallos de red o de firmas se recuerdan
-10 minutos para no repetirlos en cada reintento de conexión (cada 3 s en modo limitado).
+Antes la regla era no usar nunca los offsets de otra versión (CLAUDE.md §3); el usuario la cambió
+para la misma serie. Todo lo que sale de 2, 3 y 4 pasa además por las comprobaciones de
+`validation.py` al conectar. Los fallos de red o de firmas se recuerdan 10 minutos para no
+repetirlos en cada reintento de conexión (cada 3 s en modo limitado).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -39,12 +47,15 @@ _failed: dict[tuple[str, str], float] = {}
 @dataclass
 class FoundTable:
     table: OffsetTable
-    source: str            # "local", "download" o "signatures"
+    source: str            # "local", "download", "signatures" o "nearby" (otra versión, de prueba)
     path: Path | None
     notes: list[str]
+    from_version: str | None = None      # con "nearby": la versión de la que son los offsets
 
     @property
     def label(self) -> str:
+        if self.source == "nearby":
+            return f"offsets de Rekordbox {self.from_version}, de prueba"
         return {"local": "offsets propios", "download": "offsets descargados",
                 "signatures": "offsets hallados con firmas"}.get(self.source, self.source)
 
@@ -213,8 +224,100 @@ def resolve_with_signatures(cfg, version: str, mem, fetch=None) -> tuple[OffsetT
     return table, path, problems
 
 
+_VERSION_NAME = re.compile(r"\d+(?:\.\d+)+")
+
+
+def _parts(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split("."))
+
+
+def same_series(a: str, b: str) -> bool:
+    """7.3.2 y 7.3.12 son de la misma serie (mismos dos primeros números); 7.2.3 y 7.3.0, no."""
+    pa, pb = _parts(a), _parts(b)
+    return len(pa) >= 2 and len(pb) >= 2 and pa[:2] == pb[:2] and pa != pb
+
+
+def _distance(a: str, b: str) -> tuple[int, ...]:
+    """Lo lejos que están dos versiones de la misma serie (para elegir la más cercana)."""
+    pa, pb = _parts(a), _parts(b)
+    n = max(len(pa), len(pb))
+    pa, pb = pa + (0,) * (n - len(pa)), pb + (0,) * (n - len(pb))
+    return tuple(abs(x - y) for x, y in zip(pa[2:], pb[2:]))
+
+
+def nearby_local(dirs: list[Path], version: str) -> dict[str, tuple[Path, dict]]:
+    """`<otra versión>.json` de la misma serie en las carpetas (si está en varias, manda la primera)."""
+    out: dict[str, tuple[Path, dict]] = {}
+    for d in dirs:
+        if not Path(d).is_dir():
+            continue
+        for path in sorted(Path(d).glob("*.json")):
+            name = path.name[:-5]
+            if not _VERSION_NAME.fullmatch(name):
+                continue                  # .candidates.json, signatures.json, _example.json…
+            v = normalize_version(name)
+            if not v or v in out or not same_series(v, version):
+                continue
+            data = _read_json(path)
+            if data and (data.get("decks") or data.get("global")):
+                out[v] = (path, data)
+    return out
+
+
+def nearby_choices(local: dict, remote: list[str], version: str) -> list[str]:
+    """Versiones de la misma serie, de la más cercana a la más lejana (empate: la anterior)."""
+    return sorted(set(local) | set(remote), key=lambda v: (_distance(v, version), _parts(v)))
+
+
+def find_nearby(cfg, version: str, fetch=None) -> tuple[OffsetTable, Path | None, str] | None:
+    """Offsets de la versión más cercana de la misma serie (paso 4 del docstring del módulo)."""
+    hit = nearby_offsets(cfg, version, fetch)
+    return (hit[2], hit[3], hit[0]) if hit else None
+
+
+def nearby_offsets(cfg, version: str, fetch=None) -> tuple[str, dict, OffsetTable, Path | None] | None:
+    """(versión, datos del archivo, tabla, ruta) de la versión más cercana de la misma serie.
+
+    También lo usa la calibración: cada dato prueba primero la dirección de esa versión."""
+    if not getattr(cfg.rekordbox, "use_nearby_versions", True):
+        return None
+    fetch = fetch or _download
+    local = nearby_local(search_dirs(cfg), version)
+    remote: list[str] = []
+    base = offsets_url(cfg)
+    online = bool(base) and getattr(cfg.rekordbox, "download_offsets", True) \
+        and not _recently_failed("nearby", version)
+    if online:
+        index = fetch(base)
+        names = index.get("versions") if isinstance(index, dict) else None
+        if isinstance(names, list):
+            remote = [v for v in (normalize_version(str(x)) for x in names)
+                      if v and v not in local and same_series(v, version)]
+    for v in nearby_choices(local, remote, version):
+        if v in local:
+            path, data = local[v]
+        else:
+            data = fetch(f"{base}/{v}.json")
+            if not isinstance(data, dict) or normalize_version(data.get("version")) != v:
+                continue
+            data = dict(data, _source="download")
+            path = _save(search_dirs(cfg)[0], f"{v}.json", data)   # es un archivo bueno de esa versión
+        try:
+            table = OffsetTable.from_dict(data, source=path)
+        except (OffsetsError, ValueError) as exc:
+            log.warning("Offsets de %s no válidos: %s", v, exc)
+            continue
+        if table.version == v and (table.decks or table.globals):
+            log.info("Sin offsets para %s: se prueban los de %s", version, v)
+            return v, data, table, path
+    if online:
+        _mark_failed("nearby", version)        # no preguntar al servidor en cada reintento
+    return None
+
+
 def find_table(cfg, version: str | None, mem=None, fetch=None) -> FoundTable | None:
-    """Tabla para la versión EXACTA abierta, en el orden del docstring del módulo."""
+    """Tabla para la versión abierta, en el orden del docstring del módulo: la exacta si la hay;
+    si no, la de una versión cercana de la misma serie, de prueba."""
     v = normalize_version(version)
     if v is None:
         return None
@@ -230,4 +333,7 @@ def find_table(cfg, version: str | None, mem=None, fetch=None) -> FoundTable | N
     res = resolve_with_signatures(cfg, v, mem, fetch)
     if res:
         return FoundTable(res[0], "signatures", res[1], res[2])
+    near = find_nearby(cfg, v, fetch)
+    if near:
+        return FoundTable(near[0], "nearby", near[1], [], from_version=near[2])
     return None

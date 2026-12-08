@@ -6,6 +6,7 @@
     "offsets_url": null,
     "download_offsets": true,
     "use_signatures": true,
+    "use_nearby_versions": true,
     "disable_field_after": 100
   },
   "library": {

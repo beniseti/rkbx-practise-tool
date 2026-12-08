@@ -493,3 +493,67 @@ def test_deduction_falls_back_to_full_search(tmp_path, monkeypatch):
     data = json.loads((tmp_path / "7.2.23.json").read_text())
     assert data["decks"]["2"]["fader"]["chain"] == ["0x5000", "0x20", "0x30"]
     assert any("búsqueda completa" in line for line in console.log)
+
+
+def test_calibration_tries_nearby_version_first(tmp_path):
+    """Decisión del usuario: sin offsets de 7.3.12 se prueban primero los de 7.3.2 (misma serie).
+    Si cada dirección sigue valiendo, se guarda tras unas pocas acciones, sin búsqueda completa."""
+    fields = ["track_path", "bpm", "position", "fader", "eq_low"]
+    rb = FakeRekordbox(seed=21)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    run(mem, "7.3.2", [1], fields, ScriptedConsole(rb), tmp_path)
+    old = json.loads((tmp_path / "7.3.2.json").read_text())["decks"]["1"]
+    console = ScriptedConsole(rb)
+    out = run(mem, "7.3.12", [], [], console, tmp_path, plan=[(f, 1) for f in fields])
+    new = json.loads(out.read_text())["decks"]["1"]
+    for f in fields:
+        assert new[f]["chain"] == old[f]["chain"]
+        assert "7.3.2" in new[f]["_note"]
+    assert sum("vale la de Rekordbox 7.3.2" in line for line in console.log) == len(fields)
+    assert not any("búsqueda completa" in line or "mapa de punteros" in line for line in console.log)
+    # Aun así, BPM y posición se comprueban con otro tema y el otro deck (no se sabe cómo se calibró allí).
+    assert any("tras usar el deck 2" in line for line in console.log)
+    table = OffsetTable.from_dict(json.loads(out.read_text()))
+    rb.state[1].update(bpm=127.0, pos=20.0, fader=0.6)
+    rb.flush()
+    d = DeckReader(rb.m, table, decks=1).read().decks[0]
+    assert abs(d.bpm - 127.0) < 1e-3 and abs(d.position_s - 20.0) < 1e-6 and abs(d.fader - 0.6) < 1e-6
+
+
+def test_wrong_nearby_address_falls_back_to_full_search(tmp_path):
+    """Si la dirección de la otra versión no vale (o es una copia temporal), se busca como siempre."""
+    (tmp_path / "7.3.2.json").write_text(json.dumps({
+        "version": "7.3.2", "decks": {"1": {
+            "bpm": {"chain": ["0x6200"], "type": "f32"},                       # «último BPM tocado»
+            "fader": {"chain": ["0x5000", "0x10", "0x44"], "type": "f32", "map": [0.0, 1.0]}}}}))
+    rb = FakeRekordbox(seed=22)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = ScriptedConsole(rb)
+    out = run(mem, "7.3.12", [], [], console, tmp_path, plan=[("bpm", 1), ("fader", 1)])
+    d1 = json.loads(out.read_text())["decks"]["1"]
+    assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x20"] and "_note" not in d1["bpm"]
+    assert d1["fader"]["chain"] == ["0x5000", "0x10", "0x30"]
+    assert sum("ninguna dirección probada encaja" in line for line in console.log) == 2
+    assert any("se descartan" in line and "usar el deck 2" in line for line in console.log)
+
+
+def test_nearby_version_disabled_or_other_series(tmp_path):
+    from rkbx_practice.offset_detect.wizard import nearby_from_dir
+    (tmp_path / "7.2.3.json").write_text(json.dumps(
+        {"version": "7.2.3", "decks": {"1": {"bpm": {"chain": ["0x6200"], "type": "f32"}}}}))
+    (tmp_path / "7.3.2.candidates.json").write_text("{}")
+    assert nearby_from_dir(tmp_path, "7.3.12") is None                   # otra serie
+    assert nearby_from_dir(tmp_path, "7.2.30")[0] == "7.2.3"
+    rb = FakeRekordbox(seed=23)
+    console = ScriptedConsole(rb)
+    run(FakeProcessMemory(rb.m, MOD_SIZE), "7.2.30", [], [], console, tmp_path, plan=[("fader", 1)],
+        find_nearby=False)
+    assert not any("misma serie" in line or "de Rekordbox 7.2.3 " in line for line in console.log)
+
+
+def test_rank_stable_prefers_nearby_offsets():
+    from rkbx_practice.offset_detect.wizard import rank_stable
+    pool = [([0x5000, 0x10, 0x20], "f32", {}), ([0x5800, 0x18, 0x2b0, 0x1a0], "f64", {})]
+    assert rank_stable(pool, "bpm", 1, {}, None)[0][0] == [0x5000, 0x10, 0x20]
+    hints = [[0x58d38c8, 0x18, 0x2b0, 0x1a0]]                             # solo cambia la dirección del módulo
+    assert rank_stable(pool, "bpm", 1, {}, None, hints)[0][0] == [0x5800, 0x18, 0x2b0, 0x1a0]

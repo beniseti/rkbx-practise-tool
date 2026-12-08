@@ -31,6 +31,7 @@ class RekordboxConfig:
     offsets_url: str | None = None        # null = <cloud.url>/api/v1/offsets (si hay nube)
     download_offsets: bool = True
     use_signatures: bool = True
+    use_nearby_versions: bool = True      # sin offsets de la versión: probar los de la 7.x.y más cercana
     disable_field_after: int = 100        # lecturas imposibles seguidas antes de desactivar un dato
 
 

@@ -179,3 +179,16 @@ def test_watch_integer_type():
     mem.read = read
     watch(console, mem, 0x7300, 0x7340, dtype="u8", interval=0, iterations=2)
     assert any("módulo+0x7320: 0 → 2" in line for line in console.log)
+
+
+def test_nearby_version_for_global_fields(tmp_path):
+    """Los datos globales (Beat FX ON y LEVEL) también prueban primero la dirección de la versión
+    cercana; si no está en ese archivo, se buscan como siempre."""
+    rb, mem, _console, data = _run(tmp_path, ["beat_fx_on", "beat_fx_level"])
+    (tmp_path / "7.2.3.json").rename(tmp_path / "7.2.1.json")
+    console = FxConsole(rb)
+    out = run(mem, "7.2.4", [], [], console, tmp_path, plan=[("beat_fx_on", None), ("beat_fx_level", None)])
+    new = json.loads(out.read_text())["global"]
+    assert new["beat_fx_on"]["chain"] == data["global"]["beat_fx_on"]["chain"]
+    assert new["beat_fx_level"]["chain"] == data["global"]["beat_fx_level"]["chain"]
+    assert sum("vale la de Rekordbox 7.2.1" in line for line in console.log) == 2

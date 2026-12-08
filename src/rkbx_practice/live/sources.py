@@ -67,6 +67,9 @@ class MemorySource:
                                   self.cfg.mixer.crossfader_enabled,
                                   disable_after=self.cfg.rekordbox.disable_field_after)
         msg = "Lectura en vivo activa." if found.source == "local" else f"Lectura en vivo activa ({found.label})."
+        if found.source == "nearby":
+            msg += (f" Rekordbox {self.version} aún no tiene offsets propios: se prueban los de "
+                    f"{found.from_version} y puede que algún dato no funcione.")
         if found.source != "local":
             # Offsets que no se han probado en este PC: lo imposible se desactiva desde el principio.
             bad = self._reader.check_now()
@@ -77,7 +80,8 @@ class MemorySource:
             msg += " Faltan offsets: " + ", ".join(missing)
         if found.notes:
             log.info("Firmas: %s", "; ".join(found.notes))
-        return ConnectionStatus(ConnectionMode.FULL, self.version, msg)
+        return ConnectionStatus(ConnectionMode.FULL, self.version, msg,
+                                offsets_from=found.from_version if found.source == "nearby" else None)
 
     def read(self) -> ReadResult:
         if self._proc is None:

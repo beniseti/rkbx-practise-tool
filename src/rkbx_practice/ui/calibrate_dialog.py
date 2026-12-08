@@ -662,8 +662,17 @@ class CalibrateDialog(QDialog):
             self.step_saved.emit(", ".join(sorted({f.field for f in items})))
 
         def job(mem, console):
+            # Decisión del usuario: cada dato prueba primero la dirección de una versión cercana de la
+            # misma serie (7.3.2 para 7.3.12), propia o descargada, con unas pocas acciones.
+            near = None
+            try:
+                from ..memory import offset_store
+                found = offset_store.nearby_offsets(self.cfg, self.version)
+                near = (found[0], found[1]) if found else None
+            except Exception:  # noqa: BLE001 - sin versión cercana se calibra como siempre
+                log.exception("No se pudo buscar una versión cercana")
             return wizard.run(mem, self.version, self.selected_decks(), self.selected_fields(), console, work,
-                              plan=plan, on_saved=on_saved)
+                              plan=plan, on_saved=on_saved, nearby=near, find_nearby=False)
         self._launch(job, tr("Calibración"))
 
     def _on_step_saved(self, what: str) -> None:
