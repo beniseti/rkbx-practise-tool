@@ -105,3 +105,37 @@ def test_remember_and_forget(tmp_path):
     account.forget_login(c2)
     c3 = Credentials.load(c.path)
     assert c3.token is None and c3.last_check is None and c3.device_id == c.device_id
+
+
+# --- Calibrar Rekordbox: solo administradores ---------------------------------
+
+def test_can_calibrate_rules(tmp_path):
+    cfg = make_cfg()
+    assert account.can_calibrate(make_cfg(None), creds(tmp_path), environ={}) is True       # sin servidor
+    assert account.can_calibrate(cfg, creds(tmp_path), environ={"RKBX_NO_LOGIN": "1"}) is True
+    c = creds(tmp_path)
+    assert account.can_calibrate(cfg, c, environ={}) is False                               # no admin
+    c.is_admin = True
+    assert account.can_calibrate(cfg, c, environ={}) is True
+    c.token = None
+    assert account.can_calibrate(cfg, c, environ={}) is False                               # sin token
+
+
+def test_check_account_remembers_admin(tmp_path):
+    c = creds(tmp_path)
+    account.check_account(make_cfg(), c, now=1000.0,
+                          client_factory=fake_factory({"email": "dj@example.com", "is_admin": True}))
+    assert Credentials.load(c.path).is_admin is True
+    account.check_account(make_cfg(), c, now=1001.0,
+                          client_factory=fake_factory({"email": "dj@example.com"}))
+    assert Credentials.load(c.path).is_admin is False
+
+
+def test_remember_and_forget_admin(tmp_path):
+    c = creds(tmp_path, token=None)
+    account.remember_login(c, "https://mixreplay.example", "dj@example.com", "tok",
+                           now=5.0, account={"is_admin": True})
+    assert Credentials.load(c.path).is_admin is True
+    account.forget_login(c)
+    loaded = Credentials.load(c.path)
+    assert loaded.is_admin is False and not loaded.token

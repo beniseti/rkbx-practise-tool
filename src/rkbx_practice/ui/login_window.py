@@ -385,7 +385,7 @@ class LoginWindow(QWidget):
         client = self._client()
 
         def ok(res):
-            acc.remember_login(self.creds, self.url, email, res["token"])
+            acc.remember_login(self.creds, self.url, email, res["token"], account=res.get("account"))
             self.accepted.emit(acc.AccountCheck(acc.OK, account=res.get("account") or {}))
 
         def fail(exc):

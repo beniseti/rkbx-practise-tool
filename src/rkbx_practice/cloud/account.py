@@ -80,21 +80,34 @@ def check_account(cfg, creds: Credentials | None = None, *, now: float | None = 
     creds.url = url
     creds.email = acc.get("email") or creds.email
     creds.last_check = now
+    creds.is_admin = acc.get("is_admin") is True
     _save(creds)
     return AccountCheck(OK, account=acc)
 
 
-def remember_login(creds: Credentials, url: str, email: str, token: str, now: float | None = None) -> None:
+def remember_login(creds: Credentials, url: str, email: str, token: str, now: float | None = None,
+                   account: dict | None = None) -> None:
     """Guarda el token tras entrar con éxito (cuenta comprobada ahora)."""
     creds.url, creds.email, creds.token = url.rstrip("/"), email, token
     creds.last_check = time.time() if now is None else now
+    creds.is_admin = (account or {}).get("is_admin") is True
     _save(creds)
 
 
 def forget_login(creds: Credentials) -> None:
     creds.token = None
     creds.last_check = None
+    creds.is_admin = False
     _save(creds)
+
+
+def can_calibrate(cfg, creds: Credentials | None = None, environ=None) -> bool:
+    """«Calibrar Rekordbox» solo para administradores (decisión del usuario, diciembre 2026). Sin cuenta
+    obligatoria (desarrollo, `RKBX_NO_LOGIN`) se ve siempre; sin red vale lo recordado de la última vez."""
+    if not login_required(cfg, environ):
+        return True
+    creds = creds or credentials_for(cfg)
+    return bool(creds.token) and creds.is_admin
 
 
 def offline_days_left(creds: Credentials, now: float | None = None) -> int:

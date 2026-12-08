@@ -409,7 +409,7 @@ def cmd_cloud_login(cfg, args) -> int:
         _out(f"No se pudo entrar: {exc}")
         return 1
     from .cloud.account import remember_login
-    remember_login(creds, url, email, res["token"])
+    remember_login(creds, url, email, res["token"], account=res.get("account"))
     acc = res.get("account") or {}
     _out(f"Conectado como {email} · plan {acc.get('plan_label', '?')} · "
          f"{acc.get('used_sessions', '?')} de {acc.get('max_sessions', '?')} sesiones")

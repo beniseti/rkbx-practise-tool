@@ -863,9 +863,11 @@ class MainWindow(QMainWindow):
             tgroup.addAction(act)
             tm.addAction(act)
 
-        m = mb.addMenu(tr("&Opciones"))
-        self._action(m, "&Calibrar Rekordbox…", self.show_calibrate,
-                     tip="Busca los offsets de tu versión de Rekordbox, pruébalos y guárdalos")
+        # Solo administradores (decisión del usuario): para el resto el menú no aparece.
+        self.options_menu = mb.addMenu(tr("&Opciones"))
+        self.calibrate_act = self._action(self.options_menu, "&Calibrar Rekordbox…", self.show_calibrate,
+                                          tip="Busca los offsets de tu versión de Rekordbox, pruébalos y guárdalos")
+        self._update_admin_menu()
 
         m = mb.addMenu(tr("&Idioma"))
         group = QActionGroup(self)
@@ -910,9 +912,16 @@ class MainWindow(QMainWindow):
                           account_state=self.account_state)
         dlg.exec()
 
+    def _update_admin_menu(self) -> None:
+        from ..cloud.account import can_calibrate
+        allowed = can_calibrate(self.cfg)
+        self.options_menu.menuAction().setVisible(allowed)
+        self.calibrate_act.setEnabled(allowed)
+
     def set_account_state(self, state) -> None:
         """Cuenta comprobada al abrir (ok) o sin conexión (offline): chip de la cabecera."""
         self.account_state = state
+        self._update_admin_menu()
         if state is None:
             self.account_btn.hide()
             return
@@ -962,6 +971,9 @@ class MainWindow(QMainWindow):
         self.close()
 
     def show_calibrate(self) -> None:
+        from ..cloud.account import can_calibrate
+        if not can_calibrate(self.cfg):
+            return
         from .calibrate_dialog import CalibrateDialog
         # Al guardar, la lectura en vivo se reconecta y carga los offsets nuevos.
         CalibrateDialog(self.cfg, self, on_saved=lambda _p: self.ctl.reconnect_live()).exec()

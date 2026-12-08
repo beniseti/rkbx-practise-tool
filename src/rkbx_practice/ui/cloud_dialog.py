@@ -196,7 +196,7 @@ class CloudDialog(QDialog):
 
         def done(res):
             from ..cloud.account import remember_login
-            remember_login(self.creds, url, email, res["token"])
+            remember_login(self.creds, url, email, res["token"], account=res.get("account"))
             self.password.clear()
             self._refresh_buttons()
             self._show_account(res.get("account") or {})
