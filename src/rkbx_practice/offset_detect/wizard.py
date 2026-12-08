@@ -1187,6 +1187,11 @@ class _Access:
         self.module_size = getattr(mem, "module_size", 0)
         self.pointer_size = mem.pointer_size
 
+    vtable_scan_sync = True      # --validate: buscar los objetos por vtable al momento
+
+    def regions(self):
+        return self.mem.regions()
+
     def read_bytes(self, a: int, n: int) -> bytes:
         from rkbx_practice.memory.reader import MemoryReadError
         data = self.mem.read(a, n)
