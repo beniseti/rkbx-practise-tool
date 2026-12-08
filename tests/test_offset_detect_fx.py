@@ -30,6 +30,8 @@ class FxRekordbox(FakeRekordbox):
         for n in (1, 2):
             m.write_f64(BASE + 0x7100 + 8 * (n - 1), fx["gain"][n])
             m.write_f64(BASE + 0x7200 + 8 * (n - 1), fx["color"][n])
+        # Como en 7.3.0: también un «último knob COLOR tocado» (antes en la memoria que los buenos).
+        m.write_f64(BASE + 0x71f0, fx.get("last_color", 0.5))
         m.write(HEAP + 0x70, bytes([fx["on"]]))
         m.write(BASE + 0x7300, BEAT_FX[fx["type"]].to_bytes(4, "little"))      # i32
         m.write_f32(HEAP + 0x74, BEATS[fx["beat"]])                            # beat en coma flotante
@@ -57,8 +59,16 @@ class FxConsole(ScriptedConsole):
             fx["level"] = pos
         elif "trim" in t:
             fx["gain"][self._deck(t)] = pos
+        elif "knob color" in t and "después" in t:
+            # Los dos decks a la vez: «primero el del deck A a X y DESPUÉS el del deck B a Y».
+            parts = re.findall(r"deck (\d)[^,]*?(izquierda|derecha|centro)", t)
+            for d, where in parts:
+                fx["color"][int(d)] = {"izquierda": 0.0, "derecha": 1.0}.get(where, 0.5)
+                fx["last_color"] = fx["color"][int(d)]
+                rb.flush()
         elif "knob color" in t:
             fx["color"][self._deck(t)] = pos
+            fx["last_color"] = pos
         elif "on/off" in t:
             fx["on"] = 1 if "enciende" in t else 0
         elif "el beat «" in t:
@@ -192,3 +202,12 @@ def test_nearby_version_for_global_fields(tmp_path):
     assert new["beat_fx_on"]["chain"] == data["global"]["beat_fx_on"]["chain"]
     assert new["beat_fx_level"]["chain"] == data["global"]["beat_fx_level"]["chain"]
     assert sum("vale la de Rekordbox 7.2.1" in line for line in console.log) == 2
+
+
+def test_color_knobs_of_two_decks_together(tmp_path):
+    """Visto en 7.3.0: COLOR de los decks 1 y 2 con la misma cadena (un «último COLOR tocado»). Idea del
+    usuario: calibrar los dos a la vez con los knobs en posiciones opuestas."""
+    _rb, _mem, console, data = _run(tmp_path, ["color_fx"], decks=(1, 2))
+    assert data["decks"]["1"]["color_fx"]["chain"] == [hex(0x7200)]
+    assert data["decks"]["2"]["color_fx"]["chain"] == [hex(0x7208)]
+    assert any("A LA VEZ" in line for line in console.log)

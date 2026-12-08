@@ -291,6 +291,64 @@ def scan_range_control(console: Console, mem: Memory, what: str, low_text: str, 
     return cands, extra
 
 
+# Visto en 7.3.0: el COLOR de los decks 1 y 2 salió con la misma cadena (un valor «último knob COLOR
+# tocado»). Idea del usuario: calibrar los dos decks a la vez con los knobs en posiciones opuestas.
+PAIRED_FIELDS = {"color_fx"}
+PAIRED_TEXTS = {
+    "color_fx": ("Gira primero el knob COLOR del deck {a} del todo a la izquierda y DESPUÉS el del "
+                 "deck {b} del todo a la derecha",
+                 "Gira primero el knob COLOR del deck {b} del todo a la izquierda y DESPUÉS el del "
+                 "deck {a} del todo a la derecha",
+                 "Pon el knob COLOR del deck {a} en el centro y después el del deck {b} también en el centro"),
+}
+
+
+def scan_range_pair(console: Console, mem: Memory, field: str, a: int, b: int
+                    ) -> tuple[list[Candidates], list[Candidates]]:
+    """Un control de dos decks a la vez, con los knobs en posiciones opuestas: lo que lee el deck `a`
+    tiene que ir al revés que lo que lee el `b`. El último en moverse se turna (b, luego a) y siempre
+    queda del todo a la derecha: un valor compartido («último knob tocado») no cambia y cae en los dos."""
+    t_ab, t_ba, t_mid = (t.format(a=a, b=b) for t in PAIRED_TEXTS[field])
+    console.action(t_ab)
+    ca = [first_scan(mem, dt, lambda x: finite(x) & (np.abs(x) < 20000), save_as="lo") for dt in ("f32", "f64")]
+    cb = [Candidates(c.dtype, c.addresses.copy(), {"hi": c.saved["lo"].copy()}) for c in ca]
+    console.say("    " + ", ".join(_summary(c) for c in ca))
+
+    def near(key):
+        return lambda v, s: np.abs(v.astype(np.float64) - s[key]) <= 1e-3 + np.abs(s[key]) * 0.01
+
+    for n in range(3):
+        console.action(t_ba)
+        if n == 0:
+            ca = [refine(mem, c, lambda v, s: v.astype(np.float64) > s["lo"] + 1e-3, save_as="hi") for c in ca]
+            cb = [refine(mem, c, lambda v, s: v.astype(np.float64) < s["hi"] - 1e-3, save_as="lo") for c in cb]
+        else:
+            ca = [refine(mem, c, near("hi")) for c in ca]
+            cb = [refine(mem, c, near("lo")) for c in cb]
+        console.action(t_ab)
+        ca = [refine(mem, c, near("lo")) for c in ca]
+        cb = [refine(mem, c, near("hi")) for c in cb]
+        console.say(f"    deck {a}: " + ", ".join(_summary(c) for c in ca)
+                    + f" · deck {b}: " + ", ".join(_summary(c) for c in cb))
+        if sum(len(c) for c in ca) <= 5 and sum(len(c) for c in cb) <= 5:
+            break
+    console.action(t_mid)
+    between = (lambda v, s: (v > np.minimum(s["lo"], s["hi"]) + np.abs(s["hi"] - s["lo"]) * 0.002)
+               & (v < np.maximum(s["lo"], s["hi"]) - np.abs(s["hi"] - s["lo"]) * 0.002))
+    ca = [refine(mem, c, between, save_as="mid") for c in ca]
+    cb = [refine(mem, c, between, save_as="mid") for c in cb]
+    return ca, cb
+
+
+def _pair_for(field: str, deck: int, plan: list, done: set, known: dict) -> int | None:
+    """Otro deck del plan con el mismo dato pendiente (primero el siguiente) para calibrarlos juntos."""
+    pending = {d for f, d in plan if f == field and d is not None and d != deck and (f, d) not in done}
+    for d in (deck + 1, deck - 1, *sorted(pending)):
+        if d in pending:
+            return d
+    return None
+
+
 def scan_master(console: Console, mem: Memory, decks: int) -> tuple[dict[int, list[Candidates]], list[Candidates]]:
     """Flags por deck (u8 0/1) e índice global del deck master."""
     console.action("Pon el deck 1 como MASTER (botón MASTER del deck 1)")
@@ -1622,8 +1680,11 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
     # Formas de otras versiones (también de otra serie) para ordenar las candidatas de BPM y posición.
     SEARCH["shape_hints"] = {(f, d): shape_hints(out.parent, version, f, d) for f, d in plan
                              if d is not None and f in ("bpm", "position")}
+    done_pairs: set[tuple] = set()
     current_deck = object()
     for field, deck in plan:
+        if (field, deck) in done_pairs:
+            continue
         if deck is not None and deck != current_deck and field != "is_master":
             console.say(f"\n===== DECK {deck} =====")
             current_deck = deck
@@ -1653,6 +1714,15 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                 f"Sube el fader de canal del deck {deck} del todo",
                 f"Pon el fader de canal del deck {deck} más o menos a la mitad")
             items += [Found("fader", deck, a, dt, ex) for a, dt, ex in _range_picks(console, cands, "fader", mem=mem)]
+        elif (field in PAIRED_FIELDS and deck is not None and
+              (pair := _pair_for(field, deck, plan, done_pairs, state["known"])) is not None):
+            label = RANGE_SCANS[field][3]
+            console.say(f"\n===== {label.upper()}: DECKS {deck} Y {pair} A LA VEZ =====")
+            ca, cb = scan_range_pair(console, mem, field, deck, pair)
+            done_pairs.add((field, pair))
+            items += [Found(field, deck, a, dt, ex) for a, dt, ex in _range_picks(console, ca, label, mem=mem)]
+            items += [Found(field, pair, a, dt, ex)
+                      for a, dt, ex in _range_picks(console, cb, f"{label} deck {pair}", mem=mem)]
         elif field in RANGE_SCANS and deck is not None:
             lo_t, hi_t, mid_t, label = RANGE_SCANS[field]
             cands, _extra = scan_range_control(console, mem, field, lo_t.format(d=deck), hi_t.format(d=deck),
