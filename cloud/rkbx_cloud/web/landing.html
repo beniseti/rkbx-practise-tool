@@ -172,6 +172,9 @@ ol.tracks li.warnrow .rel { color: var(--amber); }
 .step p { color: var(--muted); }
 .reqs { display: flex; flex-wrap: wrap; gap: 10px; }
 .reqs span { font: 12px var(--mono); color: var(--soft); border: 1px solid var(--line2); border-radius: 999px; padding: 8px 14px; }
+.compat { display: grid; gap: 12px; margin-top: 8px; }
+.compat h3 { margin: 0; }
+.reqs span.ok { color: var(--cyan); border-color: rgba(34,229,255,.45); }
 
 /* planes */
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
@@ -389,6 +392,12 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       </div>
     </div>
     <div class="reqs"><span>Windows 10 / 11</span><span>Rekordbox 7 con tu licencia</span><span>Tu controladora</span><span>Cuenta gratis (correo confirmado)</span></div>
+    <div class="compat" id="compatibilidad">
+      <span class="kicker cyan">// Compatibilidad</span>
+      <h3>Versiones de Rekordbox compatibles</h3>
+      <div class="reqs" id="rbVersions"><span>Cargando…</span></div>
+      <p class="note">La detección en vivo (qué tema cargas, faders y EQ) funciona en estas versiones. En otras, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) y puedes calibrarla tú desde la app. Vamos añadiendo versiones nuevas.</p>
+    </div>
   </div>
 </section>
 
@@ -619,6 +628,13 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
 
   // ---------------------------------------------------------- planes y descarga (del servidor)
   const eur = (v) => v.toLocaleString(LANG === "en" ? "en-GB" : "es-ES", {style: "currency", currency: "EUR"});
+  const vkey = (v) => v.split(".").map((n) => String(+n || 0).padStart(5, "0")).join(".");
+  fetch("/api/v1/offsets").then((r) => r.json()).then((d) => {
+    const vs = (d.versions || []).slice().sort((a, b) => vkey(b).localeCompare(vkey(a)));
+    $("rbVersions").innerHTML = vs.length
+      ? vs.map((v) => `<span class="ok">✓ Rekordbox ${esc(v)}</span>`).join("")
+      : "<span>Ninguna todavía</span>";
+  }).catch(() => { $("rbVersions").innerHTML = "<span>No se pudo cargar la lista</span>"; });
   fetch("/api/v1/plans", {headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => {
     $("plans").innerHTML = d.plans.map((p) => { const hours = Math.round((p.max_session_s || d.max_session_s) / 360) / 10;
       return `<div class="plan${p.key === "pro" ? " hot" : ""}">
