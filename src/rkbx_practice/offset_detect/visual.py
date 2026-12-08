@@ -34,6 +34,9 @@ class StepVisual:
     target: float | None = None
     label: str = ""
     also: tuple[str, ...] = ()
+    # Dos decks en el mismo paso («primero el del deck A … y DESPUÉS el del deck B …»): (deck, posición)
+    # en el orden en que se mueven.
+    pairs: tuple[tuple[int, float | None], ...] = ()
 
 
 def _deck(t: str) -> int | None:
@@ -87,6 +90,10 @@ def step_visual(text: str) -> StepVisual | None:
         return StepVisual("fader", deck, "FADER", _level(t))
     for words, control in KNOBS.items():
         if words in t and ("gira" in t or "pon " in t or t.startswith("pon")):
+            found = re.findall(r"deck (\d)([^,]*?)(?= y después| y despues|$)", t)
+            if control != "LEVEL" and len(found) >= 2:
+                pairs = tuple((int(d), _level(rest)) for d, rest in found[:2])
+                return StepVisual("knob", pairs[0][0], control, pairs[0][1], pairs=pairs)
             return StepVisual("knob", deck if control != "LEVEL" else None, control, _level(t))
     if "beat fx" in t and ("enciende" in t or "apaga" in t):
         return StepVisual("button", None, "BEAT FX", 1.0 if "enciende" in t else 0.0)

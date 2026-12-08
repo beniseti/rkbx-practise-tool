@@ -340,6 +340,16 @@ def scan_range_pair(console: Console, mem: Memory, field: str, a: int, b: int
                & (v < np.maximum(s["lo"], s["hi"]) - np.abs(s["hi"] - s["lo"]) * 0.002))
     ca = [refine(mem, c, between, save_as="mid") for c in ca]
     cb = [refine(mem, c, between, save_as="mid") for c in cb]
+    # Visto en real: el COLOR del deck 2 también se movía con el del deck 1. Se mueve cada deck solo,
+    # con el otro quieto en el centro: lo que cambia sin que se toque su deck, fuera.
+    console.action(f"Gira el knob COLOR del deck {a} del todo a la derecha y después deja el del deck {b} en el centro")
+    ca = [refine(mem, c, near("hi")) for c in ca]
+    cb = [refine(mem, c, near("mid")) for c in cb]
+    console.action(f"Pon el knob COLOR del deck {a} en el centro y después gira el del deck {b} del todo a la izquierda")
+    ca = [refine(mem, c, near("mid")) for c in ca]
+    cb = [refine(mem, c, near("lo")) for c in cb]
+    console.say(f"    deck {a}: " + ", ".join(_summary(c) for c in ca)
+                + f" · deck {b}: " + ", ".join(_summary(c) for c in cb))
     return ca, cb
 
 
