@@ -63,6 +63,7 @@ class Settings:
     storage_cost_eur_gb_month: float = 0.015
     payment_fee_pct: float = 5.0
     payment_fee_fixed_eur: float = 0.50
+    vat_max_pct: float = 27.0                   # IVA más alto de la UE (Hungría): los precios lo incluyen
     fixed_cost_per_paid_user_eur: float = 0.0   # parte del servidor/BD por usuario de pago
 
     # Límites de cada sesión
@@ -148,6 +149,7 @@ class Settings:
             storage_cost_eur_gb_month=_float("STORAGE_COST_EUR_GB_MONTH", d.storage_cost_eur_gb_month),
             payment_fee_pct=_float("PAYMENT_FEE_PCT", d.payment_fee_pct),
             payment_fee_fixed_eur=_float("PAYMENT_FEE_FIXED_EUR", d.payment_fee_fixed_eur),
+            vat_max_pct=_float("VAT_MAX_PCT", d.vat_max_pct),
             fixed_cost_per_paid_user_eur=_float("FIXED_COST_PER_PAID_USER_EUR",
                                                 d.fixed_cost_per_paid_user_eur),
             max_session_s=_int("MAX_SESSION_S", d.max_session_s),

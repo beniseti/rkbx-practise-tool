@@ -471,11 +471,11 @@ def _apply_subscription(s: Settings, db: Session, data: dict, occurred: datetime
     if sub is None:
         sub = Subscription(id=sub_id, user_id=user.id, status="")
         db.add(sub)
-    price_ids = [((it.get("price") or {}).get("id")) for it in data.get("items") or []]
-    price_ids = [p for p in price_ids if p]
+    prices = [it.get("price") or {} for it in data.get("items") or []]
+    price_ids = [p["id"] for p in prices if p.get("id")]
     sub.status = data.get("status") or sub.status
     sub.price_ids = price_ids
-    sub.plan = plan_for_price(s, price_ids)
+    sub.plan = plan_for_price(s, price_ids, prices)
     period = data.get("current_billing_period") or {}
     sub.current_period_end = paddle.parse_time(period.get("ends_at"))
     sub.scheduled_change = (data.get("scheduled_change") or {}).get("action")
