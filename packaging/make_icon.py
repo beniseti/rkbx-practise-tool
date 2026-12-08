@@ -2,8 +2,9 @@
 
     python packaging/make_icon.py
 
-Escribe `packaging/app.ico` (16-256 px; lo usan PyInstaller y los instaladores de Inno Setup) y
-`src/rkbx_practice/ui/assets/app_icon.png` (icono de las ventanas). Necesita Pillow solo para
+Escribe `packaging/app.ico` (16-256 px; lo usan PyInstaller y los instaladores de Inno Setup),
+`src/rkbx_practice/ui/assets/app_icon.png` (icono de las ventanas) y el de la web:
+`cloud/rkbx_cloud/web/favicon.ico` (16-48 px), `icon.png` (256 px) y `apple-touch-icon.png` (180 px). Necesita Pillow solo para
 generarlos: los archivos van en el repositorio y la app no depende de Pillow.
 """
 
@@ -66,7 +67,16 @@ def main() -> None:
                     append_images=frames[:-1])
     png = ROOT / "src" / "rkbx_practice" / "ui" / "assets" / "app_icon.png"
     frames[-1].save(png)
-    print(f"Escritos {ico} y {png}")
+    web = ROOT / "cloud" / "rkbx_cloud" / "web"
+    small = [f for f in frames if f.width <= 48]
+    small[-1].save(web / "favicon.ico", format="ICO", sizes=[(f.width, f.width) for f in small],
+                   append_images=small[:-1])
+    frames[-1].save(web / "icon.png")
+    # iOS no usa transparencia: fondo del panel en todo el cuadrado
+    touch = Image.new("RGBA", (180, 180), BG)
+    touch.alpha_composite(draw(180))
+    touch.convert("RGB").save(web / "apple-touch-icon.png")
+    print(f"Escritos {ico}, {png} y los iconos de la web")
 
 
 if __name__ == "__main__":
