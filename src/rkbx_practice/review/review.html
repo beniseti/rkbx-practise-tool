@@ -182,7 +182,7 @@
       <label><input type="checkbox" data-kind="swap" checked><span class="sw" style="background:var(--swap)"></span>Bass swaps</label>
       <label id="lg-loop" hidden><input type="checkbox" data-kind="loop" checked><span class="sw" style="background:var(--loop)"></span>Loops</label>
       <label id="lg-beatfx" hidden><input type="checkbox" data-kind="beatfx" checked><span class="sw" style="background:var(--beatfx)"></span>Beat FX</label>
-      <label id="lg-colorfx" hidden><input type="checkbox" data-kind="colorfx" checked><span class="sw" style="background:var(--colorfx)"></span>Color FX</label>
+      <label id="lg-colorfx" hidden title="Knob COLOR de un deck fuera del centro. ◀ = girado a la izquierda, ▶ = a la derecha; el % es cuánto se giró desde el centro. Con el efecto FILTER, a la izquierda quita agudos y a la derecha quita graves."><input type="checkbox" data-kind="colorfx" checked><span class="sw" style="background:var(--colorfx)"></span>Color FX</label>
       <span class="hint">Teclas: espacio · ← → · N / P · + / − zoom</span>
     </div>
     <div id="clash"></div>
@@ -269,7 +269,8 @@ function beatsText(list) {
 }
 const fxName = (f) => !f ? "Beat FX" : String(f).startsWith("#") ? `Beat FX ${f}` : String(f);
 const colorName = (f) => !f ? "Color FX" : String(f).startsWith("#") ? `Color FX ${f}` : String(f);
-const sideText = (s) => s === "low" ? "lado graves" : s === "high" ? "lado agudos" : "";
+const sideText = (s) => s === "low" ? "girado a la izquierda" : s === "high" ? "girado a la derecha" : "";
+const sideArrow = (s) => s === "low" ? "◀" : s === "high" ? "▶" : "";
 const chanText = (c) => c == null || c === "" ? "" : String(c).toUpperCase() === "MASTER" ? "master" : `canal ${c}`;
 const chanShort = (c) => c == null || c === "" ? "–" : String(c).toUpperCase() === "MASTER" ? "MASTER" : `CH ${c}`;
 // Tema de un evento: por su ID en la lista de temas cargados; si no, el último cargado en ese deck antes de t
@@ -531,7 +532,13 @@ function drawRange(c, a, b, detailed) {
     g.fillStyle = css(`--${kind}`);
     for (const e of events) if (e.kind === kind && e.end >= a && e.t <= b) {
       const x0 = x(e.t), w = Math.max(2, x(e.end) - x0);
-      if (bar) g.fillRect(x0, detailed ? 16 + row * 6 : row * 4, w, detailed ? 4 : 3);
+      if (bar) {
+        g.fillRect(x0, detailed ? 16 + row * 6 : row * 4, w, detailed ? 4 : 3);
+        if (detailed && kind === "colorfx" && w > 60) {   // qué significa la banda, escrito encima
+          const d = e.d, txt = `COLOR D${d.deck ?? "?"} ${sideArrow(d.side)} ${d.depth_max != null ? pct(d.depth_max) : ""}`;
+          g.font = "11px JetBrains Mono, Consolas, monospace"; g.fillText(txt, x0 + 2, 16 + row * 6 + 15);
+        }
+      }
       else { g.globalAlpha = 0.07; g.fillRect(x0, 0, w, H); g.globalAlpha = 1; }
     }
   });

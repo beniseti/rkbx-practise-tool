@@ -39,10 +39,11 @@
   "\"cortado\" : v < 0.4 ? \"bajado\" : v > 0.6 ? \"subido\" : \"al centro\"": "\"cut\" : v < 0.4 ? \"lowered\" : v > 0.6 ? \"raised\" : \"at centre\"",
   "`${l.repeats} repeticiones`": "`${l.repeats} repeats`",
   "`nivel máx. ${pct(f.level_max)}`": "`max level ${pct(f.level_max)}`",
-  "\"lado graves\" : s === \"high\" ? \"lado agudos\"": "\"low side\" : s === \"high\" ? \"high side\"",
   "\"master\" : `canal ${c}`": "\"master\" : `channel ${c}`",
   "`giro máximo desde el centro ${pct(c.depth_max)}`": "`furthest turn from centre ${pct(c.depth_max)}`",
   "\" graves\" : v > 0.53 ? \" agudos\" : \" apagado\"": "\" lows\" : v > 0.53 ? \" highs\" : \" off\"",
   "\"No se pudo cargar: \"": "\"Could not load: \"",
-  "Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.": "This session has no fader and EQ log: the mixer can't be shown."
+  "Esta sesión no tiene registro de faders y EQ: no se puede mostrar la mesa.": "This session has no fader and EQ log: the mixer can't be shown.",
+  "\"girado a la izquierda\" : s === \"high\" ? \"girado a la derecha\"": "\"turned left\" : s === \"high\" ? \"turned right\"",
+  "Knob COLOR de un deck fuera del centro. ◀ = girado a la izquierda, ▶ = a la derecha; el % es cuánto se giró desde el centro. Con el efecto FILTER, a la izquierda quita agudos y a la derecha quita graves.": "A deck's COLOR knob away from centre. ◀ = turned left, ▶ = turned right; the % is how far it was turned from centre. With the FILTER effect, left cuts the highs and right cuts the lows."
 }
