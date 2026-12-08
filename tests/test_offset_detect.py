@@ -741,3 +741,29 @@ def test_shape_hints_read_other_versions(tmp_path):
     (tmp_path / "7.2.3.json").write_text(json.dumps({"decks": {"1": {"bpm": {"chain": ["0x10", "0x0", "0x2b0", "0x1a0"]}}}}))
     (tmp_path / "7.3.0.json").write_text(json.dumps({"decks": {"1": {"bpm": {"chain": ["0x99"]}}}}))
     assert shape_hints(tmp_path, "7.3.0", "bpm", 1) == [[0x10, 0x0, 0x2b0, 0x1a0]]
+
+
+def test_label_more_drops_candidates_that_repeat_values():
+    from rkbx_practice.offset_detect import wizard
+
+    class Con:
+        answers = ["Spiral", "Mt Delay", ""]
+        def say(self, t): pass
+        def ask(self, t): return self.answers.pop(0)
+
+    values = {0x10: [5, 5], 0x20: [3, 4]}       # 0x10 da 5 a los dos: es el malo
+    calls = {0x10: 0, 0x20: 0}
+
+    def fake_read(mem, addr, dt):
+        v = values[addr][calls[addr]]
+        calls[addr] += 1
+        return v
+    orig = wizard.read_scalar
+    wizard.read_scalar = fake_read
+    try:
+        picks = [(0x10, "u8", {"labels": {"0": "Delay"}}), (0x20, "u8", {"labels": {"0": "Delay"}})]
+        out = wizard.label_more(Con(), None, picks, "?")
+    finally:
+        wizard.read_scalar = orig
+    assert [p[0] for p in out] == [0x20]
+    assert out[0][2]["labels"] == {"0": "Delay", "3": "Spiral", "4": "Mt Delay"}

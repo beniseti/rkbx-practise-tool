@@ -548,10 +548,16 @@ def scan_enum(console: Console, mem: Memory, spec: dict, n_options: int = 3,
         cands = [_float_matches(c, beats) for c in cands]
         console.say("    " + ", ".join(_summary(c) for c in cands))
     for _ in range(max_rounds):
+        before = cands
         for i, name in enumerate(names):
             console.action(spec["select"].format(name=name))
             cands = [refine(mem, c, lambda v, s, i=i: v == s[f"opt{i}"]) for c in cands]
         console.say("    " + ", ".join(_summary(c) for c in cands))
+        if not any(len(c) for c in cands) and any(len(c) for c in before):
+            # Visto en real (canal del Beat FX: 16 → 0): una vuelta mal hecha no debe perderlo todo.
+            console.say("    en esta vuelta no quedó ninguno: se usan los de la vuelta anterior")
+            cands = before
+            break
         if sum(len(c) for c in cands) <= 5:
             break
     return cands, names
@@ -607,25 +613,52 @@ def read_scalar(mem: Memory, address: int, dtype: str):
     return np.frombuffer(data, dtype=dt)[0].item()
 
 
-def label_more(console: Console, mem: Memory, picks: list[tuple[int, str, dict]], text: str) -> None:
+def label_more(console: Console, mem: Memory, picks: list[tuple[int, str, dict]], text: str,
+               keep: int = 10) -> list[tuple[int, str, dict]]:
     """Nombra más opciones: el usuario elige otra y escribe su nombre; se lee el valor de cada
-    candidato y se añade a sus `labels`. Enter vacío termina."""
+    candidato y se añade a sus `labels`. Enter vacío termina.
+
+    Un candidato que da a dos opciones distintas el mismo valor (o a la misma opción dos valores)
+    no es el dato bueno: se descarta (visto en real: «Spiral» y «Mt Delay» daban 5 en el primero).
+    Devuelve los que quedan (como mucho `keep`); si todos fallan, los que menos fallaron.
+    """
     picks = [p for p in picks if "labels" in p[2]]
     if not picks:
-        return
+        return picks
+    faults = [0] * len(picks)
     while True:
         name = console.ask(text)
         if not name:
-            return
+            break
+        shown = False
         for k, (addr, dt, extra) in enumerate(picks):
             v = read_scalar(mem, addr, dt)
             if v is None:
+                faults[k] += 1
                 continue
             key = str(int(v))
-            old = extra["labels"].get(key)
-            extra["labels"][key] = name
-            if k == 0:
-                console.say(f"    valor {key} → «{name}»" + (f" (antes «{old}»)" if old and old != name else ""))
+            labels = extra["labels"]
+            old = labels.get(key)
+            same_name = [x for x, n in labels.items() if n.lower() == name.lower() and x != key]
+            if (old and old.lower() != name.lower()) or same_name:
+                faults[k] += 1
+                continue
+            labels[key] = name
+            if not shown and faults[k] == 0:
+                console.say(f"    valor {key} → «{name}»")
+                shown = True
+        if not shown:
+            console.say("    ⚠ ese valor ya tenía otro nombre en todos los candidatos que quedaban: "
+                        "¿estaba ya elegido el efecto al pulsar Enter?")
+    best = min(faults)
+    good = [p for p, f in zip(picks, faults) if f == best]
+    dropped = len(picks) - len(good)
+    if dropped:
+        console.say(f"    se descartan {dropped} candidatos que repetían valores; quedan {len(good)}"
+                    + ("" if best == 0 else " (ninguno sin fallos: revisa los nombres)"))
+        first = good[0][2]["labels"]
+        console.say("    nombres: " + ", ".join(f"{k}={v}" for k, v in sorted(first.items(), key=lambda x: int(x[0]))))
+    return good[:keep]
 
 
 def _scan_track_path_known(console: Console, mem: Memory, deck: int, decks: int,
@@ -1274,8 +1307,9 @@ def _scan_enum_field(console: Console, mem: Memory, field: str) -> list[Found]:
     spec = ENUM_SPECS[field]
     console.say(f"\n===== {spec['title']} =====\nNo toques otros controles mientras tanto.")
     cands, names = scan_enum(console, mem, spec)
-    picks = _enum_picks(console, mem, cands, names, spec["label"])
-    label_more(console, mem, picks, spec["more"])
+    picks = _enum_picks(console, mem, cands, names, spec["label"], limit=40)
+    floats = [p for p in picks if "labels" not in p[2]]
+    picks = label_more(console, mem, picks, spec["more"]) + floats[:10]
     return [Found(field, None, addr, dt, ex) for addr, dt, ex in picks]
 
 
