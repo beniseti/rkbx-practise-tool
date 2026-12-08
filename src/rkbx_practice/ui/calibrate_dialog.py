@@ -35,7 +35,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSizePolicy, QSplitter, QWidget,
+                               QProgressBar, QSizePolicy, QSplitter, QWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .i18n import tr
@@ -243,7 +243,7 @@ class CalibrateDialog(QDialog):
 
     def __init__(self, cfg: AppConfig, parent=None, memory_factory=None, access_factory=None,
                  on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 30.0,
-                 library=None):
+                 library=None, simple: bool | None = None):
         super().__init__(parent)
         self.cfg = cfg
         self.library = library             # para elegir los temas de calibración
@@ -251,6 +251,16 @@ class CalibrateDialog(QDialog):
         self.access_factory = access_factory or (lambda: default_access_factory(cfg))
         self.on_saved = on_saved
         self.probe_seconds = probe_seconds
+        # Modo sencillo (pedido del usuario: «más friendly para un usuario normal»): para los calibradores,
+        # sin tabla ni registro técnico; calibra todo lo que falta, con barra de progreso.
+        if simple is None:
+            from ..cloud.account import should_submit_offsets
+            try:
+                simple = should_submit_offsets(cfg)
+            except Exception:  # noqa: BLE001
+                simple = False
+        self.simple = bool(simple)
+        self._plan_total = 0
         self.version: str | None = None
         self.saved_in_run = False          # esta ejecución ya escribió algo en el archivo
         self.step_saved.connect(self._on_step_saved)
@@ -287,8 +297,10 @@ class CalibrateDialog(QDialog):
         if theme.is_neon():                    # cabecera como la web
             root.setContentsMargins(20, 18, 20, 16)
             lay.setSpacing(10)
-            lay.addWidget(neon.kicker(tr("Opciones"), "kickerCyan"))
-            lay.addWidget(neon.title(tr("Calibrar Rekordbox"), 15))
+            self._kicker = neon.kicker(tr("Opciones"), "kickerCyan")
+            self._title = neon.title(tr("Calibrar Rekordbox"), 15)
+            lay.addWidget(self._kicker)
+            lay.addWidget(self._title)
 
         intro = QLabel(tr("Si tu versión de Rekordbox no tiene offsets, la app no puede ver qué pasa en los "
                           "decks. Este asistente los busca: te pedirá acciones (cargar un tema, mover un "
@@ -296,6 +308,23 @@ class CalibrateDialog(QDialog):
                           "cambia nada de Rekordbox."))
         intro.setWordWrap(True)
         lay.addWidget(intro)
+        self._intro = intro
+        # Modo sencillo: tres pasos en lenguaje llano en lugar del texto técnico
+        self.simple_intro = QLabel(tr(
+            "<b>Ayúdanos a que la app funcione con tu versión de Rekordbox.</b> Tardarás unos 20 minutos y "
+            "no se cambia nada de Rekordbox ni de tu biblioteca.<br><br>"
+            "<b>1.</b> Abre Rekordbox y conecta la controladora.<br>"
+            "<b>2.</b> Pulsa <b>«Empezar»</b> y haz lo que te enseña el dibujo: cargar un tema, mover un fader, "
+            "girar un knob… Cuando lo hayas hecho, pulsa <b>«Hecho»</b>.<br>"
+            "<b>3.</b> Al terminar, pulsa <b>«Probar»</b>, mueve la controladora y mira que los valores se "
+            "mueven. Al cerrar la ventana podrás enviárnoslo."))
+        self.simple_intro.setWordWrap(True)
+        self.simple_intro.setTextFormat(Qt.RichText)
+        lay.addWidget(self.simple_intro)
+        self.advanced_cb = QCheckBox(tr("Modo avanzado (elegir qué calibrar y ver los detalles técnicos)"))
+        self.advanced_cb.setChecked(not self.simple)
+        self.advanced_cb.toggled.connect(lambda on: self.set_simple(not on))
+        lay.addWidget(self.advanced_cb)
 
         # --- versión ---
         row = QHBoxLayout()
@@ -320,6 +349,7 @@ class CalibrateDialog(QDialog):
         tl.addWidget(self.tracks_btn)
         tl.addWidget(self.tracks_clear_btn)
         lay.addWidget(tbox)
+        self._tracks_box = tbox
         self._refresh_tracks()
 
         # --- qué calibrar: tabla deck × dato ---
@@ -363,6 +393,7 @@ class CalibrateDialog(QDialog):
         # esto, los botones se pintaban encima de las últimas filas de la tabla.
         box.setMinimumHeight(self.grid.minimumHeight() + 170)
         lay.addWidget(box)
+        self._grid_box = box
 
         # --- paso actual ---
         step = QFrame()
@@ -382,6 +413,10 @@ class CalibrateDialog(QDialog):
         self.step_label.setStyleSheet("font-size: 15pt; font-weight: 600;")
         self.step_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         sl.addWidget(self.step_label)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(True)
+        self.progress.setVisible(False)
+        sl.addWidget(self.progress)
         arow = QHBoxLayout()
         self.answer_edit = QLineEdit()
         self.answer_edit.setPlaceholderText(tr("Escribe aquí (p. ej. 128.00 o 1:05.3)"))
@@ -411,6 +446,12 @@ class CalibrateDialog(QDialog):
         self.split.setChildrenCollapsible(False)
         self.split.addWidget(self.log_view)
         self.log_view.setMinimumHeight(120)
+        self.details_btn = QPushButton(tr("Ver detalles técnicos"))
+        self.details_btn.setCheckable(True)
+        self.details_btn.toggled.connect(lambda on: (self.log_view.setVisible(on or not self.simple),
+                                                     self.details_btn.setText(tr("Ocultar detalles técnicos")
+                                                                              if on else tr("Ver detalles técnicos"))))
+        lay.addWidget(self.details_btn, 0, Qt.AlignLeft)
         lay.addWidget(self.split, 1)
 
         # --- probar ---
@@ -463,8 +504,42 @@ class CalibrateDialog(QDialog):
         root.addLayout(brow)
 
         self.unavailable: str | None = None
+        self.published = False
         self.detect()
         self.mark_missing(all_fields=False)
+        self.set_simple(self.simple)
+
+    # --- modo sencillo -----------------------------------------------------------
+    def set_simple(self, simple: bool) -> None:
+        """Sencillo: sin tabla, sin registro ni «Comprobar tras reiniciar»; calibra todo lo que falta."""
+        self.simple = simple
+        for w in (self._intro, self._grid_box, self.recheck_btn, self.detect_btn):
+            w.setVisible(not simple)
+        self.simple_intro.setVisible(simple)
+        self.details_btn.setVisible(simple)
+        self.log_view.setVisible(not simple or self.details_btn.isChecked())
+        self.start_btn.setText(tr("Empezar") if simple else tr("Empezar calibración"))
+        self.setWindowTitle(tr("Ayudar a calibrar Rekordbox") if simple else tr("Calibrar Rekordbox"))
+        if getattr(self, "_title", None) is not None:
+            self._title.setText(self.windowTitle())
+            self._kicker.setText((tr("Calibrador") if simple else tr("Opciones")).upper())
+        if self._mode == "idle":
+            self.step_label.setText(tr("Pulsa «Empezar». Ten Rekordbox abierto y la controladora conectada.")
+                                    if simple else tr("Pulsa «Empezar calibración». Ten Rekordbox abierto y la "
+                                                      "controladora conectada."))
+        if simple:
+            self.mark_missing(all_fields=True)
+        self.detect()
+
+    def _is_published(self) -> bool:
+        """La versión ya tiene offsets publicados (descargados o incluidos), no calibrados en este PC."""
+        path = self.saved_file()
+        if path is None:
+            return False
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("_source") != "calibrated"
+        except (OSError, ValueError):
+            return False
 
     # --- entorno ---------------------------------------------------------------
     def _offsets_dirs(self) -> list[Path]:
@@ -506,8 +581,19 @@ class CalibrateDialog(QDialog):
             _close(mem)
             if not self.version:
                 self.unavailable = tr("No se pudo leer la versión de Rekordbox.")
+        self.published = bool(self.version) and self._is_published()
         if self.unavailable:
-            self.version_label.setText("⚠ " + self.unavailable)
+            if self.simple:
+                self.version_label.setText("⚠ " + tr("No encuentro Rekordbox. Ábrelo (y espera a que cargue) y "
+                                                     "vuelve a abrir esta ventana.") + "\n" + self.unavailable)
+            else:
+                self.version_label.setText("⚠ " + self.unavailable)
+        elif self.simple:
+            self.version_label.setText(
+                tr("✓ Tu versión, Rekordbox {version}, ya funciona con la app: no hace falta calibrarla. ¡Gracias!",
+                   version=self.version) if self.published else
+                tr("Rekordbox {version} detectado. Esta versión todavía no está soportada: con tu ayuda lo estará "
+                   "para todos.", version=self.version))
         else:
             existing = self.saved_file()
             self.version_label.setText(
@@ -524,7 +610,7 @@ class CalibrateDialog(QDialog):
     def _update_buttons(self) -> None:
         running = self._mode != "idle"
         ok = self.unavailable is None
-        self.start_btn.setEnabled(ok and not running)
+        self.start_btn.setEnabled(ok and not running and not (self.simple and getattr(self, "published", False)))
         self.recheck_btn.setEnabled(ok and not running and self._has_candidates())
         self.probe_btn.setEnabled(not running and self.saved_file() is not None and self.version is not None)
         self.cancel_btn.setEnabled(running)
@@ -746,6 +832,8 @@ class CalibrateDialog(QDialog):
         self._update_buttons()
 
     def start(self) -> None:
+        if self.simple:
+            self.mark_missing(all_fields=True)
         plan = self.plan_with_other_decks()
         if not plan:
             QMessageBox.information(self, tr("Calibrar Rekordbox"),
@@ -759,6 +847,12 @@ class CalibrateDialog(QDialog):
             self.step_saved.emit(", ".join(sorted({f.field for f in items})))
 
         tracks = self.calibration_tracks()
+        self._plan = list(plan)
+        self._plan_total = len(plan)
+        self.progress.setRange(0, len(plan))
+        self.progress.setValue(0)
+        self.progress.setFormat(tr("%v de %m datos"))
+        self.progress.setVisible(True)
 
         def job(mem, console):
             # Decisión del usuario: cada dato prueba primero la dirección de una versión cercana de la
@@ -777,6 +871,9 @@ class CalibrateDialog(QDialog):
     def _on_step_saved(self, what: str) -> None:
         self.saved_in_run = True
         self.refresh_grid()
+        if self._plan_total:
+            have = self.existing()
+            self.progress.setValue(sum(1 for x in getattr(self, "_plan", []) if x in have))
         self.status_label.setText(tr("Guardado: {what}.", what=what))
 
     def start_recheck(self) -> None:
@@ -847,6 +944,7 @@ class CalibrateDialog(QDialog):
 
     def _finished(self, how: str, message: str = "") -> None:
         self._mode = "idle"
+        self.progress.setVisible(False)
         self.picture.show_step(None)
         mem = getattr(self, "_mem", None)
         if mem is not None:

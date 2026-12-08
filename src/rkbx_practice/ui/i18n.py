@@ -16,6 +16,19 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "<b>Ayúdanos a que la app funcione con tu versión de Rekordbox.</b> Tardarás unos 20 minutos y no se cambia nada de Rekordbox ni de tu biblioteca.<br><br><b>1.</b> Abre Rekordbox y conecta la controladora.<br><b>2.</b> Pulsa <b>«Empezar»</b> y haz lo que te enseña el dibujo: cargar un tema, mover un fader, girar un knob… Cuando lo hayas hecho, pulsa <b>«Hecho»</b>.<br><b>3.</b> Al terminar, pulsa <b>«Probar»</b>, mueve la controladora y mira que los valores se mueven. Al cerrar la ventana podrás enviárnoslo.":
+        "<b>Help us make the app work with your Rekordbox version.</b> It takes about 20 minutes and nothing in Rekordbox or your library is changed.<br><br><b>1.</b> Open Rekordbox and connect your controller.<br><b>2.</b> Press <b>“Start”</b> and do what the picture shows: load a track, move a fader, turn a knob… Once done, press <b>“Done”</b>.<br><b>3.</b> When it finishes, press <b>“Test”</b>, move the controller and check the values move. When you close the window you can send it to us.",
+    "Modo avanzado (elegir qué calibrar y ver los detalles técnicos)": "Advanced mode (choose what to calibrate and see technical details)",
+    "Ver detalles técnicos": "Show technical details",
+    "Ocultar detalles técnicos": "Hide technical details",
+    "Empezar": "Start",
+    "Calibrador": "Calibrator",
+    "Pulsa «Empezar». Ten Rekordbox abierto y la controladora conectada.": "Press “Start”. Keep Rekordbox open and your controller connected.",
+    "Ayudar a calibrar Rekordbox": "Help calibrate Rekordbox",
+    "No encuentro Rekordbox. Ábrelo (y espera a que cargue) y vuelve a abrir esta ventana.": "I can't find Rekordbox. Open it (and wait for it to load), then reopen this window.",
+    "✓ Tu versión, Rekordbox {version}, ya funciona con la app: no hace falta calibrarla. ¡Gracias!": "✓ Your version, Rekordbox {version}, already works with the app: no need to calibrate it. Thank you!",
+    "Rekordbox {version} detectado. Esta versión todavía no está soportada: con tu ayuda lo estará para todos.": "Rekordbox {version} detected. This version isn't supported yet: with your help it will be, for everyone.",
+    "%v de %m datos": "%v of %m items",
     "Enviar la calibración": "Submit calibration",
     "¿Enviar los offsets de Rekordbox {version} para revisarlos? Si están bien, se publicarán para todos los "
     "usuarios.\n\nNota opcional (controladora, qué datos has calibrado, dudas…):":

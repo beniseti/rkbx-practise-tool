@@ -309,3 +309,21 @@ def test_calibration_uses_the_fixed_tracks(env):
     assert out["decks"]["1"]["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]
     assert any("«Alpha — DJ A»" in s for s in seen) and not script.asked
     dlg.done(0)
+
+
+def test_simple_mode_for_calibrators(env):
+    cfg, rb, mem, user_dir, cfg_dir = env
+    dlg = _dialog(cfg, rb, mem, simple=True)
+    assert dlg.simple and dlg.simple_intro.isVisibleTo(dlg) and not dlg._grid_box.isVisibleTo(dlg)
+    assert not dlg.log_view.isVisibleTo(dlg) and not dlg.recheck_btn.isVisibleTo(dlg)
+    assert dlg.start_btn.isEnabled() and len(dlg.selected_plan()) > 5          # todo lo que falta
+    dlg.details_btn.setChecked(True)
+    assert dlg.log_view.isVisibleTo(dlg)
+    dlg.advanced_cb.setChecked(True)
+    assert not dlg.simple and dlg._grid_box.isVisibleTo(dlg)
+    dlg.close()
+    # versión ya publicada (offsets incluidos o descargados): un calibrador no la vuelve a calibrar
+    (cfg_dir / f"{VERSION}.json").write_text(json.dumps({"version": VERSION, "decks": {}}), encoding="utf-8")
+    dlg = _dialog(cfg, rb, mem, simple=True)
+    assert dlg.published and not dlg.start_btn.isEnabled() and "ya funciona" in dlg.version_label.text()
+    dlg.close()
