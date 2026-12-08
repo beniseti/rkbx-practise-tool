@@ -219,6 +219,9 @@ EN: dict[str, str] = {
         "saving, close and reopen Rekordbox and press here: you will repeat a few actions and only the "
         "addresses that still work will be kept. Repeat it after another restart to be safer.",
     "Probar": "Test",
+    "Mesa": "Mixer",
+    "Tabla": "Table",
+    "(vacío)": "(empty)",
     "Lee los decks unos segundos con lo calibrado: mueve faders y knobs de la controladora y comprueba "
     "que los valores cambian.":
         "Reads the decks for a few seconds with the calibration: move the controller's faders and "

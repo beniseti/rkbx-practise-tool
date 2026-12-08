@@ -418,9 +418,17 @@ class CalibrateDialog(QDialog):
         self.probe_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.probe_table.verticalHeader().setVisible(True)
         self.probe_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.probe_table.setVisible(False)
         self.probe_table.setMinimumHeight(160)
-        self.split.addWidget(self.probe_table)
+        # Pedido del usuario: «Probar» visual, como la mesa de Rekordbox; la tabla queda en otra pestaña
+        from PySide6.QtWidgets import QTabWidget
+        from .live_mixer import LiveMixer
+        self.probe_mixer = LiveMixer()
+        self.probe_tabs = QTabWidget()
+        self.probe_tabs.addTab(self.probe_mixer, tr("Mesa"))
+        self.probe_tabs.addTab(self.probe_table, tr("Tabla"))
+        self.probe_tabs.setVisible(False)
+        self.probe_tabs.setMinimumHeight(320)
+        self.split.addWidget(self.probe_tabs)
 
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
@@ -901,7 +909,7 @@ class CalibrateDialog(QDialog):
         self._probe = (handle, reader, table, decks)
         self._build_probe_table(table, decks)
         self._probe_left = self.probe_seconds
-        self.probe_table.setVisible(True)
+        self.probe_tabs.setVisible(True)
         self.probe_btn.setText(tr("Parar"))
         self._probe_tick()
         self._probe_timer.start(200)
@@ -944,6 +952,22 @@ class CalibrateDialog(QDialog):
                 else:
                     text = _fmt(f, getattr(res.decks[n - 1], attr, None))
                 t.item(r, n - 1).setText(text)
+        from .live_mixer import ERROR, MISSING
+        dvals = []
+        for n in range(1, decks + 1):
+            fields = table.deck_fields(n)
+            d = {}
+            for f, attr, _l in DECK_ROWS + [("fx_on", "beat_fx_on", "")]:
+                if f not in fields:
+                    d[f] = MISSING
+                elif f"deck{n}.{f}" in errors:
+                    d[f] = ERROR
+                else:
+                    d[f] = getattr(res.decks[n - 1], attr, None)
+            dvals.append(d)
+        gvals = {f: (MISSING if f not in table.globals else ERROR if f in errors else getattr(res.mixer, f, None))
+                 for f, _l in GLOBAL_ROWS}
+        self.probe_mixer.set_values(decks, dvals, gvals)
         base = len(self._probe_rows)
         for i, (f, _label) in enumerate(self._probe_grows):
             text = "✗" if f in errors else _fmt(f, getattr(res.mixer, f, None))
