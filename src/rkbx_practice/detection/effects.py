@@ -75,16 +75,23 @@ class EffectsDetector:
         m = snap.mixer
         self._last = (snap.t, snap.wall)
         # ---- Beat FX
-        if m.beat_fx_on:
+        # DDJ-FLX4 (visto en real): no hay un ON global, sino uno por canal (`fx_on` de cada deck).
+        on_decks = [d.deck for d in snap.decks if d.beat_fx_on]
+        per_channel = any(d.beat_fx_on is not None for d in snap.decks)
+        if on_decks or (m.beat_fx_on and not per_channel):
             b = self._beat
             if b is None:
                 deck = _channel_deck(m.beat_fx_channel)
+                channel = m.beat_fx_channel
                 guessed = False
-                if deck is None and not m.beat_fx_channel:
+                if on_decks:
+                    channel = "+".join(str(n) for n in on_decks)
+                    deck = on_decks[0] if len(on_decks) == 1 else None
+                elif deck is None and not m.beat_fx_channel:
                     deck = _loudest_deck(snap)
                     guessed = deck is not None
                 d = snap.deck(deck) if deck else None
-                b = self._beat = _BeatFx(snap.t, snap.wall, m.beat_fx_type, m.beat_fx_channel, deck,
+                b = self._beat = _BeatFx(snap.t, snap.wall, m.beat_fx_type, channel, deck,
                                          d.track_id if d else None, guessed=guessed)
             if b.fx is None and m.beat_fx_type:
                 b.fx = m.beat_fx_type

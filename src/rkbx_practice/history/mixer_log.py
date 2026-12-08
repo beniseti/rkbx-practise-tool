@@ -64,6 +64,9 @@ class MixerLog:
         mixer = getattr(snapshot, "mixer", None)
         for _, attr in GLOBALS:
             v = getattr(mixer, attr, None)
+            if attr == "beat_fx_on" and snapshot.decks and any(
+                    getattr(d, "beat_fx_on", None) is not None for d in snapshot.decks):
+                v = any(getattr(d, "beat_fx_on", None) for d in snapshot.decks)   # ON por canal
             row.append(None if v is None else (int(bool(v)) if attr == "beat_fx_on" else round(float(v), 3)))
         return row
 

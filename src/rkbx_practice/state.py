@@ -21,6 +21,7 @@ class DeckState:
     eq_high: float | None = None       # 0..1 (agudos)
     gain: float | None = None          # 0..1 knob TRIM (0.5 = centro)
     color_fx: float | None = None      # 0..1 knob COLOR (0.5 = centro = sin efecto)
+    beat_fx_on: bool | None = None     # Beat FX encendido EN ESTE canal (DDJ-FLX4: campo `fx_on`)
     jumped: bool = False               # salto de posición (loop, hot cue, arrastre)
     playing: bool | None = None        # la posición avanza
 

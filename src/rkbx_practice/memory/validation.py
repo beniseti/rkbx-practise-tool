@@ -40,7 +40,7 @@ def plausible(name: str, spec: FieldSpec, raw) -> bool:
         return False
     if math.isnan(v) or math.isinf(v):
         return False
-    if name in ("is_master", "beat_fx_on"):
+    if name in ("is_master", "beat_fx_on", "fx_on"):
         return v in (0.0, 1.0)
     if name == "track_id":
         return 0 <= v < 2 ** 32

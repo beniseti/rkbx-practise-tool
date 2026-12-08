@@ -199,3 +199,21 @@ def test_beat_fx_without_channel_guesses_loudest_playing_deck():
         out += det.update(LiveSnapshot(t=i * 0.1, wall=t0 + timedelta(seconds=i * 0.1), decks=decks,
                                        mixer=MixerState(beat_fx_on=on)))
     assert out and out[0].deck == 2 and out[0].deck_guessed and out[0].track_id == "b"
+
+
+def test_beat_fx_on_per_channel_gives_the_channel():
+    from datetime import datetime, timedelta
+    from rkbx_practice.config import DetectionConfig
+    from rkbx_practice.detection.effects import EffectsDetector
+    from rkbx_practice.state import DeckState, LiveSnapshot, MixerState
+
+    det = EffectsDetector(DetectionConfig())
+    t0 = datetime(2026, 1, 1)
+    out = []
+    for i in range(11):
+        on = i < 10
+        decks = [DeckState(deck=1, track_id="a", fader=0.9, playing=True, beat_fx_on=False),
+                 DeckState(deck=2, track_id="b", fader=0.2, playing=True, beat_fx_on=on)]
+        out += det.update(LiveSnapshot(t=i * 0.1, wall=t0 + timedelta(seconds=i * 0.1), decks=decks,
+                                       mixer=MixerState()))
+    assert out and out[0].deck == 2 and not out[0].deck_guessed and out[0].channel == "2"

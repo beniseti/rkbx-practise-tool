@@ -1260,7 +1260,7 @@ SEARCH = {"max_depth": 6, "max_offset": 0x1000, "max_results": 5000, "max_nodes"
 
 ALL_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low", "is_master", "crossfader"]
 # Opcionales (efectos de la controladora): solo con --fields, para no alargar la ejecución por defecto.
-FX_FIELDS = ["gain", "color_fx", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
+FX_FIELDS = ["gain", "color_fx", "fx_on", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
              "beat_fx_channel", "beat_fx_level"]
 EQ_FIELDS = ["eq_high", "eq_mid", "eq_low"]
 FIELD_GROUPS = {
@@ -1294,7 +1294,15 @@ RANGE_SCANS = {
 FLAG_TEXTS = {
     "beat_fx_on": ("Enciende el Beat FX (botón BEAT FX ON/OFF: que parpadee/se ilumine)",
                    "Apaga el Beat FX (botón BEAT FX ON/OFF)"),
+    # DDJ-FLX4 (visto en real): el ON va por canal; el «apagado» es quitar ese canal con el FX encendido.
+    "fx_on": ("Con el Beat FX ENCENDIDO, marca SOLO el canal {d} en los botones de canal del Beat FX",
+              "Con el Beat FX ENCENDIDO, marca SOLO otro canal (no el {d})"),
 }
+
+
+def flag_texts(field: str, deck: int | None) -> tuple[str, str]:
+    on_t, off_t = FLAG_TEXTS[field]
+    return on_t.format(d=deck), off_t.format(d=deck)
 
 
 def expand_fields(fields: list[str]) -> list[str]:
@@ -1320,7 +1328,7 @@ def _scan_enum_field(console: Console, mem: Memory, field: str) -> list[Found]:
 # Datos por deck y globales que sabe buscar el asistente, en el orden en que se piden.
 # (EQ LOW antes que HI/MID: de su dirección se deducen las otras dos.)
 DECK_FIELDS = ["track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx",
-               "is_master"]
+               "fx_on", "is_master"]
 GLOBAL_FIELDS = ["master_deck", "crossfader", "color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat",
                  "beat_fx_channel", "beat_fx_level"]
 
@@ -1350,7 +1358,7 @@ SAME_DECK_EQ_DELTAS = [-0x10, -0x8, 0x8, 0x10, -0x18, 0x18, -0x20, 0x20]
 POSITION_FROM_BPM = -0x68
 POSITION_NEAR_BPM_SPAN = 0x300
 POSITION_TYPES = [{"type": "f64"}, {"type": "f64", "scale": 0.001}, {"type": "f32"}]
-DEDUCIBLE = {"track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx"}
+DEDUCIBLE = {"track_path", "bpm", "position", "fader", "eq_low", "eq_high", "eq_mid", "gain", "color_fx", "fx_on"}
 # Datos globales que se pueden comprobar con unas pocas acciones si hay una versión cercana.
 NEARBY_GLOBALS = {"crossfader", "beat_fx_level", "beat_fx_on"}
 CROSSFADER_TEXTS = ("Lleva el crossfader del todo a la IZQUIERDA (lado A)",
@@ -1375,7 +1383,8 @@ def deduce_candidates(field: str, deck: int, known: dict) -> list[dict]:
         chain = [int(x, 16) for x in spec["chain"]]
         k = deck - b
         idxs = [0] if len(chain) == 1 else range(len(chain) - 1)
-        for st in DEDUCE_STRIDES:
+        strides = ([1, 2, 4] if field == "fx_on" else []) + DEDUCE_STRIDES   # flags de 1 byte seguidos
+        for st in strides:
             for i in idxs:
                 c = list(chain)
                 c[i] += st * k
@@ -1496,7 +1505,7 @@ def verify_deduced(console: Console, mem: Memory, field: str, deck: int | None, 
                 break
         alive = _strict_check(console, mem, field, deck, alive, want, near_chain, tracks)
     elif field in FLAG_TEXTS:
-        on_t, off_t = FLAG_TEXTS[field]
+        on_t, off_t = flag_texts(field, deck)
         for text, want_on in ((on_t, True), (off_t, False), (on_t, True)):
             console.action(text)
             alive = [c for c in alive if _num(read(c)) is not None and (_num(read(c)) == 1) == want_on]
@@ -1798,6 +1807,12 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             on_t, off_t = FLAG_TEXTS["beat_fx_on"]
             items += [Found("beat_fx_on", None, a, dt, ex)
                       for a, dt, ex in _flag_picks(console, mem, scan_flag(console, mem, on_t, off_t), "Beat FX ON")]
+        elif field == "fx_on" and deck is not None:
+            console.say(f"\n===== BEAT FX ENCENDIDO EN EL CANAL {deck} =====")
+            on_t, off_t = flag_texts("fx_on", deck)
+            items += [Found("fx_on", deck, a, dt, ex)
+                      for a, dt, ex in _flag_picks(console, mem, scan_flag(console, mem, on_t, off_t),
+                                                   f"Beat FX en el canal {deck}")]
         elif field == "beat_fx_level":
             console.say("\n===== BEAT FX (LEVEL/DEPTH) =====")
             lo_t, hi_t, mid_t, label = RANGE_SCANS["beat_fx_level"]
@@ -1999,7 +2014,7 @@ def recheck_one(console: Console, mem: Memory, cand: dict, tracks: TrackSet | No
         chains = [c for c in chains if read(c) == before[tuple(c)]]
         console.say(f"    quedan {len(chains)}")
     elif field in FLAG_TEXTS:
-        on_t, off_t = FLAG_TEXTS[field]
+        on_t, off_t = flag_texts(field, d)
         for text, want in ((on_t, 1), (off_t, 0), (on_t, 1), (off_t, 0)):
             console.action(text)
             chains = _filter(chains, read, lambda v, w=want: _num(v) is not None and int(_num(v)) == w)

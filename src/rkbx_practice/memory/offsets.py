@@ -62,7 +62,8 @@ NUMERIC_TYPES = {"f32", "f64", "i32", "u32", "u8", "bool"}
 STRING_TYPES = {"utf8", "utf16", "ptr_utf8", "ptr_utf16"}
 DECK_FIELDS = {"track_path", "track_id", "bpm", "position", "is_master", "fader", "eq_low",
                "eq_mid", "eq_high",   # eq_mid / eq_high opcionales (revisión de mezclas)
-               "gain", "color_fx"}    # opcionales: TRIM y knob COLOR (0..1, 0.5 = centro)
+               "gain", "color_fx",
+               "fx_on"}              # opcional: Beat FX encendido en el canal de este deck    # opcionales: TRIM y knob COLOR (0..1, 0.5 = centro)
 # Opcionales: efectos de la controladora (DDJ-FLX4). Los de tipo enumerado (`color_fx_type`,
 # `beat_fx_type`, `beat_fx_beat`, `beat_fx_channel`) llevan `labels` (valor → nombre).
 GLOBAL_FIELDS = {"crossfader", "master_deck", "color_fx_type", "beat_fx_on", "beat_fx_type",

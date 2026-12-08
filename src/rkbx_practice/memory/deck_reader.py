@@ -16,6 +16,7 @@ _DECK_ATTR = {
     "track_path": "track_path", "track_id": "track_id", "bpm": "bpm",
     "position": "position_s", "is_master": "is_master", "fader": "fader", "eq_low": "eq_low",
     "eq_mid": "eq_mid", "eq_high": "eq_high", "gain": "gain", "color_fx": "color_fx",
+    "fx_on": "beat_fx_on",
 }
 # Globales de efectos (opcionales) → campo de MixerState
 _FX_GLOBALS = ("color_fx_type", "beat_fx_on", "beat_fx_type", "beat_fx_beat", "beat_fx_level",
@@ -121,6 +122,8 @@ class DeckReader:
                     continue
                 if name == "track_id" and v is not None:
                     v = str(v) if v != 0 else None
+                if name == "fx_on" and v is not None:
+                    v = bool(v)
                 values[_DECK_ATTR[name]] = v
             if "is_master" not in values and master_deck is not None:
                 values["is_master"] = master_deck == n

@@ -93,6 +93,15 @@
           0.0,
           1.0
         ]
+      },
+      "fx_on": {
+        "chain": [
+          "0x625a458",
+          "0x0",
+          "0x8",
+          "0x198"
+        ],
+        "type": "bool"
       }
     },
     "2": {
@@ -200,15 +209,6 @@
         1023.0
       ]
     },
-    "beat_fx_on": {
-      "chain": [
-        "0x625a458",
-        "0x0",
-        "0x8",
-        "0x198"
-      ],
-      "type": "bool"
-    },
     "beat_fx_type": {
       "chain": [
         "0x625a458",
@@ -263,5 +263,6 @@
   },
   "_source": "calibrated",
   "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar",
-  "_note_crossfader": "Crossfader por vtable (módulo+0x5912F20, 4 objetos con el mismo valor 0..1023); aguanta reinicio"
+  "_note_crossfader": "Crossfader por vtable (módulo+0x5912F20, 4 objetos con el mismo valor 0..1023); aguanta reinicio",
+  "_note_fx_on": "DDJ-FLX4: el ON del Beat FX va por canal (fx_on de cada deck); el antiguo beat_fx_on global era el del canal 1"
 }
