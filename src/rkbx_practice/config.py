@@ -96,6 +96,8 @@ class DetectionConfig:
 @dataclass
 class HistoryConfig:
     dir: str = "history"
+    # Pedido del usuario: una sesión sin audio no se guarda (no queda nada en el histórico).
+    require_audio: bool = True
 
 
 @dataclass

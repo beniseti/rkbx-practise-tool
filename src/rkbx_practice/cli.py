@@ -173,7 +173,7 @@ def cmd_live(cfg, args) -> int:
                 path = ctl.stop_recording()
                 why = (f"{cfg.audio.auto_stop_silence_s / 60:g} min sin sonido" if reason == "silence"
                        else f"duración máxima de {cfg.audio.max_duration_s / 3600:g} h")
-                _out(f"\nGrabación parada sola ({why}): sesión guardada en {path}")
+                _out(f"\nGrabación parada sola ({why}): " + (f"sesión guardada en {path}" if path else "sin audio, no se guardó"))
                 if cfg.cloud.auto_upload:
                     _cloud_upload_paths(cfg, [path])
             evs, state["events"] = state["events"], []
@@ -205,7 +205,7 @@ def cmd_live(cfg, args) -> int:
     finally:
         if ctl.recorder.recording:
             path = ctl.stop_recording()
-            _out(f"\nSesión guardada en {path}")
+            _out(f"\nSesión guardada en {path}" if path else "\nSin audio: la sesión no se ha guardado")
             if path and cfg.cloud.auto_upload:
                 _cloud_upload_paths(cfg, [path])
         ctl.stop_live()

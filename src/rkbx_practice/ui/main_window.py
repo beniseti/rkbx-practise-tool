@@ -243,6 +243,10 @@ class HistoryDialog(QDialog):
                                       "revisarla en cualquier navegador o compartirla de forma privada"))
         self.upload_btn.clicked.connect(self._upload)
         row.addWidget(self.upload_btn)
+        self.delete_btn = QPushButton(tr("🗑 Borrar"))
+        self.delete_btn.setToolTip(tr("Borra la sesión elegida de este PC (datos y audio)"))
+        self.delete_btn.clicked.connect(self._delete)
+        row.addWidget(self.delete_btn)
         row.addStretch(1)
         close = QPushButton(tr("Cerrar"))
         close.clicked.connect(self.accept)
@@ -281,6 +285,22 @@ class HistoryDialog(QDialog):
         if self.list.count():
             self.list.setCurrentRow(0)
         else:
+            self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
+                                      "Pulsa «Iniciar grabación» para grabar una."))
+
+    def _delete(self) -> None:
+        item = self.list.currentItem()
+        if item is None:
+            return
+        ans = QMessageBox.question(self, tr("Borrar sesión"),
+                                   tr("¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}",
+                                      name=item.text()))
+        if ans != QMessageBox.Yes:
+            return
+        from ..history.recorder import delete_session
+        delete_session(item.data(Qt.UserRole))
+        self.list.takeItem(self.list.row(item))
+        if not self.list.count():
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
 
@@ -708,6 +728,7 @@ class PracticePage(QWidget):
                 self.status(tr("Grabando sesión…"), 3000)
         else:
             self._record_started = None
+            self._set_settings_visible(True)      # pedido del usuario: al parar, ajustes otra vez
             self.rec_button.setText(tr("● Iniciar grabación"))
             self.rec_button.setToolTip("")
 
@@ -718,6 +739,9 @@ class PracticePage(QWidget):
                         20000 if msg else 10000)
             if self.cfg.cloud.auto_upload:
                 self._auto_upload(path)
+        elif self.cfg.history.require_audio:
+            self.status((msg + " · " if msg else "")
+                        + tr("No se ha guardado la sesión: no se grabó audio"), 15000)
 
     def _auto_upload(self, path) -> None:
         """Subida automática a la nube al parar la grabación (`cloud.auto_upload`)."""

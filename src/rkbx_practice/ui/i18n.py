@@ -125,6 +125,11 @@ EN: dict[str, str] = {
     "Fader de canal": "Channel fader",
     "Nueva sesión": "New session",
     "⚙ Cambiar sesión": "⚙ Change session",
+    "No se ha guardado la sesión: no se grabó audio": "The session was not saved: no audio was recorded",
+    "🗑 Borrar": "🗑 Delete",
+    "Borra la sesión elegida de este PC (datos y audio)": "Deletes the selected session from this PC (data and audio)",
+    "Borrar sesión": "Delete session",
+    "¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}": "Delete this session and its audio from this PC? This cannot be undone.\n\n{name}",
     "Se perderá el tachado de la sesión actual. ¿Continuar?":
         "The struck tracks of the current session will be lost. Continue?",
     "{n} tema(s) sin analizar (sin BPM o tonalidad) excluidos: {names}":

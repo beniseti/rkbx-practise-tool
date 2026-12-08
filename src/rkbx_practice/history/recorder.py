@@ -220,6 +220,14 @@ class SessionRecorder:
                 "depth_max": ev.depth_max,
             })
 
+    def discard(self) -> None:
+        """Abandona la grabación en curso sin guardar nada y borra lo que ya hubiera escrito."""
+        with self._lock:
+            stem, self.stem = self.stem, None
+            self._data, self.mixer = None, None
+        if stem is not None:
+            _delete_stem(self.dir, stem)
+
     def _save(self, data: dict, stem: str | None = None) -> Path:
         self.dir.mkdir(parents=True, exist_ok=True)
         stem = stem or self._reserve_stem(datetime.fromisoformat(data["started_at"]))
@@ -262,6 +270,25 @@ def _track_waves(tracks: list[dict]) -> dict[str, dict]:
 def list_sessions(history_dir: str | Path) -> list[Path]:
     # Solo los JSON de sesión (no `<sesión>.mix.json` del registro del mezclador).
     return sorted((p for p in Path(history_dir).glob("session-*.json") if "." not in p.stem), reverse=True)
+
+
+def _delete_stem(directory: Path, stem: str) -> list[Path]:
+    removed = []
+    if not directory.exists():
+        return removed
+    for p in directory.glob(f"{stem}.*"):
+        try:
+            p.unlink()
+            removed.append(p)
+        except OSError:
+            log.exception("No se pudo borrar %s", p)
+    return removed
+
+
+def delete_session(path: str | Path) -> list[Path]:
+    """Borra una sesión del histórico: su JSON, el audio, la forma de onda y el registro del mezclador."""
+    path = Path(path)
+    return _delete_stem(path.parent, path.stem)
 
 
 def load_session(path: str | Path) -> dict:
