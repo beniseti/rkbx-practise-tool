@@ -86,8 +86,8 @@ class PymemAccess:
                         ("AllocationProtect", wintypes.DWORD), ("PartitionId", wintypes.WORD),
                         ("RegionSize", ctypes.c_size_t), ("State", wintypes.DWORD),
                         ("Protect", wintypes.DWORD), ("Type", wintypes.DWORD)]
-        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(MBI), ctypes.c_size_t]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # propia: no comparte argtypes
+        k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
         k32.VirtualQueryEx.restype = ctypes.c_size_t
         out, addr, mbi = [], 0, MBI()
         handle = self.pm.process_handle  # type: ignore[attr-defined]

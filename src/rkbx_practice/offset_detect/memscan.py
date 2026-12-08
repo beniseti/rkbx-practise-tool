@@ -62,7 +62,7 @@ class WinProcessMemory:
         self.max_region = max_region
         self._k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
         self._k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p,
-                                             ctypes.POINTER(MEMORY_BASIC_INFORMATION), ctypes.c_size_t]
+                                             ctypes.c_void_p, ctypes.c_size_t]
         self._k32.VirtualQueryEx.restype = ctypes.c_size_t
         self._k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
                                                 ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
