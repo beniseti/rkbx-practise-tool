@@ -346,6 +346,10 @@ EN: dict[str, str] = {
         "its shared links are revoked; you can still see it in your account.\n\nIf you think this is a mistake, "
         "write to {support} quoting the reference.",
     "Solo un administrador puede hacer esto": "Only an administrator can do this",
+    "Tu cuenta no tiene permiso para enviar offsets de Rekordbox":
+        "Your account isn't allowed to submit Rekordbox offsets",
+    "La tabla de offsets no es válida": "The offsets table isn't valid",
+    "La tabla de offsets es demasiado grande": "The offsets table is too large",
     "Acción no válida": "Invalid action",
     "Hemos retirado una de tus sesiones": "We have removed one of your sessions",
     "Tras revisar la solicitud de retirada {ref}, hemos borrado tu sesión del {date}.\n\nDudas: {support}":

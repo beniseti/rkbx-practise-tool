@@ -727,3 +727,48 @@ def test_legal_pages_not_indexed(env):
     assert "03210475C" in base64.b64decode(x[0][::-1]).decode()
     assert c.get("/static/legal.js").status_code == 200
     assert "noindex" not in c.get("/").text.split("</head>")[0]
+
+
+# ------------------------------------------------------------------ calibradores
+def test_calibrator_submits_offsets(tmp_path):
+    s = make_settings(tmp_path, offset_submissions_dir=str(tmp_path / "subs"))
+    app = create_app(s)
+    c = TestClient(app)
+    register(c)
+    H = app_token(c)
+    table = {"version": "7.1.4", "module": "rekordbox.exe",
+             "decks": {"1": {"bpm": {"chain": ["0x1", "0x2"], "type": "f32"}}},
+             "global": {"crossfader": {"chain": ["0x3"], "type": "f32"}}}
+    me = c.get("/api/v1/me", headers=H).json()
+    assert me["is_calibrator"] is False and me["can_calibrate"] is False
+    assert c.post("/api/v1/offsets/submit", headers=H, json={"offsets": table}).status_code == 403
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_calibrator = True
+        db.commit()
+    me = c.get("/api/v1/me", headers=H).json()
+    assert me["is_calibrator"] is True and me["can_calibrate"] is True and me["is_admin"] is False
+    for bad in ({"version": "../x", "decks": {}}, {"version": "signatures", "decks": {}}, {"version": "7.1.4"}, []):
+        assert c.post("/api/v1/offsets/submit", headers=H, json={"offsets": bad}).status_code == 400
+    r = c.post("/api/v1/offsets/submit", headers=H, json={"offsets": table, "note": "DDJ-400"})
+    assert r.status_code == 200, r.text
+    files = list((tmp_path / "subs" / "7.1.4").glob("*.json"))
+    assert len(files) == 1
+    saved = json.loads(files[0].read_text(encoding="utf-8"))
+    assert saved["offsets"] == table and saved["note"] == "DDJ-400" and saved["submitted_by"] == "dj@example.com"
+    assert saved["fields"] == ["bpm:1", "crossfader"]
+    assert not (Path(s.offsets_dir) / "7.1.4.json").exists()        # nunca se publica solo
+
+
+def test_set_calibrator_cli(tmp_path, capsys):
+    from rkbx_cloud.__main__ import main
+    s = make_settings(tmp_path)
+    c = TestClient(create_app(s))
+    register(c)
+    import os
+    os.environ["DATABASE_URL"] = s.database_url
+    try:
+        assert main(["set-calibrator", "dj@example.com"]) == 0
+        assert "calibrador" in capsys.readouterr().out
+        assert c.get("/api/v1/me", headers=app_token(c)).json()["is_calibrator"] is True
+    finally:
+        del os.environ["DATABASE_URL"]

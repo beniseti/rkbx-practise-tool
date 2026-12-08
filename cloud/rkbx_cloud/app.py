@@ -407,6 +407,42 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         return Response(path.read_bytes(), media_type="application/json",
                         headers={"Cache-Control": "public, max-age=3600"})
 
+    @app.post("/api/v1/offsets/submit")
+    async def offsets_submit(request: Request):
+        """Un calibrador (o administrador) envía la tabla de offsets que ha calibrado en su PC. Se guarda
+        aparte para revisarla; nunca se publica sola en `offsets_dir`."""
+        limit(request, "offsets_submit", 20, 3600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            require_confirmed(user)
+            if not (user.is_admin or user.is_calibrator):
+                raise ServiceError(403, "Tu cuenta no tiene permiso para enviar offsets de Rekordbox")
+            table = data.get("offsets")
+            version = str((table or {}).get("version") or "") if isinstance(table, dict) else ""
+            if not OFFSET_NAME.match(version + ".json") or version == "signatures" \
+                    or not isinstance(table.get("decks"), dict):
+                raise ServiceError(400, "La tabla de offsets no es válida")
+            raw = json.dumps(table, ensure_ascii=False, indent=2)
+            if len(raw) > 512 * 1024:
+                raise ServiceError(413, "La tabla de offsets es demasiado grande")
+            fields = sorted({f"{k}:{d}" for d, flds in table["decks"].items() if isinstance(flds, dict)
+                             for k in flds} | {f"{k}" for k in (table.get("global") or {})})
+            now = utcnow()
+            folder = Path(s.offset_submissions_dir) / version
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"{now.strftime('%Y%m%d-%H%M%S')}-{user.id[:8]}.json"
+            note = str(data.get("note") or "")[:2000]
+            (folder / name).write_text(json.dumps({
+                "submitted_by": user.email, "user_id": user.id, "submitted_at": now.isoformat(),
+                "app_version": str(data.get("app_version") or "")[:32], "note": note,
+                "fields": fields, "offsets": table}, ensure_ascii=False, indent=2), encoding="utf-8")
+            mail.send(s, s.support_email, f"Offsets de Rekordbox {version} enviados por {user.email}",
+                      f"{user.email} ha enviado offsets para Rekordbox {version}.\n\nDatos: {', '.join(fields)}"
+                      f"\nNota: {note or '-'}\n\nArchivo en el servidor: {folder / name}\n"
+                      "Revísalo y, si vale, súbelo a data/offsets en GitHub.")
+            return {"ok": True, "version": version, "id": name[:-5]}
+
     @app.get("/healthz")
     def healthz():
         return {"ok": True}

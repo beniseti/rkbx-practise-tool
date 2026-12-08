@@ -101,6 +101,8 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
             "current_period_end": aware(sub.current_period_end).isoformat() if sub.current_period_end else None,
             "scheduled_change": sub.scheduled_change},
         "is_admin": user.is_admin,
+        "is_calibrator": bool(user.is_calibrator),
+        "can_calibrate": bool(user.is_admin or user.is_calibrator),
         "email_confirmed": user.email_confirmed_at is not None,
         "support_email": s.support_email,
     }

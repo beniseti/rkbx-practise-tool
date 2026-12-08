@@ -81,6 +81,7 @@ def check_account(cfg, creds: Credentials | None = None, *, now: float | None = 
     creds.email = acc.get("email") or creds.email
     creds.last_check = now
     creds.is_admin = acc.get("is_admin") is True
+    creds.is_calibrator = acc.get("is_calibrator") is True
     _save(creds)
     return AccountCheck(OK, account=acc)
 
@@ -91,6 +92,7 @@ def remember_login(creds: Credentials, url: str, email: str, token: str, now: fl
     creds.url, creds.email, creds.token = url.rstrip("/"), email, token
     creds.last_check = time.time() if now is None else now
     creds.is_admin = (account or {}).get("is_admin") is True
+    creds.is_calibrator = (account or {}).get("is_calibrator") is True
     _save(creds)
 
 
@@ -98,16 +100,25 @@ def forget_login(creds: Credentials) -> None:
     creds.token = None
     creds.last_check = None
     creds.is_admin = False
+    creds.is_calibrator = False
     _save(creds)
 
 
 def can_calibrate(cfg, creds: Credentials | None = None, environ=None) -> bool:
-    """«Calibrar Rekordbox» solo para administradores (decisión del usuario, diciembre 2026). Sin cuenta
+    """«Calibrar Rekordbox» para administradores y calibradores (decisión del usuario, diciembre 2026). Sin cuenta
     obligatoria (desarrollo, `RKBX_NO_LOGIN`) se ve siempre; sin red vale lo recordado de la última vez."""
     if not login_required(cfg, environ):
         return True
     creds = creds or credentials_for(cfg)
-    return bool(creds.token) and creds.is_admin
+    return bool(creds.token) and (creds.is_admin or creds.is_calibrator)
+
+
+def should_submit_offsets(cfg, creds: Credentials | None = None, environ=None) -> bool:
+    """Tras calibrar, un calibrador (no administrador) envía la tabla para revisión."""
+    if not login_required(cfg, environ):
+        return False
+    creds = creds or credentials_for(cfg)
+    return bool(creds.token) and creds.is_calibrator and not creds.is_admin
 
 
 def offline_days_left(creds: Credentials, now: float | None = None) -> int:

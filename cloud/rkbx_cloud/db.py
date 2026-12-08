@@ -40,6 +40,8 @@ class User(Base):
     # pero no conectar la app, subir, pagar ni compartir; se borra a los `unconfirmed_days`.
     email_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Puede calibrar Rekordbox en la app y enviar los offsets para revisión (sin ser administrador)
+    is_calibrator: Mapped[bool] = mapped_column(Boolean, default=False)
     plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
     paddle_customer_id: Mapped[str | None] = mapped_column(String(64), index=True)
     # Tiene más sesiones de las que permite su plan desde esta fecha (solo lectura; tras el
@@ -200,6 +202,8 @@ def _migrate(engine) -> None:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {ts}"))
             # las cuentas que ya existían se dan por confirmadas
             conn.execute(text("UPDATE users SET email_confirmed_at = created_at"))
+        if "is_calibrator" not in cols("users"):
+            conn.execute(text("ALTER TABLE users ADD COLUMN is_calibrator BOOLEAN DEFAULT FALSE"))
         if "blocked_at" not in cols("sessions"):
             conn.execute(text(f"ALTER TABLE sessions ADD COLUMN blocked_at {ts}"))
         have = cols("share_links")

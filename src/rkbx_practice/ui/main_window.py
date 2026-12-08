@@ -984,9 +984,43 @@ class MainWindow(QMainWindow):
         if not can_calibrate(self.cfg):
             return
         from .calibrate_dialog import CalibrateDialog
-        # Al guardar, la lectura en vivo se reconecta y carga los offsets nuevos.
-        CalibrateDialog(self.cfg, self, on_saved=lambda _p: self.ctl.reconnect_live(),
-                        library=getattr(self.ctl, "library", None)).exec()
+        saved: list[Path] = []
+
+        def on_saved(path):
+            # Al guardar, la lectura en vivo se reconecta y carga los offsets nuevos.
+            saved.append(Path(path))
+            self.ctl.reconnect_live()
+
+        CalibrateDialog(self.cfg, self, on_saved=on_saved, library=getattr(self.ctl, "library", None)).exec()
+        if saved:
+            self.offer_offsets_submit(saved[-1])
+
+    def offer_offsets_submit(self, path: Path) -> None:
+        """Calibradores: envía la tabla calibrada al equipo para revisarla y publicarla para todos."""
+        from ..cloud.account import should_submit_offsets
+        if not should_submit_offsets(self.cfg):
+            return
+        from PySide6.QtWidgets import QInputDialog
+        note, ok = QInputDialog.getMultiLineText(
+            self, tr("Enviar la calibración"),
+            tr("¿Enviar los offsets de Rekordbox {version} para revisarlos? Si están bien, se publicarán "
+               "para todos los usuarios.\n\nNota opcional (controladora, qué datos has calibrado, dudas…):",
+               version=path.stem))
+        if not ok:
+            return
+        try:
+            import json
+            from ..cloud.client import client_for
+            table = json.loads(path.read_text(encoding="utf-8"))
+            client_for(self.cfg).submit_offsets(table, note)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, tr("Enviar la calibración"),
+                                tr("No se pudo enviar: {error}. El archivo sigue guardado en {path}.",
+                                   error=exc, path=path))
+            return
+        QMessageBox.information(self, tr("Enviar la calibración"),
+                                tr("¡Gracias! Hemos recibido la calibración de Rekordbox {version}. "
+                                   "Te avisaremos cuando esté revisada.", version=path.stem))
 
     def show_history(self) -> None:
         HistoryDialog(self.cfg, self, open_review=self.ctl.open_review).exec()

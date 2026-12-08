@@ -16,6 +16,15 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "Enviar la calibración": "Submit calibration",
+    "¿Enviar los offsets de Rekordbox {version} para revisarlos? Si están bien, se publicarán para todos los "
+    "usuarios.\n\nNota opcional (controladora, qué datos has calibrado, dudas…):":
+        "Submit the Rekordbox {version} offsets for review? If they're good, they'll be published for "
+        "everyone.\n\nOptional note (controller, which data you calibrated, questions…):",
+    "No se pudo enviar: {error}. El archivo sigue guardado en {path}.":
+        "Couldn't submit: {error}. The file is still saved at {path}.",
+    "¡Gracias! Hemos recibido la calibración de Rekordbox {version}. Te avisaremos cuando esté revisada.":
+        "Thank you! We've received the Rekordbox {version} calibration. We'll let you know once it's reviewed.",
     "Cargando la biblioteca de Rekordbox…": "Loading the Rekordbox library…",
     "&Decks": "&Decks",
     "Decks": "Decks",
