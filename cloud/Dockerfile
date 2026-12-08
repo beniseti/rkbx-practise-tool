@@ -10,6 +10,8 @@ ENV REVIEW_HTML=/srv/review.html OFFSETS_DIR=/srv/offsets PYTHONUNBUFFERED=1
 RUN useradd --create-home app
 # Punto de partida; luego el servidor los baja solo de GitHub (OFFSETS_SYNC_MINUTES), por eso es del usuario app
 COPY --chown=app:app data/offsets /srv/offsets
+RUN mkdir -p /srv/offset_submissions && chown app:app /srv/offset_submissions
+ENV OFFSET_SUBMISSIONS_DIR=/srv/offset_submissions
 USER app
 EXPOSE 8000
 CMD ["python", "-m", "rkbx_cloud", "serve", "--host", "0.0.0.0", "--port", "8000"]
