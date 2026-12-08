@@ -242,7 +242,7 @@ class CalibrateDialog(QDialog):
     step_saved = Signal(str)
 
     def __init__(self, cfg: AppConfig, parent=None, memory_factory=None, access_factory=None,
-                 on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 10.0,
+                 on_saved: Callable[[Path], None] | None = None, probe_seconds: float = 30.0,
                  library=None):
         super().__init__(parent)
         self.cfg = cfg

@@ -96,7 +96,7 @@ class PymemAccess:
                 break
             base, size = mbi.BaseAddress or 0, mbi.RegionSize
             if (mbi.State == 0x1000 and not (mbi.Protect & 0x100)
-                    and (mbi.Protect & 0xFF) in (0x04, 0x08, 0x40, 0x80) and size <= 256 * 1024 * 1024):
+                    and (mbi.Protect & 0xFF) in (0x04, 0x08, 0x40, 0x80) and size <= 2 * 1024 * 1024 * 1024):
                 out.append((base, size))
             addr = base + size
         return out

@@ -7,12 +7,15 @@ escribe nunca en memoria: la interfaz ni siquiera tiene método de escritura.
 
 from __future__ import annotations
 
+import logging
 import struct
 import threading
 import time
 from typing import Protocol
 
 from .offsets import FieldSpec
+
+_log = logging.getLogger(__name__)
 
 
 class MemoryReadError(RuntimeError):
@@ -49,18 +52,39 @@ def find_vtable_instances(mem, vtable_rva: int, limit: int = 8) -> list[int]:
     for base, size in regions():
         if mem.module_base <= base < mem.module_base + (getattr(mem, "module_size", 0) or 0):
             continue                      # la imagen del módulo no tiene objetos de montón
-        try:
-            data = mem.read_bytes(base, size)
-        except MemoryReadError:
-            continue
-        pos = data.find(needle)
-        while pos != -1:
-            if (base + pos) % 8 == 0:
-                out.append(base + pos)
-                if len(out) >= limit:
-                    return out
-            pos = data.find(needle, pos + 1)
+        # Por trozos: en una región grande basta una página que cambie durante la lectura
+        # para que falle entera (visto en real: el COLOR no se encontraba en la app).
+        for start in range(base, base + size, _SCAN_CHUNK):
+            n = min(_SCAN_CHUNK, base + size - start)
+            try:
+                data = mem.read_bytes(start, n)
+            except MemoryReadError:
+                data = None
+            if data is None:
+                for sub in range(start, start + n, 0x1000):     # página a página
+                    try:
+                        page = mem.read_bytes(sub, min(0x1000, start + n - sub))
+                    except MemoryReadError:
+                        continue
+                    _collect(page, sub, needle, out)
+                    if len(out) >= limit:
+                        return out[:limit]
+                continue
+            _collect(data, start, needle, out)
+            if len(out) >= limit:
+                return out[:limit]
     return out
+
+
+_SCAN_CHUNK = 4 * 1024 * 1024
+
+
+def _collect(data: bytes, base: int, needle: bytes, out: list[int]) -> None:
+    pos = data.find(needle)
+    while pos != -1:
+        if (base + pos) % 8 == 0:
+            out.append(base + pos)
+        pos = data.find(needle, pos + 1)
 
 
 VTABLE_RESCAN_S = 10.0
@@ -100,8 +124,10 @@ class _VtableCache:
             hits = find_vtable_instances(mem, rva, limit=1)
             if hits:
                 self.found[rva] = hits[0]
+            else:
+                _log.info("vtable módulo+0x%X: no se encontró el objeto (se reintenta)", rva)
         except Exception:  # noqa: BLE001  (nunca parar la app)
-            pass
+            _log.exception("vtable módulo+0x%X: fallo al buscar el objeto", rva)
         finally:
             with self.lock:
                 self.busy.discard(rva)
