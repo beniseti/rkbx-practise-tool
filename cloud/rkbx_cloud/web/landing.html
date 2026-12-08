@@ -175,6 +175,13 @@ ol.tracks li.warnrow .rel { color: var(--amber); }
 .compat { display: grid; gap: 12px; margin-top: 8px; }
 .compat h3 { margin: 0; }
 .reqs span.ok { color: var(--cyan); border-color: rgba(34,229,255,.45); }
+.reqs span.off { color: var(--dim); border-style: dashed; opacity: .7; }
+.rbv { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.rbv .card { background: var(--card); border: 1px solid var(--line2); border-radius: 20px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
+.rbv .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rbv .head b { font: 700 18px/1.2 var(--display); color: var(--cyan); }
+.rbv .head small { font: 12px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+.rbv .reqs span { padding: 6px 11px; font-size: 11.5px; }
 
 /* planes */
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
@@ -395,8 +402,8 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
     <div class="compat" id="compatibilidad">
       <span class="kicker cyan">// Compatibilidad</span>
       <h3>Versiones de Rekordbox compatibles</h3>
-      <div class="reqs" id="rbVersions"><span>Cargando…</span></div>
-      <p class="note">La detección en vivo (qué tema cargas, faders y EQ) funciona en estas versiones. En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.</p>
+      <div class="rbv" id="rbVersions"><div class="reqs"><span>Cargando…</span></div></div>
+      <p class="note">La detección en vivo funciona en estas versiones; en cada una ves qué lee la app (✓) y qué todavía no (—). En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.</p>
     </div>
   </div>
 </section>
@@ -631,10 +638,29 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
   const vkey = (v) => v.split(".").map((n) => String(+n || 0).padStart(5, "0")).join(".");
   fetch("/api/v1/offsets").then((r) => r.json()).then((d) => {
     const vs = (d.versions || []).slice().sort((a, b) => vkey(b).localeCompare(vkey(a)));
-    $("rbVersions").innerHTML = vs.length
-      ? vs.map((v) => `<span class="ok">✓ Rekordbox ${esc(v)}</span>`).join("")
-      : "<span>Ninguna todavía</span>";
-  }).catch(() => { $("rbVersions").innerHTML = "<span>No se pudo cargar la lista</span>"; });
+    // Qué lee la app en cada versión (del archivo de calibración; sin direcciones)
+    const DECK_PARTS = [[["track_path", "track_id"], "Tema cargado"], [["bpm"], "BPM"], [["position"], "Posición"],
+      [["fader"], "Fader de canal"], [["eq_low"], "EQ graves"], [["eq_mid"], "EQ medios"], [["eq_high"], "EQ agudos"],
+      [["gain"], "TRIM"], [["color_fx"], "Sound Color FX"]];
+    const GLOBAL_PARTS = [[["crossfader"], "Crossfader"], [["beat_fx_on", "beat_fx_type", "beat_fx_level"], "Beat FX"]];
+    const card = (v) => {
+      const c = (d.components || {})[v] || {decks: [], deck: {}, global: []};
+      const all = c.decks || [], per = c.deck || {}, glob = c.global || [];
+      const chips = DECK_PARTS.map(([keys, label]) => {
+        const has = [...new Set(keys.flatMap((k) => per[k] || []))];
+        if (!has.length) return `<span class="off">— ${label}</span>`;
+        const part = all.length > 1 && has.length < all.length ? ` · deck ${has.sort().join(", ")}` : "";
+        return `<span class="ok">✓ ${label}${part}</span>`;
+      }).concat(GLOBAL_PARTS.map(([keys, label]) => keys.some((k) => glob.includes(k))
+        ? `<span class="ok">✓ ${label}</span>` : `<span class="off">— ${label}</span>`));
+      const n = all.length;
+      return `<div class="card"><div class="head"><b>Rekordbox ${esc(v)}</b>` +
+        `<small>${n ? n + (n === 1 ? " deck" : " decks") : ""}</small></div>` +
+        `<div class="reqs">${chips.join("")}</div></div>`;
+    };
+    $("rbVersions").innerHTML = vs.length ? vs.map(card).join("")
+      : "<div class=\"reqs\"><span>Ninguna todavía</span></div>";
+  }).catch(() => { $("rbVersions").innerHTML = "<div class=\"reqs\"><span>No se pudo cargar la lista</span></div>"; });
   fetch("/api/v1/plans", {headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => {
     $("plans").innerHTML = d.plans.map((p) => { const hours = Math.round((p.max_session_s || d.max_session_s) / 360) / 10;
       return `<div class="plan${p.key === "pro" ? " hot" : ""}">

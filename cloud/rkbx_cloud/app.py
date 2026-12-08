@@ -81,6 +81,17 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                     except Exception:  # noqa: BLE001
                         log.exception("Limpieza")
             threading.Thread(target=_loop, name="cleanup", daemon=True).start()
+        # Offsets de Rekordbox desde GitHub: al arrancar y luego cada N minutos
+        if s.offsets_sync_minutes > 0:
+            def _sync_loop():
+                from . import offsets_sync
+                while True:
+                    try:
+                        offsets_sync.sync(s)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Offsets de GitHub")
+                    time.sleep(s.offsets_sync_minutes * 60)
+            threading.Thread(target=_sync_loop, name="offsets-sync", daemon=True).start()
         yield
 
     app = FastAPI(title="rkbx-practice cloud", docs_url=None, redoc_url=None, openapi_url=None,
@@ -347,15 +358,34 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                         headers={"Cache-Control": "public, max-age=3600"})
 
     # ------------------------------------------------------------ offsets de Rekordbox (públicos)
-    OFFSET_NAME = re.compile(r"^(\d+(?:\.\d+){1,3}|signatures)\.json$")
+    from .offsets_sync import OFFSET_NAME
 
     @app.get("/api/v1/offsets")
     def offsets_index():
         """Versiones de Rekordbox con offsets y si hay firmas (la app descarga lo que le falte)."""
         d = Path(s.offsets_dir)
         names = sorted(p.name for p in d.glob("*.json") if OFFSET_NAME.match(p.name)) if d.is_dir() else []
-        return {"versions": [n[:-5] for n in names if n != "signatures.json"],
-                "signatures": "signatures.json" in names}
+        versions = [n[:-5] for n in names if n != "signatures.json"]
+        return {"versions": versions, "signatures": "signatures.json" in names,
+                "components": {v: offsets_components(d / f"{v}.json") for v in versions}}
+
+    def offsets_components(path: Path) -> dict:
+        """Qué datos lee cada versión (para la web): por dato, los decks que lo tienen; y los globales.
+        Solo nombres de datos, nunca direcciones."""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"decks": [], "deck": {}, "global": []}
+        decks = data.get("decks") if isinstance(data.get("decks"), dict) else {}
+        per_field: dict[str, list[str]] = {}
+        for deck in sorted(decks, key=lambda k: (len(str(k)), str(k))):
+            fields = decks[deck] if isinstance(decks[deck], dict) else {}
+            for name in fields:
+                if not str(name).startswith("_"):
+                    per_field.setdefault(str(name), []).append(str(deck))
+        glob = data.get("global") if isinstance(data.get("global"), dict) else {}
+        return {"decks": [str(k) for k in sorted(decks, key=lambda k: (len(str(k)), str(k)))],
+                "deck": per_field, "global": sorted(str(k) for k in glob if not str(k).startswith("_"))}
 
     @app.get("/api/v1/offsets/{name}")
     def offsets_file(name: str):

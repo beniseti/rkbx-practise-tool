@@ -6,6 +6,7 @@
     python -m rkbx_cloud set-plan CORREO normal|pro|free|auto
     python -m rkbx_cloud reset-password CORREO  # sin correo configurado
     python -m rkbx_cloud set-admin CORREO [--off] # puede elegir la demo pública en «Mi cuenta»
+    python -m rkbx_cloud sync-offsets           # bajar ya los offsets de GitHub (lo hace solo cada 15 min)
     python -m rkbx_cloud paddle check           # comprueba la configuración de Paddle con su API
     python -m rkbx_cloud paddle setup [--write] # crea producto, precios y destino de avisos que falten
 
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--port", type=int, default=8000)
     sub.add_parser("prices")
     sub.add_parser("cleanup")
+    sub.add_parser("sync-offsets")
     sp = sub.add_parser("set-plan")
     sp.add_argument("email")
     sp.add_argument("plan", choices=["free", "normal", "pro", "auto"])
@@ -79,6 +81,15 @@ def main(argv: list[str] | None = None) -> int:
         for pr in problems:
             print("ERROR:", pr)
         return 1 if problems else 0
+
+    if args.cmd == "sync-offsets":
+        from .offsets_sync import sync
+        res = sync(s)
+        print(f"Actualizados: {', '.join(res['updated']) or 'ninguno'} · "
+              f"borrados: {', '.join(res['removed']) or 'ninguno'}")
+        for e in res["errors"]:
+            print("ERROR:", e)
+        return 1 if res["errors"] else 0
 
     s.ensure_secret()
     from sqlalchemy import select
