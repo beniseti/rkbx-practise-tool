@@ -283,6 +283,8 @@ class HistoryDialog(QDialog):
         else:
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
+            listen.setEnabled(False)           # sin sesiones no hay nada que escuchar ni subir
+            self.upload_btn.setEnabled(False)
 
     def _listen(self) -> None:
         import webbrowser
@@ -513,6 +515,7 @@ class PracticePage(QWidget):
                                        n=len(session.excluded), names=names + more))
         else:
             self.info_label.setText("")
+        self.win.statusBar().clearMessage()   # el aviso anterior («… no está en la sesión») ya no vale
         self.refresh_session()
 
     def refresh_session(self) -> None:
