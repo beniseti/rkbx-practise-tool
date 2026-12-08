@@ -66,6 +66,10 @@ def caption(v: StepVisual | None) -> str:
             return tr("Crossfader: {pos}", pos=pos)
         if v.control == "LEVEL":
             return tr("Beat FX LEVEL/DEPTH: {pos}", pos=pos)
+        if v.pairs:
+            names = {1.0: tr("al máximo"), 0.0: tr("al mínimo"), 0.5: tr("en el centro")}
+            return " · ".join(tr("{knob} del deck {n}: {pos}", knob=KNOB_NAMES.get(v.control, v.control), n=d,
+                                 pos=names.get(tg if tg is not None else -1, "")) for d, tg in v.pairs)
         return tr("{knob} del deck {n}: {pos}", knob=KNOB_NAMES.get(v.control, v.control), n=n, pos=pos)
     if v.kind == "pitch":
         if v.target:
@@ -237,7 +241,19 @@ class StepPicture(QWidget):
 
     # --- escenas ----------------------------------------------------------------------------
     def _draw_mixer(self, p: QPainter, area: QRectF, v: StepVisual) -> None:
-        n = 4 if (v.deck or 1) > 2 else 2
+        decks = {d: tg for d, tg in v.pairs} if v.pairs else {v.deck: v.target}
+        n = 4 if max(d or 1 for d in decks) > 2 else 2
+        order = list(decks)
+
+        def anim(d):
+            # Con dos decks se mueve primero uno y después el otro (mitad del tiempo cada uno).
+            if len(order) < 2:
+                return self._anim(decks[d])
+            tg = 0.5 if decks[d] is None else decks[d]
+            s0 = _start(tg)
+            pr = self._progress()
+            k = min(1.0, pr * 2) if order.index(d) == 0 else max(0.0, pr * 2 - 1)
+            return s0 + (tg - s0) * k
         gap = 8.0
         legend = 40.0 if n > 2 else 0.0              # con 4 decks no caben los nombres en cada canal
         left = area.left() + legend
@@ -250,7 +266,7 @@ class StepPicture(QWidget):
         for i in range(n):
             d = i + 1
             strip = QRectF(left + i * (sw + gap), area.top(), sw, area.height())
-            here = d == v.deck
+            here = d in decks
             p.setPen(QPen(_c("ACCENT") if here else _c("BORDER"), 1.5 if here else 1))
             p.setBrush(_c("PANEL"))
             p.drawRoundedRect(strip, 8, 8)
@@ -274,13 +290,13 @@ class StepPicture(QWidget):
                                Qt.AlignVCenter | Qt.AlignRight, name)
                 # El knob que hay que tocar, más grande.
                 self._knob(p, QPointF(cx, cy), rad * 1.3 if active else rad,
-                           self._anim(v.target) if active else 0.5, active)
+                           anim(d) if active else 0.5, active)
             active = here and v.kind == "fader"
             slot = QRectF(strip.center().x() - 2.5, strip.top() + head + knob_zone + 4, 5, fader_h - 14)
             p.setPen(Qt.NoPen)
             p.setBrush(_c("BG"))
             p.drawRoundedRect(slot, 2, 2)
-            val = self._anim(v.target) if active else 0.7
+            val = anim(d) if active else 0.7
             cy = slot.bottom() - val * slot.height()
             cap = QRectF(strip.center().x() - sw * 0.27, cy - 6, sw * 0.54, 12)
             if active:
