@@ -9,7 +9,6 @@
  "↻ Actualizar": "↻ Refresh",
  "Altas por día (últimos 30 días)": "Sign-ups per day (last 30 days)",
  "Sesiones subidas por día (últimos 30 días)": "Sessions uploaded per day (last 30 days)",
- "Ingresos al mes: aproximados, usuarios en cada plan de pago × precio con IVA (sin comisiones).": "Monthly revenue: approximate, users on each paid plan × price incl. VAT (before fees).",
  "placeholder=\"Buscar por correo…\"": "placeholder=\"Search by email…\"",
  ">Todos<": ">All<",
  ">De pago<": ">Paid<",
@@ -67,5 +66,6 @@
  ">Borrar la sesión<": ">Delete the session<",
  ">Restaurar<": ">Restore<",
  ">Cerrar sin hacer nada<": ">Close without action<",
- "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This can't be undone.\""
+ "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This can't be undone.\"",
+ "Ingresos al mes: aproximados, usuarios con plan de pago por Paddle × precio con IVA (sin comisiones; los planes puestos a mano no cuentan).": "Monthly revenue: approximate, users on a paid Paddle plan × price incl. VAT (before fees; plans set by hand don't count)."
 }

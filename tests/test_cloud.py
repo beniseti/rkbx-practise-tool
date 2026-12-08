@@ -799,6 +799,8 @@ def test_admin_panel(tmp_path):
     r = c.post(f"/api/v1/admin/users/{uid}", headers=H, json={"plan": "pro", "is_calibrator": True})
     assert r.status_code == 200 and r.json()["plan"] == "pro" and r.json()["is_calibrator"] is True
     assert c.get("/api/v1/admin/users?role=calibrator", headers=H).json()["total"] == 1
+    m = c.get("/api/v1/admin/metrics", headers=H).json()
+    assert m["by_plan"]["pro"] == 1 and m["mrr_eur"] == 0          # el plan puesto a mano no se cobra
     assert c.post(f"/api/v1/admin/users/{uid}", headers=H, json={"plan": "gold"}).status_code == 400
     me_id = c.get("/api/v1/admin/users?q=dj@", headers=H).json()["users"][0]["id"]
     assert c.post(f"/api/v1/admin/users/{me_id}", headers=H, json={"is_admin": False}).status_code == 400

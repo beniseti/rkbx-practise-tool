@@ -45,7 +45,9 @@ def metrics(s: Settings, db: Session, now=None) -> dict:
             uploads[29 - days] += 1
     active_subs = db.scalar(select(func.count()).select_from(Subscription)
                             .where(Subscription.status.in_(("active", "trialing", "past_due")))) or 0
-    mrr = by_plan.get("normal", 0) * s.price_normal_eur + by_plan.get("pro", 0) * s.price_pro_eur
+    price = {"normal": s.price_normal_eur, "pro": s.price_pro_eur}
+    # solo lo que se cobra: un plan puesto a mano en el panel no paga
+    mrr = sum(price.get(service.effective_plan(s, u), 0) for u in users if not u.plan_override)
     devices = db.scalar(select(func.count(func.distinct(AuthToken.device_id)))
                         .where(AuthToken.kind == "app")) or 0
     active_links = sum(1 for link in db.scalars(select(ShareLink).where(ShareLink.revoked_at.is_(None))).all()
@@ -60,7 +62,7 @@ def metrics(s: Settings, db: Session, now=None) -> dict:
         "signups_30d": sum(1 for u in users if aware(u.created_at) >= month),
         "by_plan": by_plan,
         "active_subscriptions": active_subs,
-        "mrr_eur": round(mrr, 2),            # aproximado: usuarios en cada plan de pago × precio (IVA incluido)
+        "mrr_eur": round(mrr, 2),            # aproximado: usuarios con plan de pago por Paddle × precio (IVA incluido)
         "sessions": len(sessions),
         "uploads_7d": sum(1 for cs in sessions if aware(cs.created_at) >= week),
         "storage_bytes": sum(cs.total_bytes or 0 for cs in sessions),
