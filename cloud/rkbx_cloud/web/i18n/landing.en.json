@@ -108,10 +108,16 @@
  ">Soporte</a>": ">Support</a>",
  "<a href=\"/retirada\">Retirada de contenido</a>": "<a href=\"/retirada\">Content removal</a>",
  "<p>Forma de onda de toda la sesión con todas las marcas: clic para escuchar desde ahí, salta de mezcla en mezcla. Vista real, con los knobs y faders moviéndose como en la mesa. En la nube, desde cualquier navegador, y compártela para una revisión privada: con contraseña y solo con quien invites.</p>": "<p>Waveform of the whole session with every mark: click to listen from there, jump from mix to mix. Real view, with the knobs and faders moving like on the mixer. In the cloud, from any browser, and share it for private review: password-protected and only with the people you invite.</p>",
- "// Compatibilidad": "// Compatibility",
  "Versiones de Rekordbox compatibles": "Supported Rekordbox versions",
  "<span>Cargando…</span>": "<span>Loading…</span>",
- "La detección en vivo (qué tema cargas, faders y EQ) funciona en estas versiones. En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.": "Live detection (which track you load, faders and EQ) works with these versions. With other versions of the same series (for example 7.3.12 when 7.3.2 is listed) the closest version's data is tried; if there is none, the app opens in limited mode (library and sessions without live detection) until we add support for it. We add new Rekordbox versions as they come out, and the app picks them up automatically, with no update needed.",
  "<span>Ninguna todavía</span>": "<span>None yet</span>",
- "<span>No se pudo cargar la lista</span>": "<span>The list could not be loaded</span>"
+ "<span>No se pudo cargar la lista</span>": "<span>The list could not be loaded</span>",
+ "\"Tema cargado\"": "\"Loaded track\"",
+ "\"Posición\"": "\"Position\"",
+ "\"Fader de canal\"": "\"Channel fader\"",
+ "\"EQ graves\"": "\"EQ low\"",
+ "\"EQ medios\"": "\"EQ mid\"",
+ "\"EQ agudos\"": "\"EQ high\"",
+ "cyan\">// Compatibilidad</span>": "cyan\">// Compatibility</span>",
+ "La detección en vivo funciona en estas versiones; en cada una ves qué lee la app (✓) y qué todavía no (—). En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.": "Live detection works with these versions; each one shows what the app reads (✓) and what it doesn’t yet (—). With other versions of the same series (for example 7.3.12 when 7.3.2 is listed) the closest version’s data is tried; if there is none, the app opens in limited mode (library and sessions without live detection) until we add support for it. We add new Rekordbox versions as they come out, and the app picks them up automatically, with no update needed."
 }

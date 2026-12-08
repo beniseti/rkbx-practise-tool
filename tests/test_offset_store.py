@@ -65,9 +65,16 @@ def test_download_is_saved_in_user_dir(cfg, tmp_path):
     assert found.source == "download" and calls == ["https://example.invalid/api/v1/offsets/7.9.1.json"]
     saved = json.loads((tmp_path / "user" / "7.9.1.json").read_text())
     assert saved["_source"] == "download"
-    # La siguiente vez sale del disco, sin red
-    again = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: pytest.fail("no debía descargar"))
-    assert again.source == "local"
+    # La siguiente vez se vuelve a pedir (puede haber cambiado en el servidor) y sustituye a la copia
+    newer = table_dict()
+    newer["decks"]["1"]["fader"]["chain"] = ["0x108"]
+    again = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: newer if url.endswith("/7.9.1.json") else None)
+    assert again.source == "download"
+    assert json.loads((tmp_path / "user" / "7.9.1.json").read_text())["decks"]["1"]["fader"]["chain"] == ["0x108"]
+    # Sin red: la copia guardada
+    offset_store.reset_failures()
+    offline = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: None)
+    assert offline.source == "download" and offline.table.version == "7.9.1"
 
 
 def test_wrong_version_download_rejected_and_failure_remembered(cfg):
@@ -191,7 +198,10 @@ def test_cloud_serves_offsets(tmp_path):
                  database_url=f"sqlite:///{tmp_path / 'db.sqlite'}", local_storage_dir=str(tmp_path / "f"),
                  cleanup_interval_h=0, offsets_dir=str(d))
     c = TestClient(create_app(s))
-    assert c.get("/api/v1/offsets").json() == {"versions": ["7.2.3"], "signatures": True}
+    idx = c.get("/api/v1/offsets").json()
+    assert idx["versions"] == ["7.2.3"] and idx["signatures"] is True
+    comp = idx["components"]["7.2.3"]
+    assert comp["decks"] and "bpm" in comp["deck"] and "chain" not in json.dumps(idx)
     assert c.get("/api/v1/offsets/7.2.3.json").json()["version"] == "7.2.3"
     assert c.get("/api/v1/offsets/7.2.3.candidates.json").status_code == 404
     assert c.get("/api/v1/offsets/..%2Fsecret.json").status_code == 404
