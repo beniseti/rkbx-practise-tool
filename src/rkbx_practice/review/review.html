@@ -104,6 +104,22 @@
   .fxpanel .fxb, .fxpanel .fxc { font: 500 12px var(--mono); min-width: 44px; text-align: center; }
   .platter .pwave { width: 100%; max-width: 250px; height: 46px; display: block; background: #08070D;
     border: 1px solid #2A2638; border-radius: 8px; }
+  /* Efectos activos ahora (pedido del usuario: que se vea claro cuándo se activan) */
+  .nowfx { order: -1; flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; min-height: 30px; }
+  .nowfx .idle { font: 500 11px var(--mono); color: var(--muted); letter-spacing: .1em; align-self: center; }
+  .nowfx .pill { --c: var(--accent); font: 700 13px var(--mono); letter-spacing: .04em; color: var(--c); padding: 5px 14px;
+    border: 1.5px solid var(--c); border-radius: 999px; background: rgba(0,0,0,.35); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
+  .nowfx .pill.beatfx { --c: var(--beatfx); } .nowfx .pill.colorfx { --c: var(--colorfx); } .nowfx .pill.loop { --c: var(--loop); }
+  .nowfx .pill.new { animation: fxpop 1.1s ease-out; }
+  @keyframes fxpop { 0% { transform: scale(1.25); background: var(--c); color: #07060B; } 60% { transform: scale(1); } 100% { background: rgba(0,0,0,.35); } }
+  .platter .pfx { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; min-height: 18px; }
+  .platter .pfx b { font: 700 11px var(--mono); padding: 1px 8px; border-radius: 999px; color: #07060B; }
+  .platter .pfx b.beatfx { background: var(--beatfx); } .platter .pfx b.colorfx { background: var(--colorfx); }
+  .platter .pfx b.loop { background: var(--loop); }
+  .platter.bfx svg { filter: drop-shadow(0 0 14px var(--beatfx)); }
+  .strip.bfx { outline: 2px solid var(--beatfx); outline-offset: 2px; }
+  .strip.cfx .knob[data-key="color"] svg { filter: drop-shadow(0 0 8px var(--colorfx)); }
+  .strip .fxtag { font: 700 10px var(--mono); color: var(--beatfx); min-height: 13px; letter-spacing: .08em; }
   .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
   .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
   .dstat:empty { display: none; }
@@ -275,6 +291,8 @@ const sideText = (s) => s === "low" ? "girado a la izquierda" : s === "high" ? "
 const sideArrow = (s) => s === "low" ? "◀" : s === "high" ? "▶" : "";
 const chanText = (c) => c == null || c === "" ? "" : String(c).toUpperCase() === "MASTER" ? "master" : `canal ${c}`;
 const chanShort = (c) => c == null || c === "" ? "–" : String(c).toUpperCase() === "MASTER" ? "MASTER" : `CH ${c}`;
+// Decks a los que se aplica un Beat FX: su canal («1», «2», «1+2») o, si no, el deck (supuesto)
+const fxDecks = (f) => { const ds = String(f.channel ?? "").match(/[1-4]/g); return ds ? ds.map(Number) : f.deck != null ? [f.deck] : []; };
 // Tema de un evento: por su ID en la lista de temas cargados; si no, el último cargado en ese deck antes de t
 function trackFor(id, deck, t) {
   const tracks = (S && S.tracks) || [];
@@ -767,7 +785,7 @@ function buildMixer() {
   const loops = (S.loops || []).length > 0;
   const plat = (k) => `<div class="platter" data-k="${k}" style="order:${k === 0 ? 0 : k === 1 ? 2 : 3}">${platterSvg(k)}` +
     (Object.keys(MIX.waves).length ? '<canvas class="pwave" title="Onda del tema en este deck (graves azul, medios naranja, agudos blanco); la línea es lo que suena"></canvas>' : "") +
-    `<span class="pn">DECK ${k + 1}</span><span class="pt">–</span>${loops ? '<span class="ploop"></span>' : ""}</div>`;
+    `<span class="pn">DECK ${k + 1}</span><span class="pt">–</span>${loops ? '<span class="ploop"></span>' : ""}<span class="pfx"></span></div>`;
   const knob = (key, label, col, sm) => `<div class="knob${sm ? " sm" : ""}" data-key="${key}">${knobSvg(col)}<span>${label} <b class="v">–</b></span></div>`;
   let strips = "";
   for (let k = 0; k < MIX.decks; k++) {
@@ -776,7 +794,7 @@ function buildMixer() {
       knobs.map(([key, label, col]) => knob(key, label, col, false)).join("") +
       (MIX.has.color ? knob("color", "COLOR", css("--colorfx"), true) : "") +
       `<div class="fadersec"><div class="meterv"><i style="height:0%"></i></div>${faderSvg()}</div>` +
-      `<span class="fv">Fader –</span><span class="air">● SUENA</span></div>`;
+      `<span class="fv">Fader –</span><span class="air">● SUENA</span><span class="fxtag"></span></div>`;
   }
   // Panel de Beat FX: solo si la sesión tiene efectos o el registro guarda su estado
   const fx = (S.beat_fx || []).length > 0 || MIX.has.fx;
@@ -784,6 +802,8 @@ function buildMixer() {
     `<span class="fxn">–</span><span class="fxb">–</span>` +
     `<div class="knob sm" data-fx="level">${knobSvg(css("--beatfx"))}<span>LEVEL <b class="v">–</b></span></div>` +
     `<span class="fxc">–</span></div>`;
+  const anyFx = fx || (S.color_fx || []).length || loops;
+  if (anyFx) html += '<div class="nowfx" aria-live="polite"></div>';
   for (let k = 0; k < MIX.decks; k++) html += plat(k);
   html += `<div class="mixcol" style="order:1"><div class="mixstrips">${strips}</div>${fxPanel}</div>`;
   box.innerHTML = html;
@@ -854,7 +874,53 @@ function updateMixer(t) {
     fxp.querySelector(".fxc").textContent = fe ? chanShort(fe.d.channel) : "–";
     setKnob(fxp.querySelector(".knob"), lvl, true);
   }
+  updateNowFx(t, box);
   $("clash").innerHTML = lowOpenCount >= 2 ? '<span class="warn">⚠ Ahora suenan los graves de dos decks a la vez</span>' : "";
+}
+
+// Lo que está activo ahora: píldoras arriba (destellan al empezar), insignias en cada plato y marcas en
+// cada canal de la mesa.
+let nowKey = "";
+function updateNowFx(t, box) {
+  const bar = box.querySelector(".nowfx");
+  const bfx = spansAt("beatfx", t), cfx = spansAt("colorfx", t), lps = spansAt("loop", t);
+  const pills = [];
+  for (const e of bfx) {
+    const ds = fxDecks(e.d);
+    const where = e.d.deck_guessed ? `deck ${e.d.deck} (supuesto)` : ds.length ? chanText(ds.join("+")) : "";
+    const beats = (e.d.beats || []).filter(Boolean);
+    pills.push({k: `b${e.t}`, cls: "beatfx", txt: ["✨ " + fxName(e.d.fx).toUpperCase(), beats.length ? beatsText([beats[beats.length - 1]]) : "", where].filter(Boolean).join(" · ")});
+  }
+  for (const e of cfx) pills.push({k: `c${e.t}`, cls: "colorfx", txt: [`🎛 ${colorName(e.d.fx).toUpperCase()}`, `deck ${e.deck}`, `${sideArrow(e.d.side)} ${e.d.depth_max != null ? pct(e.d.depth_max) : ""}`.trim()].join(" · ")});
+  for (const e of lps) pills.push({k: `l${e.t}`, cls: "loop", txt: `🔁 LOOP ${fb(e.d.beats)} · deck ${e.deck ?? "?"}`});
+  if (bar) {
+    const key = pills.map((p) => p.k + p.txt).join("|");
+    if (key !== nowKey) {
+      const before = new Set([...bar.querySelectorAll(".pill")].map((x) => x.dataset.k));
+      bar.innerHTML = pills.length ? pills.map((p) => `<span class="pill ${p.cls}${before.has(p.k) ? "" : " new"}" data-k="${p.k}">${esc(p.txt)}</span>`).join("")
+        : '<span class="idle">SIN EFECTOS AHORA</span>';
+      nowKey = key;
+    }
+  }
+  box.querySelectorAll(".platter").forEach((el) => {
+    const n = Number(el.dataset.k) + 1;
+    const tags = [];
+    const b = bfx.find((e) => fxDecks(e.d).includes(n));
+    if (b) tags.push(["beatfx", "✨ " + fxName(b.d.fx)]);
+    const c = cfx.find((e) => e.deck === n);
+    if (c) tags.push(["colorfx", `🎛 ${colorName(c.d.fx)} ${sideArrow(c.d.side)}`]);
+    el.classList.toggle("bfx", !!b);
+    const box2 = el.querySelector(".pfx");
+    if (box2) { const h = tags.map(([cl, x]) => `<b class="${cl}">${esc(x)}</b>`).join(""); if (box2.innerHTML !== h) box2.innerHTML = h; }
+  });
+  box.querySelectorAll(".strip").forEach((el) => {
+    const n = Number(el.dataset.k) + 1;
+    const b = bfx.find((e) => fxDecks(e.d).includes(n));
+    el.classList.toggle("bfx", !!b);
+    el.classList.toggle("cfx", cfx.some((e) => e.deck === n));
+    const tag = el.querySelector(".fxtag");
+    if (tag) tag.textContent = b ? `✨ ${fxName(b.d.fx)}` : "";
+  });
 }
 
 function zoomRange(t) {
