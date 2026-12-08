@@ -1,0 +1,59 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:U;src:url(../../src/rkbx_practice/ui/fonts/Unbounded-Bold.ttf)}
+@font-face{font-family:I;src:url(../../src/rkbx_practice/ui/fonts/Inter-Medium.ttf)}
+@font-face{font-family:I;font-weight:700;src:url(../../src/rkbx_practice/ui/fonts/Inter-Bold.ttf)}
+@font-face{font-family:M;src:url(../../src/rkbx_practice/ui/fonts/JetBrainsMono-Regular.ttf)}
+*{margin:0;box-sizing:border-box}
+body{width:3240px;height:1350px;background:#07060B;color:#fff;font-family:I;position:relative;overflow:hidden;
+background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:56px 56px}
+.glow{position:absolute;border-radius:50%;filter:blur(140px);opacity:.55}
+.p{position:absolute;top:0;width:1080px;height:1350px;padding:110px 96px}
+.k{font-family:M;letter-spacing:.2em;font-size:26px;color:#22E5FF;text-transform:uppercase}
+h1{font-family:U;font-size:118px;line-height:1.02;margin:36px 0}
+h2{font-family:U;font-size:76px;line-height:1.08;margin:30px 0 40px}
+.plat{width:560px;height:560px;border-radius:50%;margin:0 auto;position:relative;
+background:repeating-radial-gradient(#15121f 0 6px,#0b0a12 6px 12px);border:6px solid #22E5FF;box-shadow:0 0 70px #22E5FF88}
+.plat::after{content:"";position:absolute;inset:200px;border-radius:50%;background:radial-gradient(#FF2BD6 0 18px,#2A2638 19px)}
+.plat i{position:absolute;left:276px;top:12px;width:8px;height:180px;background:#fff8;border-radius:4px}
+.lab{text-align:center;margin-top:34px;font-size:34px}.lab b{font-family:M;color:#22E5FF;font-weight:400}
+.knob{width:120px;height:120px;border-radius:50%;background:#15121f;border:4px solid #2A2638;position:relative;margin:0 auto 14px}
+.knob i{position:absolute;left:56px;top:8px;width:8px;height:46px;background:#22E5FF;border-radius:4px;transform-origin:4px 52px}
+.kl{font-family:M;font-size:22px;color:#9B95B0;text-align:center;margin-bottom:26px}
+p{font-size:36px;line-height:1.45;color:#C9C4DA}
+.ev{display:grid;grid-template-columns:150px 1fr;font-size:30px;padding:20px 0;border-bottom:1px solid #2A2638}
+.ev span:first-child{font-family:M;color:#9B95B0}
+</style></head><body>
+<div class="glow" style="width:900px;height:900px;background:#FF2BD6;left:-300px;top:-200px"></div>
+<div class="glow" style="width:900px;height:900px;background:#22E5FF;left:1300px;top:800px;opacity:.35"></div>
+<div class="glow" style="width:900px;height:900px;background:#9B7BFF;left:2600px;top:-250px"></div>
+<canvas id="w" width="3240" height="300" style="position:absolute;left:0;top:930px"></canvas>
+<div class="p" style="left:0">
+ <div class="k">// Replay de la sesión</div>
+ <h1 style="font-size:104px">Vuelve a<br>escuchar<br><span class="mag">cada mezcla.</span></h1>
+ <p>Graba tu sesión y revívela en el navegador: el audio, los platos y la mesa tal y como estaban.</p>
+</div>
+<div class="p" style="left:1080px;display:flex;gap:60px;padding-top:150px">
+ <div style="flex:1"><div class="plat" style="width:520px;height:520px"><i style="left:256px;transform:rotate(40deg);transform-origin:4px 248px"></i></div>
+  <div class="lab">Deck 1 · <b>124 BPM · 8A</b></div></div>
+ <div style="width:150px">
+  <div class="knob"><i style="transform:rotate(-30deg)"></i></div><div class="kl">HI</div>
+  <div class="knob"><i style="transform:rotate(10deg)"></i></div><div class="kl">MID</div>
+  <div class="knob"><i style="transform:rotate(-120deg);background:#FF2BD6"></i></div><div class="kl">LOW</div></div>
+</div>
+<div class="p" style="left:2160px;padding-top:150px">
+ <div class="k" style="margin-bottom:20px">Lo que pasó</div>
+ <div class="ev"><span>12:04</span><span>Transición 1 → 2 · <b class="cy">✓ compatible</b></span></div>
+ <div class="ev"><span>12:31</span><span>Bass swap · <b style="color:#9B7BFF">en inicio de frase</b></span></div>
+ <div class="ev"><span>13:10</span><span>Fader cuts ×4 · <b style="color:#4ADE80">✓✓✓</b><b style="color:#FF5470">✗</b></span></div>
+ <div class="ev"><span>14:02</span><span>Loop 4 beats · <b style="color:#FF9F43">🔁</b></span></div>
+ <div class="ev" style="border:0"><span>14:45</span><span>Beat FX · <b class="mag">Echo</b></span></div>
+</div>
+<script>
+const c=document.getElementById('w').getContext('2d');
+[[700,1150,'#22E5FF22'],[1900,2250,'#22E5FF22']].forEach(([a,b,col])=>{c.fillStyle=col;c.fillRect(a,0,b-a,300)});
+c.fillStyle='#FF9F4333';c.fillRect(2600,0,120,300);
+for(let x=0;x<3240;x+=9){const h=15+110*Math.abs(Math.sin(x/70)*Math.cos(x/31+2)*(0.6+0.4*Math.sin(x/500)));
+c.fillStyle=x<1620?'#22E5FF':'#3b8cff';c.globalAlpha=.7;c.fillRect(x,150-h,5,h*2);}
+c.globalAlpha=1;c.fillStyle='#FF9F43';c.fillRect(1500,0,6,300);
+c.fillStyle='#9B7BFF';c.beginPath();c.moveTo(1000,0);c.lineTo(1030,40);c.lineTo(970,40);c.fill();
+</script></body></html>
