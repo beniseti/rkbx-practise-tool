@@ -61,6 +61,13 @@ class FoundTable:
                 "signatures": "offsets hallados con firmas"}.get(self.source, self.source)
 
 
+def _bundled(path: Path) -> bool:
+    """Tabla que viene dentro del programa instalado: se pide antes la del servidor (puede ser más
+    nueva) y esta queda para cuando no hay red."""
+    from ..paths import installed_mode, user_offsets_dir
+    return installed_mode() and Path(path).parent.resolve() != Path(user_offsets_dir()).resolve()
+
+
 def search_dirs(cfg) -> list[Path]:
     from ..paths import user_offsets_dir
     out: list[Path] = []
@@ -325,7 +332,7 @@ def find_table(cfg, version: str | None, mem=None, fetch=None) -> FoundTable | N
     hit = _local(cfg, v, "own")
     if hit:
         data = _read_json(hit[1]) or {}
-        if data.get("_source") == "download":
+        if data.get("_source") == "download" or _bundled(hit[1]):
             # Copia descargada antes: se vuelve a pedir por si el servidor tiene una más nueva
             # (los offsets de GitHub sustituyen enteros a los anteriores); sin red, la de siempre.
             dl = download_table(cfg, v, fetch)

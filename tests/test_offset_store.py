@@ -282,3 +282,16 @@ def test_memory_source_with_nearby_offsets(cfg, tmp_path):
     status = MemorySource(cfg, attach=lambda name: Proc()).connect()
     assert status.mode == ConnectionMode.FULL and status.offsets_from == "7.9.1"
     assert "de prueba" in status.message and "deck1.fader" in status.message
+
+
+def test_installed_bundled_table_prefers_server(cfg, tmp_path, monkeypatch):
+    """Programa instalado: la tabla que viene dentro se usa solo si el servidor no responde."""
+    monkeypatch.setenv("RKBX_INSTALLED", "1")
+    (tmp_path / "bundled" / "7.9.1.json").write_text(json.dumps(table_dict()))
+    newer = table_dict(fader_rva="0x108")
+    found = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: newer if url.endswith("/7.9.1.json") else None)
+    assert found.source == "download" and found.table.decks[1]["fader"].chain[0] == 0x108
+    (tmp_path / "user" / "7.9.1.json").unlink()
+    offset_store.reset_failures()
+    offline = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: None)
+    assert offline.path.parent == tmp_path / "bundled"
