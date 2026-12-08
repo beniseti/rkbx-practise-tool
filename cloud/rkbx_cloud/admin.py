@@ -206,3 +206,52 @@ def review_submission(s: Settings, version: str, sub_id: str, action: str) -> di
             other.replace(rej / other.name)
     return {"ok": True, "submitted_by": meta.get("submitted_by"), "version": version,
             "superseded": [x for x in superseded if x]}
+
+
+def _addresses(table: dict) -> dict[str, str]:
+    """Dato → «tipo cadena» de una tabla de offsets (p. ej. ``deck 1 · bpm`` → ``f32 0x6035020 → 0x0 → …``)."""
+    out = {}
+
+    def fmt(spec) -> str:
+        if not isinstance(spec, dict):
+            return "?"
+        chain = " → ".join(str(x) for x in spec.get("chain") or [])
+        extra = f" vtable {spec['vtable']}" if spec.get("vtable") else ""
+        return f"{spec.get('type', '?')}{extra} {chain}".strip()
+    for deck, fields in sorted((table.get("decks") or {}).items()):
+        for name, spec in sorted((fields or {}).items()):
+            if not name.startswith("_"):
+                out[f"deck {deck} · {name}"] = fmt(spec)
+    for name, spec in sorted((table.get("global") or {}).items()):
+        if not name.startswith("_"):
+            out[f"global · {name}"] = fmt(spec)
+    return out
+
+
+def compare_submissions(s: Settings, version: str) -> dict:
+    """Direcciones de memoria de cada envío pendiente de una versión (y de la publicada, si la hay), dato a dato,
+    para ver en qué coinciden varias calibraciones."""
+    if not VERSION.match(version):
+        raise ServiceError(404, "No existe")
+    columns = []
+    published = Path(s.offsets_dir) / f"{version}.json"
+    if published.is_file():
+        try:
+            columns.append({"id": "published", "label": "published",
+                            "addresses": _addresses(json.loads(published.read_text(encoding="utf-8")))})
+        except (OSError, ValueError):
+            pass
+    for sub in list_submissions(s):
+        if sub["version"] == version:
+            meta = submission_file(s, version, sub["id"])
+            columns.append({"id": sub["id"], "label": sub["submitted_by"] or sub["id"],
+                            "addresses": _addresses(meta.get("offsets") or {})})
+    keys = sorted({k for c in columns for k in c["addresses"]})
+    rows = []
+    for k in keys:
+        values = [c["addresses"].get(k) for c in columns]
+        present = [v for v in values if v]
+        rows.append({"field": k, "values": values,
+                     "agree": len(present) > 1 and len(set(present)) == 1,
+                     "differ": len(set(present)) > 1})
+    return {"version": version, "columns": [{"id": c["id"], "label": c["label"]} for c in columns], "rows": rows}

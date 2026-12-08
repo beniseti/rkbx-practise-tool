@@ -67,5 +67,11 @@
  ">Restaurar<": ">Restore<",
  ">Cerrar sin hacer nada<": ">Close without action<",
  "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This can't be undone.\"",
- "Ingresos al mes: aproximados, usuarios con plan de pago por Paddle × precio con IVA (sin comisiones; los planes puestos a mano no cuentan).": "Monthly revenue: approximate, users on a paid Paddle plan × price incl. VAT (before fees; plans set by hand don't count)."
+ "Ingresos al mes: aproximados, usuarios con plan de pago por Paddle × precio con IVA (sin comisiones; los planes puestos a mano no cuentan).": "Monthly revenue: approximate, users on a paid Paddle plan × price incl. VAT (before fees; plans set by hand don't count).",
+ "Direcciones de memoria de cada calibración, dato a dato. <span class=\"ok-t\">Verde</span>: todas\n      coinciden. <span class=\"warn\">Amarillo</span>: hay diferencias (revisa cuál funciona antes de aprobar).": "Memory addresses from each calibration, item by item. <span class=\"ok-t\">Green</span>: they all\n      match. <span class=\"warn\">Yellow</span>: they differ (check which one works before approving).",
+ "`${count[x.version]} calibraciones de esta versión`": "`${count[x.version]} calibrations of this version`",
+ "\"ya hay una publicada\"": "\"one is already published\"",
+ ">Comparar direcciones<": ">Compare addresses<",
+ "\"Publicada\"": "\"Published\"",
+ "<th>Dato</th>": "<th>Item</th>"
 }

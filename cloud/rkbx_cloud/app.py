@@ -274,6 +274,12 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             require_admin(request, db)
         return {"submissions": admin.list_submissions(s)}
 
+    @app.get("/api/v1/admin/offsets/compare/{version}")
+    def admin_offsets_compare(request: Request, version: str):
+        with Session_() as db:
+            require_admin(request, db)
+        return admin.compare_submissions(s, version)
+
     @app.get("/api/v1/admin/offsets/{version}/{sub_id}")
     def admin_offset_file(request: Request, version: str, sub_id: str):
         with Session_() as db:

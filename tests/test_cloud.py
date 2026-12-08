@@ -811,6 +811,9 @@ def test_admin_panel(tmp_path):
     subs = c.get("/api/v1/admin/offsets", headers=H).json()["submissions"]
     assert len(subs) == 2
     subs = [x for x in subs if x["submitted_by"] == "otro@example.com"]
+    cmp = c.get("/api/v1/admin/offsets/compare/7.1.4", headers=H).json()
+    assert len(cmp["columns"]) == 2 and cmp["rows"] == [
+        {"field": "deck 1 · bpm", "values": ["f32 0x1", "f32 0x1"], "agree": True, "differ": False}]
     path = f"/api/v1/admin/offsets/7.1.4/{subs[0]['id']}"
     assert c.get(path, headers=H).json() == table
     assert c.get("/api/v1/admin/offsets/..%2f/x", headers=H).status_code == 404

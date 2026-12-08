@@ -19,6 +19,11 @@
   .pill { font: 12px "JetBrains Mono", monospace; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
   .pill.on { border-color: var(--cyan); color: var(--cyan); }
   td select { width: auto; padding: 4px 8px; }
+  #cmpDlg { width: min(1100px, calc(100vw - 32px)); }
+  #cmpTable td { font: 12px "JetBrains Mono", monospace; }
+  #cmpTable tr.agree td { color: var(--ok); }
+  #cmpTable tr.differ td { color: var(--warn); }
+  .ok-t { color: var(--ok); }
   .filters { display: grid; grid-template-columns: 1fr 220px; gap: 8px; margin-bottom: 8px; }
 </style>
 </head>
@@ -73,6 +78,13 @@
     <div id="offList" class="hint">…</div>
     <div class="msg" id="offMsg"></div>
   </section>
+
+  <dialog id="cmpDlg">
+    <div class="row" style="justify-content:space-between"><h2 id="cmpTitle"></h2><button id="cmpClose">✕</button></div>
+    <p class="hint">Direcciones de memoria de cada calibración, dato a dato. <span class="ok-t">Verde</span>: todas
+      coinciden. <span class="warn">Amarillo</span>: hay diferencias (revisa cuál funciona antes de aprobar).</p>
+    <div class="table-wrap"><table id="cmpTable"></table></div>
+  </dialog>
 
   <section class="card" id="takedowns">
     <h2>Solicitudes de retirada</h2>
@@ -149,8 +161,12 @@ async function updateUser(id, body) {
 
 async function loadOffsets() {
   const d = await api("GET", "/api/v1/admin/offsets");
+  const count = {};
+  for (const x of d.submissions) count[x.version] = (count[x.version] || 0) + 1;
   $("offList").innerHTML = !d.submissions.length ? "No hay offsets por revisar." : d.submissions.map((x) => `<div class="plan" style="margin-bottom:8px">
     <div class="row" style="justify-content:space-between"><b>Rekordbox ${esc(x.version)}</b><span class="hint">${esc(fmtDate(x.submitted_at))}</span></div>
+    ${count[x.version] > 1 || x.replaces ? `<div class="warn">${count[x.version] > 1 ? `${count[x.version]} calibraciones de esta versión` : "ya hay una publicada"}
+      · <button data-cmp="${esc(x.version)}">Comparar direcciones</button></div>` : ""}
     <div>${esc(x.submitted_by || "?")}${x.app_version ? ` · app ${esc(x.app_version)}` : ""}${x.replaces ? ` · <span class="warn">sustituye a la que hay publicada</span>` : ""}</div>
     <div class="row" style="margin:6px 0">${x.fields.map((f) => `<span class="pill on">${esc(f)}</span>`).join("")}</div>
     ${x.note ? `<div style="white-space:pre-wrap">${esc(x.note)}</div>` : ""}
@@ -159,6 +175,7 @@ async function loadOffsets() {
       <button class="primary" data-off="${esc(x.version)}/${esc(x.id)}" data-act="approve">Aprobar y publicar</button>
       <button class="danger" data-off="${esc(x.version)}/${esc(x.id)}" data-act="reject">Rechazar</button></div>
   </div>`).join("");
+  for (const b of $("offList").querySelectorAll("[data-cmp]")) b.onclick = () => compare(b.dataset.cmp);
   for (const b of $("offList").querySelectorAll("[data-off]")) b.onclick = async () => {
     if (b.dataset.act === "approve" && !confirm("¿Publicar estos offsets para todos los usuarios de esa versión?")) return;
     try {
@@ -168,6 +185,16 @@ async function loadOffsets() {
     loadOffsets(); loadMetrics();
   };
 }
+
+async function compare(version) {
+  const d = await api("GET", `/api/v1/admin/offsets/compare/${version}`);
+  $("cmpTitle").textContent = `Rekordbox ${version}`;
+  const head = d.columns.map((c) => `<th>${c.id === "published" ? "Publicada" : esc(c.label)}</th>`).join("");
+  $("cmpTable").innerHTML = `<thead><tr><th>Dato</th>${head}</tr></thead><tbody>` + d.rows.map((r) =>
+    `<tr class="${r.agree ? "agree" : r.differ ? "differ" : ""}"><td>${esc(r.field)}</td>${r.values.map((v) => `<td>${esc(v || "—")}</td>`).join("")}</tr>`).join("") + "</tbody>";
+  $("cmpDlg").showModal();
+}
+$("cmpClose").onclick = () => $("cmpDlg").close();
 
 async function loadTakedowns() {
   const d = await api("GET", "/api/v1/admin/takedowns");
