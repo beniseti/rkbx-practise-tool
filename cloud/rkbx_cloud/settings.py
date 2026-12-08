@@ -118,6 +118,12 @@ class Settings:
     review_html: str = str(REPO_ROOT / "src" / "rkbx_practice" / "review" / "review.html")
     # Offsets de Rekordbox que descarga la app (`<versión>.json` y `signatures.json`)
     offsets_dir: str = str(REPO_ROOT / "data" / "offsets")
+    # Se bajan solos de GitHub (repositorio público) cada N minutos; 0 = no (pruebas). En producción
+    # `from_env` pone 15 si no se indica OFFSETS_SYNC_MINUTES.
+    offsets_github_repo: str = "beniseti/rkbx-practise-tool"
+    offsets_github_ref: str = "main"
+    offsets_github_path: str = "data/offsets"
+    offsets_sync_minutes: float = 0
     extra: dict = field(default_factory=dict)
 
     @property
@@ -181,6 +187,10 @@ class Settings:
             unconfirmed_days=_int("UNCONFIRMED_DAYS", d.unconfirmed_days),
             review_html=_env("REVIEW_HTML", d.review_html),
             offsets_dir=_env("OFFSETS_DIR", d.offsets_dir),
+            offsets_github_repo=_env("OFFSETS_GITHUB_REPO", d.offsets_github_repo),
+            offsets_github_ref=_env("OFFSETS_GITHUB_REF", d.offsets_github_ref),
+            offsets_github_path=_env("OFFSETS_GITHUB_PATH", d.offsets_github_path),
+            offsets_sync_minutes=float(_env("OFFSETS_SYNC_MINUTES", "15")),
         )
         return s
 

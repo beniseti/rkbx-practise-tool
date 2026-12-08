@@ -65,9 +65,16 @@ def test_download_is_saved_in_user_dir(cfg, tmp_path):
     assert found.source == "download" and calls == ["https://example.invalid/api/v1/offsets/7.9.1.json"]
     saved = json.loads((tmp_path / "user" / "7.9.1.json").read_text())
     assert saved["_source"] == "download"
-    # La siguiente vez sale del disco, sin red
-    again = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: pytest.fail("no debía descargar"))
-    assert again.source == "local"
+    # La siguiente vez se vuelve a pedir (puede haber cambiado en el servidor) y sustituye a la copia
+    newer = table_dict()
+    newer["decks"]["1"]["fader"]["chain"] = ["0x108"]
+    again = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: newer if url.endswith("/7.9.1.json") else None)
+    assert again.source == "download"
+    assert json.loads((tmp_path / "user" / "7.9.1.json").read_text())["decks"]["1"]["fader"]["chain"] == ["0x108"]
+    # Sin red: la copia guardada
+    offset_store.reset_failures()
+    offline = offset_store.find_table(cfg, "7.9.1", fetch=lambda url: None)
+    assert offline.source == "download" and offline.table.version == "7.9.1"
 
 
 def test_wrong_version_download_rejected_and_failure_remembered(cfg):

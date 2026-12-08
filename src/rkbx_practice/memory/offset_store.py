@@ -6,7 +6,8 @@ Orden al conectar:
 1. **Archivo propio** `<versión>.json` (calibrado en la app o a mano) en la carpeta de offsets del
    usuario (`paths.user_offsets_dir()`) o en la del programa (`rekordbox.offsets_dir`).
 2. **Descargado** del servidor (`rekordbox.offsets_url`; si no hay, `<cloud.url>/api/v1/offsets`):
-   `<versión>.json`. Se guarda en la carpeta del usuario.
+   `<versión>.json`. Se guarda en la carpeta del usuario (`"_source": "download"`) y en cada conexión
+   se vuelve a pedir, por si cambió en el servidor (que los baja de GitHub); sin red se usa la copia.
 3. **Firmas** (`signatures.json`, local o descargado): se buscan en el código de `rekordbox.exe` las
    instrucciones que usan cada dato y de ahí sale su dirección en esta versión. El resultado se
    guarda como `<versión>.json` con `"_source": "signatures"`; un archivo así nunca tapa a uno
@@ -220,6 +221,14 @@ def find_table(cfg, version: str | None, mem=None, fetch=None) -> FoundTable | N
         return None
     hit = _local(cfg, v, "own")
     if hit:
+        data = _read_json(hit[1]) or {}
+        if data.get("_source") == "download":
+            # Copia descargada antes: se vuelve a pedir por si el servidor tiene una más nueva
+            # (los offsets de GitHub sustituyen enteros a los anteriores); sin red, la de siempre.
+            dl = download_table(cfg, v, fetch)
+            if dl:
+                return FoundTable(dl[0], "download", dl[1], [])
+            return FoundTable(hit[0], "download", hit[1], [])
         return FoundTable(hit[0], "local", hit[1], [])
     dl = download_table(cfg, v, fetch)
     if dl:

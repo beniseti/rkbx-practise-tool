@@ -81,6 +81,17 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                     except Exception:  # noqa: BLE001
                         log.exception("Limpieza")
             threading.Thread(target=_loop, name="cleanup", daemon=True).start()
+        # Offsets de Rekordbox desde GitHub: al arrancar y luego cada N minutos
+        if s.offsets_sync_minutes > 0:
+            def _sync_loop():
+                from . import offsets_sync
+                while True:
+                    try:
+                        offsets_sync.sync(s)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Offsets de GitHub")
+                    time.sleep(s.offsets_sync_minutes * 60)
+            threading.Thread(target=_sync_loop, name="offsets-sync", daemon=True).start()
         yield
 
     app = FastAPI(title="rkbx-practice cloud", docs_url=None, redoc_url=None, openapi_url=None,
@@ -347,7 +358,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                         headers={"Cache-Control": "public, max-age=3600"})
 
     # ------------------------------------------------------------ offsets de Rekordbox (públicos)
-    OFFSET_NAME = re.compile(r"^(\d+(?:\.\d+){1,3}|signatures)\.json$")
+    from .offsets_sync import OFFSET_NAME
 
     @app.get("/api/v1/offsets")
     def offsets_index():
