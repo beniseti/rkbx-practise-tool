@@ -58,13 +58,18 @@ class DeckReader:
     def _get(self, key: str, name: str, spec):
         """Lee un campo, comprueba que el valor tiene sentido y lo normaliza (`map`, `scale`…).
         Un valor imposible se devuelve como None (y tras muchas seguidas, el campo se desactiva)."""
-        if key in self.guard.disabled:
-            return None
         raw_spec = self._raw_specs.get(id(spec))
         if raw_spec is None:
             raw_spec = replace(spec, map_range=None, invert=False, scale=1.0)
             self._raw_specs[id(spec)] = raw_spec
-        raw = read_field(self.mem, raw_spec)
+        if key in self.guard.disabled:
+            # Desactivado: se sigue mirando (sin contar errores) por si vuelve a leer valores reales
+            try:
+                raw = read_field(self.mem, raw_spec)
+            except (MemoryReadError, ValueError, TypeError):
+                return None
+        else:
+            raw = read_field(self.mem, raw_spec)
         if not self.guard.check(key, name, spec, raw):
             return None
         if raw is None or isinstance(raw, (str, bool)):

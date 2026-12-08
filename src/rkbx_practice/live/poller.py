@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import replace
 from typing import Callable, Protocol
 
 from ..config import AppConfig
@@ -156,11 +157,11 @@ class LivePoller:
             return
         if res.disabled != getattr(self, "_disabled", ()):
             self._disabled = res.disabled
-            if res.disabled and self.status.mode == ConnectionMode.FULL:
+            if self.status.mode == ConnectionMode.FULL:
+                # Se reescribe también cuando se recuperan (lista vacía: se quita el aviso)
                 base = self.status.message.split(" Desactivado por valores imposibles:")[0]
-                self._set_status(ConnectionStatus(
-                    self.status.mode, self.status.version,
-                    f"{base} Desactivado por valores imposibles: {', '.join(res.disabled)}."))
+                extra = f" Desactivado por valores imposibles: {', '.join(res.disabled)}." if res.disabled else ""
+                self._set_status(replace(self.status, message=base + extra))
         with self._lock:
             snap = self.enricher.enrich(res, self.clock())
             events = self.pipeline.process(snap)

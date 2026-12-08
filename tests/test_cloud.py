@@ -141,6 +141,22 @@ def test_pages_render(env):
     assert r.status_code == 200 and 'fetch("api/sessions")' in r.text and "noindex" in r.text
 
 
+def test_web_icon(env):
+    """El icono de la app también en la web (pedido del usuario): favicon y enlaces en cada página."""
+    s, app, c = env
+    fav = c.get("/favicon.ico")
+    assert fav.status_code == 200 and fav.headers["content-type"] == "image/x-icon"
+    assert fav.content[:4] == b"\x00\x00\x01\x00"                      # cabecera ICO
+    for name in ("icon.png", "apple-touch-icon.png"):
+        r = c.get(f"/static/{name}")
+        assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    for path in ("/", "/en/", "/entrar", "/terminos", "/retirada"):
+        html = c.get(path).text
+        assert '<link rel="icon" href="/favicon.ico"' in html and html.index("rel=\"icon\"") < html.index("</head>")
+    register(c)
+    assert 'rel="apple-touch-icon"' in c.get("/r/").text and 'rel="icon"' in c.get("/cuenta").text
+
+
 # ------------------------------------------------------------------ subida
 def test_upload_review_and_quota(env):
     s, app, c = env

@@ -142,6 +142,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             html = html.replace("</head>", i18n.hreflang_links(s.base_url, es_path) + "</head>", 1)
         if noindex:      # textos legales con los datos del titular: fuera de los buscadores (usuario)
             html = html.replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">', 1)
+        html = html.replace("</head>", ICON_LINKS + "</head>", 1)
         resp = HTMLResponse(html.replace("{{BRAND}}", escape(s.brand_name)), status_code=status)
         resp.headers["Content-Language"] = i18n.current()
         if noindex:
@@ -347,10 +348,21 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                         samesite="lax", path="/")
         return resp
 
+    # Icono de la web (el mismo que la app; generado con packaging/make_icon.py)
+    ICON_LINKS = ('<link rel="icon" href="/favicon.ico" sizes="any">'
+                  '<link rel="icon" type="image/png" href="/static/icon.png">'
+                  '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">\n')
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response((WEB / "favicon.ico").read_bytes(), media_type="image/x-icon",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
     @app.get("/static/{name}")
     def static(name: str):
         types = {"style.css": "text/css; charset=utf-8", "common.js": "text/javascript; charset=utf-8",
                  "legal.js": "text/javascript; charset=utf-8",
+                 "icon.png": "image/png", "apple-touch-icon.png": "image/png",
                  "demo_sessions.json": "application/json"}
         if name not in types:
             raise ServiceError(404, "No existe")
@@ -419,6 +431,7 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                   'flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between">'
                   f'{banner}{i18n.lang_switch(here(request))}</div>')
         html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + banner, html, count=1)
+        html = html.replace("</head>", ICON_LINKS + "</head>", 1)
         resp = HTMLResponse(html)
         resp.headers["Content-Language"] = i18n.current()
         return resp

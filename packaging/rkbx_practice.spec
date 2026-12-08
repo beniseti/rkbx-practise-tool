@@ -29,7 +29,6 @@ def stdlib_imports(package_dir: pathlib.Path) -> list[str]:
 
 datas = [
     (str(ROOT / "config" / "config.json"), "config"),
-    (str(ROOT / "data" / "offsets"), "data/offsets"),
     (str(ROOT / "data" / "demo_library.json"), "data"),
     (str(ROOT / "src" / "rkbx_practice" / "review" / "review.html"), "rkbx_practice/review"),
     (str(ROOT / "src" / "rkbx_practice" / "review" / "review.en.json"), "rkbx_practice/review"),
@@ -38,6 +37,12 @@ datas = [
     (str(ROOT / "src" / "rkbx_practice" / "ui" / "assets"), "rkbx_practice/ui/assets"),   # cuadrícula del fondo
 ]
 datas += collect_data_files("pyrekordbox")
+# Offsets: solo las tablas por versión y las firmas (nunca los *.candidates.json, que pesan decenas
+# de MB). Son el punto de partida sin internet; la app instalada pide siempre antes los del servidor.
+import re as _re
+for _p in sorted((ROOT / "data" / "offsets").glob("*.json")):
+    if _re.match(r"^(\d+(?:\.\d+){1,3}|signatures)\.json$", _p.name):
+        datas.append((str(_p), "data/offsets"))
 
 hiddenimports = collect_submodules("pyrekordbox") + stdlib_imports(ROOT / "src" / "rkbx_lights")
 for optional in ("pymem", "soundcard", "soundfile", "numpy"):

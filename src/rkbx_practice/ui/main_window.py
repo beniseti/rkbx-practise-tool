@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QKeySequence
@@ -1197,21 +1198,55 @@ def show_login(cfg: AppConfig, library: InMemoryLibrary, ctl: PracticeController
     return lw
 
 
+def ensure_app(cfg: AppConfig) -> QApplication:
+    """QApplication con idioma, estilo y tema (una sola vez; la animación de arranque la crea antes)."""
+    set_language(cfg.ui.language)
+    app = QApplication.instance()
+    if app is None:
+        from .. import addons
+        addons.call_all("before_app")      # p. ej. el navegador integrado del complemento de luces
+        app = QApplication([])
+    if not getattr(app, "_rkbx_ready", False):
+        app.setStyle("Fusion")
+        app.setApplicationName(APP_NAME)
+        theme.install(app, cfg.ui.theme)
+        icon = Path(__file__).resolve().parent / "assets" / "app_icon.png"
+        if icon.is_file():                  # icono de todas las ventanas y de la barra de tareas
+            from PySide6.QtGui import QIcon
+            app.setWindowIcon(QIcon(str(icon)))
+        app._rkbx_ready = True
+    return app
+
+
+def start_splash(cfg: AppConfig):
+    """Muestra la animación de arranque (si está activada) y la deja en la aplicación."""
+    from . import splash
+    app = ensure_app(cfg)
+    if not splash.enabled(cfg):
+        return None
+    sp = splash.Splash()
+    sp.show()
+    app.processEvents()
+    app._splash = sp
+    return sp
+
+
 def run_ui(cfg: AppConfig, library: InMemoryLibrary, controller: PracticeController | None = None,
            module: str | None = None) -> int:
     """Abre la app. Con cuenta obligatoria (``cloud.url`` y sin ``RKBX_NO_LOGIN``), antes la pantalla de inicio."""
     from ..cloud.account import login_required
-    set_language(cfg.ui.language)
-    if QApplication.instance() is None:
-        from .. import addons
-        addons.call_all("before_app")      # p. ej. el navegador integrado del complemento de luces
-    app = QApplication.instance() or QApplication([])
-    app.setStyle("Fusion")
-    app.setApplicationName(APP_NAME)
-    theme.install(app, cfg.ui.theme)
+    app = ensure_app(cfg)
     ctl = controller or PracticeController(cfg, library)
-    if login_required(cfg):
-        show_login(cfg, library, ctl, module)
+
+    def first_window() -> None:
+        if login_required(cfg):
+            show_login(cfg, library, ctl, module)
+        else:
+            open_main_window(cfg, library, ctl, module)
+    sp = getattr(app, "_splash", None)
+    if sp is not None:
+        app._splash = None
+        sp.finish(first_window)      # la animación termina, se funde y abre la ventana
     else:
-        open_main_window(cfg, library, ctl, module)
+        first_window()
     return app.exec()

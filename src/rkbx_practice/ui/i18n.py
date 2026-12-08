@@ -16,6 +16,7 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "Cargando la biblioteca de Rekordbox…": "Loading the Rekordbox library…",
     "&Decks": "&Decks",
     "Decks": "Decks",
     "{n} decks": "{n} decks",
