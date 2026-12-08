@@ -560,9 +560,17 @@ function drawRange(c, a, b, detailed) {
       const x0 = x(e.t), w = Math.max(2, x(e.end) - x0);
       if (bar) {
         g.fillRect(x0, detailed ? 16 + row * 6 : row * 4, w, detailed ? 4 : 3);
-        if (detailed && kind === "colorfx" && w > 60) {   // qué significa la banda, escrito encima
-          const d = e.d, txt = `COLOR D${d.deck ?? "?"} ${sideArrow(d.side)} ${d.depth_max != null ? pct(d.depth_max) : ""}`;
-          g.font = "11px JetBrains Mono, Consolas, monospace"; g.fillText(txt, x0 + 2, 16 + row * 6 + 15);
+        if (detailed) {   // qué significa la banda, escrito encima (corto si no cabe)
+          const d = e.d;
+          let opts;
+          if (kind === "colorfx") opts = [`COLOR D${d.deck ?? "?"} ${sideArrow(d.side)} ${d.depth_max != null ? pct(d.depth_max) : ""}`, "COLOR"];
+          else if (kind === "beatfx") {
+            const ch = fxDecks(d).join("+"), bt = (d.beats || []).filter(Boolean);
+            opts = [[`FX ${d.fx ? fxName(d.fx).toUpperCase() : ""}`.trim(), bt.length ? beatsText([bt[bt.length - 1]]) : "", ch ? `CH ${ch}` : ""].filter(Boolean).join(" · "), "FX"];
+          } else opts = [`LOOP ${fb(d.beats)} ${(d.beats ?? 1) > 1 ? "BEATS" : "BEAT"}${d.deck != null ? " D" + d.deck : ""}`, "LOOP"];
+          g.font = "11px JetBrains Mono, Consolas, monospace";
+          const txt = opts.find((o) => g.measureText(o).width + 4 <= w);
+          if (txt) g.fillText(txt, x0 + 2, 16 + row * 6 + 15);
         }
       }
       else { g.globalAlpha = 0.07; g.fillRect(x0, 0, w, H); g.globalAlpha = 1; }
