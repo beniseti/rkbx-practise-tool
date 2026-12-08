@@ -2,7 +2,12 @@
 
 **Objetivo de la fase (8 semanas):** conseguir los primeros 100-200 DJs que usen la app de verdad, encontrar fallos en PCs reales (versiones de Rekordbox, controladoras, audio) y sacar testimonios y sesiones de ejemplo antes de empezar a cobrar la nube.
 
-**Qué se ofrece:** la app gratis (todo en local: sesiones de práctica, tachado en vivo, grabación y revisión) y, durante la fase, la nube gratis. Opción recomendada: dar un **código «Fundador»** a los primeros que lleguen desde los foros (por ejemplo, 3 meses de plan Normal gratis a cambio de feedback). Así se premia a quien llega primero sin rebajar el precio de los planes, que no puede bajar del coste.
+**Qué se ofrece:** la app gratis (todo en local: sesiones de práctica, tachado en vivo, grabación y revisión) y la nube con el plan gratis. **Código «Fundador»** (decisión del usuario) como recompensa, sin rebajar los precios de los planes:
+
+- a los primeros que lleguen desde los foros y den feedback (p. ej. 3 meses de plan Normal);
+- a quien ayude a **completar versiones de Rekordbox** (sobre todo antiguas) calibrando los offsets en su PC (p. ej. 6 meses de Normal o 3 de Pro por versión validada).
+
+Para lo segundo hace falta un cambio en la app: hoy «Calibrar Rekordbox…» es solo para administradores y la web dice que no se invita a calibrar. Opciones: un rol «calibrador» que se da a mano por cuenta (sin los demás permisos de administrador) y que el resultado se envíe para revisarlo antes de subirlo a `data/offsets`.
 
 ---
 
@@ -40,7 +45,7 @@ Lista de comprobación; sin esto, el tráfico de los foros se pierde:
 - **Por qué ahora:** gratis, en fase de lanzamiento, buscando a los primeros usuarios que ayuden a mejorarla.
 - **Siempre honesto:** solo Windows; funciona junto a Rekordbox y no lo modifica (solo lectura); en versiones sin offsets funciona en modo limitado; cuenta gratuita obligatoria.
 
-Plantilla de post (adaptar a cada foro, nunca pegar igual en todos):
+Los posts de cada foro están en `posts_foros.md`. Plantilla base:
 
 > **Hice una app para practicar mezclas con Rekordbox y volver a escucharlas — busco DJs que la prueben**
 >
@@ -83,7 +88,7 @@ Medir con: UTM + registros de cuentas del servidor + sesiones subidas. No añadi
 
 - **Fallos de instalación o versiones no compatibles** → primera impresión mala. Mitigación: beta cerrada, «Compatibilidad» clara en la web, respuesta rápida.
 - **Normas de foros / baneo por spam** → un post por foro, con aporte real, contestar comentarios; nunca cuentas falsas.
-- **Herramienta externa a Rekordbox:** lee la memoria del programa (solo lectura). Decirlo con transparencia, no usar la marca Rekordbox/Pioneer como si fuera oficial, y estar preparados para preguntas de seguridad («¿es un virus?»): firmar el instalador si es posible (pendiente en CLAUDE.md).
+- **Herramienta externa a Rekordbox:** lee la memoria del programa (solo lectura). Decirlo con transparencia, no usar la marca Rekordbox/Pioneer como si fuera oficial, y estar preparados para preguntas de seguridad («¿es un virus?»). **El instalador irá sin firmar al principio** (decisión del usuario: la firma es cara; se plantea si hay usuarios): Windows SmartScreen avisará «Windows protegió su PC». Mitigación: explicarlo en la web y en los posts con captura de «Más información → Ejecutar de todas formas», publicar la suma SHA-256 del instalador y, si se quiere, el análisis de VirusTotal.
 - **Música con derechos en sesiones compartidas** → los enlaces privados ya tienen límites y retirada; recordarlo en el reto del Discord.
 - **Coste de la nube gratis** → limitar el código Fundador en número y tiempo.
 
