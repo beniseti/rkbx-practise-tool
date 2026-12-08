@@ -208,9 +208,58 @@
         "0x198"
       ],
       "type": "bool"
+    },
+    "beat_fx_type": {
+      "chain": [
+        "0x625a458",
+        "0x0",
+        "0x8",
+        "0x1f0"
+      ],
+      "type": "u8",
+      "labels": {
+        "0": "Delay",
+        "1": "Echo",
+        "4": "Reverb"
+      }
+    },
+    "beat_fx_beat": {
+      "chain": [
+        "0x625a458",
+        "0x0",
+        "0x18",
+        "0x328",
+        "0x460",
+        "0x98"
+      ],
+      "type": "u8",
+      "labels": {
+        "4": "1/2",
+        "5": "1",
+        "6": "2",
+        "7": "4",
+        "8": "8",
+        "33": "3/4"
+      }
+    },
+    "beat_fx_level": {
+      "chain": [
+        "0x643e158",
+        "0x60",
+        "0x2c0",
+        "0x148",
+        "0x80",
+        "0x0",
+        "0xe8"
+      ],
+      "type": "f32",
+      "map": [
+        0.0,
+        1.0
+      ]
     }
   },
   "_source": "calibrated",
-  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); comprobado tras reiniciar y en «Probar»",
+  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar",
   "_note_crossfader": "Crossfader por vtable (módulo+0x5912F20, 4 objetos con el mismo valor 0..1023); aguanta reinicio"
 }
