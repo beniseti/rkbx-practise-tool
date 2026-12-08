@@ -24,6 +24,17 @@
   #cmpTable tr.agree td { color: var(--ok); }
   #cmpTable tr.differ td { color: var(--warn); }
   .ok-t { color: var(--ok); }
+  .admin { display: grid; grid-template-columns: 230px 1fr; gap: 16px; align-items: start; }
+  .side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .side h2 { font-size: 15px; margin: 0 0 8px; }
+  .side a { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 12px; color: var(--text); text-decoration: none; border: 1px solid transparent; }
+  .side a:hover { background: var(--panel2); }
+  .side a.on { border-color: var(--cyan); color: var(--cyan); background: var(--panel2); }
+  .badge { font: 700 11px "JetBrains Mono", monospace; font-style: normal; background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; }
+  .badge:empty { display: none; }
+  .panes > section { display: none; }
+  .panes > section.on { display: block; }
+  @media (max-width: 800px) { .admin { grid-template-columns: 1fr; } .side { position: static; flex-direction: row; flex-wrap: wrap; } .side h2 { width: 100%; } }
   .filters { display: grid; grid-template-columns: 1fr 220px; gap: 8px; margin-bottom: 8px; }
 </style>
 </head>
@@ -33,15 +44,16 @@
   <span class="row">{{LANGS}}<a class="btn" href="/cuenta">← Mi cuenta</a></span>
 </header>
 <main>
-  <section class="card">
-    <div class="row" style="justify-content:space-between">
-      <h2>Panel de administración</h2>
-      <nav class="nav"><a class="btn" href="#metrics">Métricas</a><a class="btn" href="#users">Usuarios</a>
-        <a class="btn" href="#founder">Fundador</a>
-        <a class="btn" href="#offsets">Offsets enviados</a><a class="btn" href="#takedowns">Retiradas</a></nav>
-    </div>
-  </section>
-
+  <div class="admin">
+  <nav class="side card" id="side">
+    <h2>Panel de administración</h2>
+    <a href="#metrics" data-tab="metrics">📊 Métricas</a>
+    <a href="#users" data-tab="users">👤 Usuarios</a>
+    <a href="#founder" data-tab="founder">★ Fundador</a>
+    <a href="#offsets" data-tab="offsets">🎛 Offsets enviados <i class="badge" id="bOffsets"></i></a>
+    <a href="#takedowns" data-tab="takedowns">⚠ Retiradas <i class="badge" id="bTakedowns"></i></a>
+  </nav>
+  <div class="panes">
   <section class="card" id="metrics">
     <div class="row" style="justify-content:space-between"><h2>Métricas</h2><button id="reload">↻ Actualizar</button></div>
     <div class="tiles" id="tiles">…</div>
@@ -120,6 +132,8 @@
     <div id="tdList" class="hint">…</div>
     <div class="msg" id="tdMsg"></div>
   </section>
+  </div>
+  </div>
 </main>
 <script src="/static/common.js"></script>
 <script>
@@ -150,6 +164,8 @@ async function loadMetrics() {
     tile("Offsets por revisar", m.pending_offsets, m.pending_offsets > 0),
     tile("Retiradas pendientes", m.open_takedowns, m.open_takedowns > 0),
   ].join("");
+  $("bOffsets").textContent = m.pending_offsets || "";
+  $("bTakedowns").textContent = m.open_takedowns || "";
   const LV = {beginner: "Principiante", amateur: "Amateur", pro: "Profesional"};
   const list = (o, names) => Object.keys(o).length ? Object.entries(o).map(([k, v]) => `<div class="row" style="justify-content:space-between"><span>${esc((names || {})[k] || k)}</span><b>${v}</b></div>`).join("") : `<span class="muted">—</span>`;
   $("lvl").innerHTML = list(m.levels, LV);
@@ -288,6 +304,16 @@ $("role").onchange = () => { PAGE = 0; loadUsers(); };
 $("prev").onclick = () => { PAGE = Math.max(0, PAGE - 1); loadUsers(); };
 $("next").onclick = () => { PAGE += 1; loadUsers(); };
 $("reload").onclick = () => loadMetrics();
+
+const TABS = ["metrics", "users", "founder", "offsets", "takedowns"];
+function showTab() {
+  const t = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "metrics";
+  TABS.forEach(x => $(x).classList.toggle("on", x === t));
+  document.querySelectorAll("#side a").forEach(a => a.classList.toggle("on", a.dataset.tab === t));
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", showTab);
+showTab();
 
 (async () => {
   try {

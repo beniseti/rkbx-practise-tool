@@ -4,8 +4,6 @@
  ">Panel de administración<": ">Admin panel<",
  ">Métricas<": ">Metrics<",
  ">Usuarios<": ">Users<",
- ">Offsets enviados<": ">Submitted offsets<",
- ">Retiradas<": ">Takedowns<",
  "↻ Actualizar": "↻ Refresh",
  "Altas por día (últimos 30 días)": "Sign-ups per day (last 30 days)",
  "Sesiones subidas por día (últimos 30 días)": "Sessions uploaded per day (last 30 days)",
@@ -73,7 +71,6 @@
  ">Comparar direcciones<": ">Compare addresses<",
  "\"Publicada\"": "\"Published\"",
  "<th>Dato</th>": "<th>Item</th>",
- ">Fundador<": ">Founder<",
  ">Códigos Fundador<": ">Founder codes<",
  "<label>Plan <select": "<label>Plan <select",
  "<label>Meses <input": "<label>Months <input",
@@ -105,5 +102,10 @@
  ">Decks que usan<": ">Decks used<",
  ">Controladoras más usadas<": ">Most used controllers<",
  "const LV = {beginner: \"Principiante\", amateur: \"Amateur\", pro: \"Profesional\"};": "const LV = {beginner: \"Beginner\", amateur: \"Amateur\", pro: \"Professional\"};",
- "const LV_SHORT = {beginner: \"Principiante\", amateur: \"Amateur\", pro: \"Profesional\"};": "const LV_SHORT = {beginner: \"Beginner\", amateur: \"Amateur\", pro: \"Professional\"};"
+ "const LV_SHORT = {beginner: \"Principiante\", amateur: \"Amateur\", pro: \"Profesional\"};": "const LV_SHORT = {beginner: \"Beginner\", amateur: \"Amateur\", pro: \"Professional\"};",
+ "📊 Métricas": "📊 Metrics",
+ "👤 Usuarios": "👤 Users",
+ "★ Fundador": "★ Founder",
+ "🎛 Offsets enviados": "🎛 Submitted offsets",
+ "⚠ Retiradas": "⚠ Takedowns"
 }
