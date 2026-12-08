@@ -238,7 +238,10 @@ def cmd_ui(cfg, args) -> int:
     except ImportError as exc:
         raise SystemExit(f"Falta PySide6 ({exc}). Instálalo con: pip install PySide6") from exc
     from .app import PracticeController
-    lib = _load(cfg, args)
+    from .ui.main_window import start_splash
+    from .ui.splash import run_with_splash
+    splash = start_splash(cfg)                                  # animación de arranque
+    lib = run_with_splash(lambda: _load(cfg, args), splash)     # la biblioteca carga mientras se mueve
     ctl = PracticeController(cfg, lib)
     if args.demo:
         ctl.use_demo_source()
