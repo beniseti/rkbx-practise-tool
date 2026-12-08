@@ -722,3 +722,22 @@ def test_position_is_tried_next_to_the_bpm(tmp_path):
     assert pos["chain"][:-1] == bpm[:-1] and pos["type"] == "f64"
     assert any("encontrada por deducción" in line for line in console.log)
     assert not any("búsqueda completa" in line for line in console.log)
+
+
+def test_rank_prefers_shape_of_other_version():
+    """Visto en 7.3.0: la cadena buena tenía la forma de 7.2.3 ([base, 0x0, 0x2b0→0x2c0, 0x1a0]) y se
+    eligió otra más corta que no sobrevivió al reinicio."""
+    from rkbx_practice.offset_detect.wizard import rank_stable
+    good = [0x6035020, 0x0, 0x2c0, 0x1a0]
+    short = [0x6214440, 0x4d8, 0x3f8]
+    pool = [(short, "f64", {}), (good, "f32", {})]
+    ranked = rank_stable(pool, "bpm", 1, {}, None, shapes=[[0x58d38c8, 0x0, 0x2b0, 0x1a0]])
+    assert ranked[0][0] == good
+    assert rank_stable(pool, "bpm", 1, {}, None, shapes=[])[0][0] == short
+
+
+def test_shape_hints_read_other_versions(tmp_path):
+    from rkbx_practice.offset_detect.wizard import shape_hints
+    (tmp_path / "7.2.3.json").write_text(json.dumps({"decks": {"1": {"bpm": {"chain": ["0x10", "0x0", "0x2b0", "0x1a0"]}}}}))
+    (tmp_path / "7.3.0.json").write_text(json.dumps({"decks": {"1": {"bpm": {"chain": ["0x99"]}}}}))
+    assert shape_hints(tmp_path, "7.3.0", "bpm", 1) == [[0x10, 0x0, 0x2b0, 0x1a0]]

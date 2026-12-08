@@ -841,6 +841,24 @@ def _check_chains(console: Console, mem: Memory, pool: list, field: str, deck: i
     return pool
 
 
+SHAPE_TOLERANCE = 0x40
+
+
+def shape_hints(out_dir: Path, version: str, field: str, deck: int) -> list[list[int]]:
+    """Cadenas del mismo dato y deck en los archivos de offsets de OTRAS versiones de `out_dir`
+    (cualquier serie): solo para ordenar las candidatas por su forma, nunca se usan tal cual."""
+    out: list[list[int]] = []
+    for p in sorted(Path(out_dir).glob("*.json")):
+        if p.name.startswith("_") or p.name.endswith(".candidates.json") or p.stem == version:
+            continue
+        try:
+            spec = json.loads(p.read_text(encoding="utf-8"))["decks"][str(deck)][field]
+            out.append([int(x, 16) for x in spec["chain"]])
+        except Exception:
+            continue
+    return out
+
+
 def _common_prefix(a: list[int], b: list[int]) -> int:
     n = 0
     for x, y in zip(a[:-1], b[:-1]):
@@ -851,7 +869,7 @@ def _common_prefix(a: list[int], b: list[int]) -> int:
 
 
 def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict | None,
-                hints: list[list[int]] | None = None) -> list:
+                hints: list[list[int]] | None = None, shapes: list[list[int]] | None = None) -> list:
     """Ordena las cadenas comprobadas: (1) misma estructura que el mismo dato en otro deck (cambia
     un solo desplazamiento, que no es el último), (2) mismos desplazamientos que en una versión
     cercana (`hints`; solo cambia la dirección del módulo), (3) ya salieron en una calibración
@@ -876,7 +894,17 @@ def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict |
         best = max((_common_prefix(c, k) for k in same_deck), default=0)
         return best if best >= 2 else 0
 
-    return sorted(pool, key=lambda p: (not mirror(p[0]), tuple(p[0][1:]) not in tails,
+    def similar(c: list[int]) -> bool:
+        """Misma forma que en otra versión (aunque sea de otra serie): mismo número de niveles, mismo
+        desplazamiento final y los intermedios casi iguales. Visto en 7.3.0: la buena era
+        [base, 0x0, 0x2c0, 0x1a0] (7.2.3: [base, 0x0, 0x2b0, 0x1a0]) y se eligió otra más corta."""
+        for k in (shapes if shapes is not None else SEARCH.get("shape_hints", {}).get((field, deck), [])):
+            if len(k) == len(c) and len(c) > 1 and k[-1] == c[-1] and all(
+                    abs(x - y) <= SHAPE_TOLERANCE for x, y in zip(k[1:-1], c[1:-1])):
+                return True
+        return False
+
+    return sorted(pool, key=lambda p: (not mirror(p[0]), tuple(p[0][1:]) not in tails, not similar(p[0]),
                                        tuple(to_hex(p[0])) not in prev, -shared(p[0]),
                                        len(p[0]), sum(p[0][1:]), p[0][0]))
 
@@ -1481,6 +1509,12 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             state["pmap_epoch"] = console.epoch
         return state["pmap"]
 
+    def taken(field: str, deck: int) -> set[tuple]:
+        """Cadenas del mismo dato en OTROS decks: la misma cadena en dos decks lee el mismo sitio
+        (visto en 7.3.0: COLOR del deck 1 y del 2 con la misma cadena)."""
+        return {tuple(spec["chain"]) for (f, d), spec in state["known"].items()
+                if f == field and d is not None and d != deck}
+
     def commit(items: list[Found]) -> None:
         """Cadenas de punteros de lo encontrado y escritura inmediata en <versión>.json."""
         if not items:
@@ -1513,6 +1547,13 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             if pmap is not None and (f.field in ("fader", "crossfader") or f.field.startswith("eq_")
                                      or f.field in RANGE_SCANS):
                 describe_object(console, mem, pmap, f.address)
+            if all_chains and f.deck is not None:
+                used = taken(f.field, f.deck)
+                kept = [c for c in all_chains if tuple(to_hex(c)) not in used]
+                if len(kept) < len(all_chains):
+                    console.say("      se descartan las cadenas que ya usa otro deck para este dato "
+                                "(leerían el mismo control).")
+                all_chains = kept
             if all_chains:
                 chains.setdefault((f.field, f.deck), all_chains[0])
                 entry = candidates.setdefault(key, {"field": f.field, "deck": f.deck, "type": f.dtype,
@@ -1558,6 +1599,8 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
 
     def commit_ranked(field: str, deck: int, ranked: list[tuple[list[int], str, dict]]) -> None:
         """Guarda la mejor cadena comprobada en <versión>.json y las demás como candidatas (--recheck)."""
+        used = taken(field, deck)
+        ranked = [r for r in ranked if tuple(to_hex(r[0])) not in used]
         if not ranked:
             return
         best, dtype, extra = ranked[0]
@@ -1576,6 +1619,9 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         if on_saved is not None:
             on_saved(out, [found])
 
+    # Formas de otras versiones (también de otra serie) para ordenar las candidatas de BPM y posición.
+    SEARCH["shape_hints"] = {(f, d): shape_hints(out.parent, version, f, d) for f, d in plan
+                             if d is not None and f in ("bpm", "position")}
     current_deck = object()
     for field, deck in plan:
         if deck is not None and deck != current_deck and field != "is_master":
