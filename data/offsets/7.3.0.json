@@ -84,12 +84,9 @@
         ]
       },
       "color_fx": {
+        "vtable": "0x3B43338",
         "chain": [
-          "0x6244840",
-          "0x4f8",
-          "0x30",
-          "0x400",
-          "0xe8"
+          "0xd0"
         ],
         "type": "f32",
         "map": [
@@ -179,12 +176,9 @@
         ]
       },
       "color_fx": {
+        "vtable": "0x3B43338",
         "chain": [
-          "0x61c2bf0",
-          "0x210",
-          "0x548",
-          "0x90",
-          "0x150"
+          "0xd4"
         ],
         "type": "f32",
         "map": [
@@ -217,5 +211,6 @@
       "type": "bool"
     }
   },
-  "_source": "calibrated"
+  "_source": "calibrated",
+  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar"
 }

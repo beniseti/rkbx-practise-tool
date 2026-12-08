@@ -79,6 +79,28 @@ class PymemAccess:
         except Exception as exc:  # noqa: BLE001  (pymem lanza varios tipos)
             raise MemoryReadError(f"Lectura fallida en 0x{address:X}: {exc}") from exc
 
+    def regions(self) -> list[tuple[int, int]]:
+        """Regiones confirmadas y escribibles (para buscar objetos por su vtable)."""
+        class MBI(ctypes.Structure):
+            _fields_ = [("BaseAddress", ctypes.c_void_p), ("AllocationBase", ctypes.c_void_p),
+                        ("AllocationProtect", wintypes.DWORD), ("PartitionId", wintypes.WORD),
+                        ("RegionSize", ctypes.c_size_t), ("State", wintypes.DWORD),
+                        ("Protect", wintypes.DWORD), ("Type", wintypes.DWORD)]
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(MBI), ctypes.c_size_t]
+        k32.VirtualQueryEx.restype = ctypes.c_size_t
+        out, addr, mbi = [], 0, MBI()
+        handle = self.pm.process_handle  # type: ignore[attr-defined]
+        while addr < 0x7FFFFFFFFFFF:
+            if not k32.VirtualQueryEx(handle, ctypes.c_void_p(addr), ctypes.byref(mbi), ctypes.sizeof(mbi)):
+                break
+            base, size = mbi.BaseAddress or 0, mbi.RegionSize
+            if (mbi.State == 0x1000 and not (mbi.Protect & 0x100)
+                    and (mbi.Protect & 0xFF) in (0x04, 0x08, 0x40, 0x80) and size <= 256 * 1024 * 1024):
+                out.append((base, size))
+            addr = base + size
+        return out
+
 
 @dataclass
 class RekordboxProcess:

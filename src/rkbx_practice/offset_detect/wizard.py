@@ -2062,6 +2062,49 @@ def _snap_values(snap: dict[int, bytes], dtype: str) -> dict[int, np.ndarray]:
             for off, b in snap.items()}
 
 
+def watch_vtable(console: Console, mem: Memory, rva: int, offsets: list[int], vtype: str = "f32",
+                 seconds: float = 60.0) -> list[int]:
+    """Objetos con la vtable módulo+``rva`` y sus valores en ``offsets``, en directo."""
+    import struct
+    import time as _time
+    needle = struct.pack("<Q", mem.module_base + rva)
+    objs: list[int] = []
+    for base, size in mem.regions():
+        if mem.module_base <= base < mem.module_base + mem.module_size:
+            continue
+        data = mem.read(base, size)
+        if not data:
+            continue
+        pos = data.find(needle)
+        while pos != -1 and len(objs) < 16:
+            if (base + pos) % 8 == 0:
+                objs.append(base + pos)
+            pos = data.find(needle, pos + 1)
+    console.say(f"Objetos con la vtable módulo+0x{rva:X}: {len(objs)}")
+    if not objs:
+        return objs
+    fmt, size = {"f32": ("<f", 4), "f64": ("<d", 8), "u8": ("<B", 1), "i32": ("<i", 4)}[vtype]
+    console.say("Mueve los knobs COLOR (o el control que pruebes) y mira qué columna cambia. "
+                f"Se muestra durante {int(seconds)} s; Ctrl+C para salir.")
+    end = _time.monotonic() + seconds
+    last = None
+    try:
+        while _time.monotonic() < end:
+            row = []
+            for o in objs:
+                for off in offsets:
+                    raw = mem.read(o + off, size)
+                    row.append("—" if raw is None else f"{struct.unpack(fmt, raw)[0]:.3f}")
+            if row != last:
+                console.say("  ".join(f"[{i // len(offsets) + 1}]+0x{offsets[i % len(offsets)]:X}={v}"
+                                      for i, v in enumerate(row)))
+                last = row
+            _time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    return objs
+
+
 def find_global(console: Console, mem: Memory, lo_text: str, hi_text: str, mid_text: str,
                 limit: int = 30) -> list[tuple[int, str, float, float, float]]:
     """Visto en 7.3.0: COLOR y crossfader sin ninguna cadena que aguante el reinicio. Busca solo en el
@@ -2275,6 +2318,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="Muestra en directo los valores que cambian entre módulo+DESDE y módulo+HASTA")
     p.add_argument("--find-global", choices=["crossfader", "color_fx"],
                    help="Busca el control solo como variable global del módulo (f32/f64/u8/u16/i32)")
+    p.add_argument("--vtable", type=lambda x: int(x, 0), metavar="RVA",
+                   help="Busca los objetos con la vtable módulo+RVA y muestra en directo los valores "
+                        "en los desplazamientos de --at (para comprobar COLOR/crossfader tras reiniciar)")
+    p.add_argument("--at", nargs="+", type=lambda x: int(x, 0), default=[0xD0, 0xD4], metavar="DESPL",
+                   help="Desplazamientos dentro del objeto para --vtable (por defecto 0xd0 0xd4)")
     p.add_argument("--deck-for-global", type=int, default=1, help="Deck para --find-global color_fx")
     p.add_argument("--watch-type", choices=["f64", "f32", "u8", "i32"], default="f64",
                    help="Tipo de los valores vigilados; u8/i32 para enumerados (tipo de efecto, beat…)")
@@ -2319,6 +2367,9 @@ def main(argv: list[str] | None = None) -> int:
                                          args.anchor, args.decks)
         if not SEARCH["anchors"]:
             return 1
+    if args.vtable is not None:
+        watch_vtable(console, mem, args.vtable, args.at, args.watch_type)
+        return 0
     if args.find_global:
         what, d = args.find_global, args.deck_for_global
         texts = {"crossfader": ("Lleva el crossfader del todo a la IZQUIERDA (lado A)",

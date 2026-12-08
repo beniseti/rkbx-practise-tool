@@ -8,6 +8,8 @@ escribe nunca en memoria: la interfaz ni siquiera tiene método de escritura.
 from __future__ import annotations
 
 import struct
+import threading
+import time
 from typing import Protocol
 
 from .offsets import FieldSpec
@@ -37,9 +39,97 @@ def read_pointer(mem: MemoryAccess, address: int) -> int:
     return struct.unpack("<Q" if size == 8 else "<I", data)[0]
 
 
-def resolve_chain(mem: MemoryAccess, chain: tuple[int, ...]) -> int | None:
-    """Dirección final de la cadena, o None si algún puntero intermedio es nulo."""
-    addr = mem.module_base + chain[0]
+def find_vtable_instances(mem, vtable_rva: int, limit: int = 8) -> list[int]:
+    """Objetos cuyo primer qword es ``módulo + vtable_rva`` (alineados a 8). Lento: segundos."""
+    regions = getattr(mem, "regions", None)
+    if regions is None:
+        return []
+    needle = struct.pack("<Q", mem.module_base + vtable_rva)
+    out: list[int] = []
+    for base, size in regions():
+        if mem.module_base <= base < mem.module_base + (getattr(mem, "module_size", 0) or 0):
+            continue                      # la imagen del módulo no tiene objetos de montón
+        try:
+            data = mem.read_bytes(base, size)
+        except MemoryReadError:
+            continue
+        pos = data.find(needle)
+        while pos != -1:
+            if (base + pos) % 8 == 0:
+                out.append(base + pos)
+                if len(out) >= limit:
+                    return out
+            pos = data.find(needle, pos + 1)
+    return out
+
+
+VTABLE_RESCAN_S = 10.0
+
+
+class _VtableCache:
+    """Instancia de cada vtable, buscada en segundo plano (el bucle en vivo nunca espera)."""
+
+    def __init__(self):
+        self.found: dict[int, int] = {}
+        self.busy: set[int] = set()
+        self.last_try: dict[int, float] = {}
+        self.lock = threading.Lock()
+
+    def get(self, mem, rva: int) -> int | None:
+        obj = self.found.get(rva)
+        if obj is not None:
+            try:
+                if read_pointer(mem, obj) == mem.module_base + rva:
+                    return obj
+            except MemoryReadError:
+                pass
+            self.found.pop(rva, None)     # el objeto se liberó: buscarlo otra vez
+        with self.lock:
+            if rva in self.busy or time.monotonic() - self.last_try.get(rva, -1e9) < VTABLE_RESCAN_S:
+                return None
+            self.busy.add(rva)
+            self.last_try[rva] = time.monotonic()
+        if getattr(mem, "vtable_scan_sync", False):
+            self._scan(mem, rva)
+            return self.found.get(rva)
+        threading.Thread(target=self._scan, args=(mem, rva), daemon=True).start()
+        return None
+
+    def _scan(self, mem, rva: int) -> None:
+        try:
+            hits = find_vtable_instances(mem, rva, limit=1)
+            if hits:
+                self.found[rva] = hits[0]
+        except Exception:  # noqa: BLE001  (nunca parar la app)
+            pass
+        finally:
+            with self.lock:
+                self.busy.discard(rva)
+
+
+def _vtable_cache(mem) -> _VtableCache:
+    cache = getattr(mem, "_vtable_cache", None)
+    if cache is None:
+        cache = _VtableCache()
+        try:
+            setattr(mem, "_vtable_cache", cache)
+        except AttributeError:
+            pass
+    return cache
+
+
+def resolve_chain(mem: MemoryAccess, chain: tuple[int, ...], vtable: int | None = None) -> int | None:
+    """Dirección final de la cadena, o None si algún puntero intermedio es nulo.
+
+    Con ``vtable`` la cadena sale del objeto que tiene esa vtable (buscado en memoria),
+    no del módulo; mientras se busca devuelve None."""
+    if vtable is not None:
+        obj = _vtable_cache(mem).get(mem, vtable)
+        if obj is None:
+            return None
+        addr = obj + chain[0]
+    else:
+        addr = mem.module_base + chain[0]
     for off in chain[1:]:
         ptr = read_pointer(mem, addr)
         if ptr == 0:
@@ -71,7 +161,7 @@ def _read_string(mem: MemoryAccess, address: int, max_len: int, utf16: bool) -> 
 
 def read_field(mem: MemoryAccess, spec: FieldSpec):
     """Lee y normaliza un campo. Devuelve None si la cadena está vacía (puntero nulo)."""
-    addr = resolve_chain(mem, spec.chain)
+    addr = resolve_chain(mem, spec.chain, spec.vtable)
     if addr is None:
         return None
     t = spec.type

@@ -103,6 +103,7 @@ class FieldSpec:
     invert: bool = False
     index_base: int = 0
     labels: tuple[tuple[str, str], ...] = ()   # valor entero (texto) → nombre (efectos, beats…)
+    vtable: int | None = None   # RVA de la vtable del objeto: la cadena sale del objeto, no del módulo
 
     @classmethod
     def from_dict(cls, name: str, data: dict) -> "FieldSpec":
@@ -125,6 +126,7 @@ class FieldSpec:
             invert=bool(data.get("invert", False)),
             index_base=int(data.get("index_base", 0)),
             labels=tuple((str(k), str(v)) for k, v in (data.get("labels") or {}).items()),
+            vtable=_parse_int(data["vtable"]) if data.get("vtable") is not None else None,
         )
 
     def label(self, raw) -> str | None:

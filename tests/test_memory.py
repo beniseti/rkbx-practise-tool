@@ -123,3 +123,24 @@ def test_repo_offsets_dir_loads():
     from rkbx_practice.config import load_config
     cfg = load_config()
     load_offsets_dir(cfg.resolve_path(cfg.rekordbox.offsets_dir))  # no debe fallar
+
+
+def test_field_by_vtable_survives_object_move():
+    from rkbx_practice.memory.offsets import FieldSpec
+    mem = FakeMemory(module_size=0x100000)
+    mem.map(mem.module_base, 0x100000)
+    mem.map(0x5000000, 0x2000)
+    mem.vtable_scan_sync = True
+    vt = 0x3B338
+    obj = 0x5000100
+    mem.write_ptr(obj, mem.module_base + vt)
+    mem.write_f32(obj + 0xD0, 0.25)
+    spec = FieldSpec.from_dict("color_fx", {"vtable": "0x3B338", "chain": ["0xd0"], "type": "f32"})
+    assert read_field(mem, spec) == 0.25
+    # El objeto «se mueve» (como tras reiniciar): se vuelve a buscar
+    mem.write_ptr(obj, 0)
+    mem.write_ptr(obj + 0x800, mem.module_base + vt)
+    mem.write_f32(obj + 0x800 + 0xD0, 0.75)
+    import rkbx_practice.memory.reader as r
+    r.VTABLE_RESCAN_S = 0
+    assert read_field(mem, spec) == 0.75
