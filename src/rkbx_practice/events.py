@@ -103,6 +103,7 @@ class BeatFxEvent:
     end: datetime
     t_start: float
     t_end: float
+    deck_guessed: bool = False     # sin canal: deck que más sonaba (supuesto)
 
     @property
     def duration_s(self) -> float:

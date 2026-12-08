@@ -39,6 +39,18 @@ class _BeatFx:
     track_id: str | None
     beats: list[str] = field(default_factory=list)
     level_max: float | None = None
+    guessed: bool = False
+
+
+def _loudest_deck(snap: LiveSnapshot) -> int | None:
+    """Sin canal (p. ej. la DDJ-FLX4, cuyo canal son varios botones): el deck que suena con el fader
+    más alto."""
+    best = None
+    for d in snap.decks:
+        if d.playing and d.track_id is not None and (d.fader or 0.0) > 0.05:
+            if best is None or (d.fader or 0.0) > (best.fader or 0.0):
+                best = d
+    return best.deck if best else None
 
 
 @dataclass
@@ -67,9 +79,13 @@ class EffectsDetector:
             b = self._beat
             if b is None:
                 deck = _channel_deck(m.beat_fx_channel)
+                guessed = False
+                if deck is None and not m.beat_fx_channel:
+                    deck = _loudest_deck(snap)
+                    guessed = deck is not None
                 d = snap.deck(deck) if deck else None
                 b = self._beat = _BeatFx(snap.t, snap.wall, m.beat_fx_type, m.beat_fx_channel, deck,
-                                         d.track_id if d else None)
+                                         d.track_id if d else None, guessed=guessed)
             if b.fx is None and m.beat_fx_type:
                 b.fx = m.beat_fx_type
             if m.beat_fx_beat and (not b.beats or b.beats[-1] != m.beat_fx_beat):
@@ -100,7 +116,7 @@ class EffectsDetector:
             return []
         return [BeatFxEvent(fx=b.fx, beats=tuple(b.beats), channel=b.channel, deck=b.deck,
                             track_id=b.track_id, level_max=b.level_max, start=b.wall, end=wall,
-                            t_start=b.t, t_end=t)]
+                            t_start=b.t, t_end=t, deck_guessed=b.guessed)]
 
     def _end_color(self, deck: int, t: float, wall: datetime) -> list:
         c = self._color.pop(deck, None)

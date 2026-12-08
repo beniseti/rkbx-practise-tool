@@ -456,7 +456,7 @@ function buildEvents() {
     const [a, b] = span(f);
     const lvl = f.level_max != null ? `nivel máx. ${pct(f.level_max)}` : "";
     events.push({kind: "beatfx", t: a, end: b, deck: f.deck ?? null, d: f, short: `✨ ${fxName(f.fx)}`,
-      label: join(`✨ ${fxName(f.fx)}`, beatsText(f.beats), chanText(f.channel), secs(f.duration_s)),
+      label: join(`✨ ${fxName(f.fx)}`, beatsText(f.beats), chanText(f.channel), f.deck_guessed && f.deck != null ? `deck ${f.deck} (supuesto)` : "", secs(f.duration_s)),
       detail: join(f.deck != null ? trackTxt(trackFor(f.track_id, f.deck, a)) : "", lvl)});
   }
   for (const c of S.color_fx || []) {

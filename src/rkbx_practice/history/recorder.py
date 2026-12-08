@@ -210,7 +210,7 @@ class SessionRecorder:
             d["beat_fx"].append({
                 "start": _iso(ev.start), "end": _iso(ev.end), "duration_s": round(ev.duration_s, 3),
                 "fx": ev.fx, "beats": list(ev.beats), "channel": ev.channel, "deck": ev.deck,
-                "track_id": ev.track_id,
+                "deck_guessed": ev.deck_guessed, "track_id": ev.track_id,
                 "level_max": None if ev.level_max is None else round(ev.level_max, 3),
             })
         elif isinstance(ev, ColorFxEvent):
