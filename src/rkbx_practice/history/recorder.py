@@ -106,6 +106,8 @@ class SessionRecorder:
             data["audio"] = audio
         if stem is None:
             stem = self._reserve_stem(datetime.fromisoformat(data["started_at"]))
+        if mixer is not None:
+            mixer.waves = _track_waves(data.get("tracks") or [])
         data["mixer_file"] = self._save_mixer(mixer, stem)
         return self._save(data, stem)
 
@@ -237,6 +239,24 @@ def _cut_after(data: dict, end_iso: str) -> None:
     data["bass_swaps"] = [b for b in data["bass_swaps"] if b["at"] <= end_iso]
     for key in ("loops", "beat_fx", "color_fx"):
         data[key] = [x for x in data.get(key, []) if x["start"] <= end_iso]
+
+
+def _track_waves(tracks: list[dict]) -> dict[str, dict]:
+    """Onda de 3 bandas de cada tema cargado (para verla bajo su plato en la revisión)."""
+    from ..library.waveform import read_waveform
+    out: dict[str, dict] = {}
+    for t in tracks:
+        p = t.get("anlz_path")
+        if not p or p in out:
+            continue
+        try:
+            w = read_waveform(p)
+        except Exception:  # noqa: BLE001
+            log.exception("No se pudo leer la onda de %s", p)
+            w = None
+        if w is not None:
+            out[p] = w
+    return out
 
 
 def list_sessions(history_dir: str | Path) -> list[Path]:

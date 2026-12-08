@@ -3,7 +3,7 @@
 import json
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -360,3 +360,28 @@ def test_session_recorder_elapsed(tmp_path):
     assert 0 <= rec.elapsed_s < 5
     rec.stop()
     assert rec.elapsed_s == 0
+
+
+def test_mixer_log_position_only_counts_jumps_and_waveform_encoding():
+    import base64
+    from rkbx_practice.history.mixer_log import MixerLog
+    from rkbx_practice.library.waveform import bands_from_pwv7, encode
+    from rkbx_practice.state import DeckState, LiveSnapshot
+    base = datetime(2026, 12, 8, 21, 0, 0)
+
+    def snap(sec, pos):
+        return LiveSnapshot(t=sec, wall=base + timedelta(seconds=sec), decks=(
+            DeckState(deck=1, fader=1.0, position_s=pos, playing=True),))
+    log = MixerLog(1, base)
+    for i in range(50):                                   # 1 s sonando: la posición avanza sola
+        log.add(snap(i * 0.02, 10 + i * 0.02))
+    assert len(log.samples) == 1
+    log.add(snap(1.02, 4.0))                              # salto atrás (loop / hot cue)
+    assert len(log.samples) == 2 and log.samples[-1][log.columns.index("d1_pos")] == 4.0
+    raw = bytes([10, 20, 30] * 300)                       # medios, agudos, graves
+    b = bands_from_pwv7(raw)
+    assert b["mid"][0] == 10 and b["high"][0] == 20 and b["low"][0] == 30
+    w = encode(b, 50, "PWV7")
+    assert w["per_s"] == 50 and len(base64.b64decode(w["low"])) == 100
+    log.waves = {"x/ANLZ0000.DAT": w}
+    assert log.to_dict()["format_version"] == 3 and "waves" in log.to_dict()
