@@ -309,22 +309,25 @@ def scan_range_pair(console: Console, mem: Memory, field: str, a: int, b: int
     tiene que ir al revés que lo que lee el `b`. El último en moverse se turna (b, luego a) y siempre
     queda del todo a la derecha: un valor compartido («último knob tocado») no cambia y cae en los dos."""
     t_ab, t_ba, t_mid = (t.format(a=a, b=b) for t in PAIRED_TEXTS[field])
-    console.action(t_ab)
-    ca = [first_scan(mem, dt, lambda x: finite(x) & (np.abs(x) < 20000), save_as="lo") for dt in ("f32", "f64")]
-    cb = [Candidates(c.dtype, c.addresses.copy(), {"hi": c.saved["lo"].copy()}) for c in ca]
-    console.say("    " + ", ".join(_summary(c) for c in ca))
+    # Como en un solo deck, cada deck empieza con su knob a la derecha y solo valores > 0,05:
+    # escanear «todo lo finito» (ceros incluidos) era muy lento.
+    big = lambda x: finite(x) & (x > 0.05) & (x < 20000)
+    console.action(t_ba)                               # a a la derecha
+    ca = [first_scan(mem, dt, big, save_as="hi") for dt in ("f32", "f64")]
+    console.action(t_ab)                               # b a la derecha, a a la izquierda
+    cb = [first_scan(mem, dt, big, save_as="hi") for dt in ("f32", "f64")]
+    half = lambda v, s: v.astype(np.float64) < s["hi"].astype(np.float64) * 0.5 - 1e-6
+    ca = [refine(mem, c, half, save_as="lo") for c in ca]
+    console.say(f"    deck {a}: " + ", ".join(_summary(c) for c in ca)
+                + f" · deck {b}: " + ", ".join(_summary(c) for c in cb))
 
     def near(key):
         return lambda v, s: np.abs(v.astype(np.float64) - s[key]) <= 1e-3 + np.abs(s[key]) * 0.01
 
     for n in range(3):
         console.action(t_ba)
-        if n == 0:
-            ca = [refine(mem, c, lambda v, s: v.astype(np.float64) > s["lo"] + 1e-3, save_as="hi") for c in ca]
-            cb = [refine(mem, c, lambda v, s: v.astype(np.float64) < s["hi"] - 1e-3, save_as="lo") for c in cb]
-        else:
-            ca = [refine(mem, c, near("hi")) for c in ca]
-            cb = [refine(mem, c, near("lo")) for c in cb]
+        ca = [refine(mem, c, near("hi")) for c in ca]
+        cb = [refine(mem, c, half if n == 0 else near("lo"), save_as="lo" if n == 0 else None) for c in cb]
         console.action(t_ab)
         ca = [refine(mem, c, near("lo")) for c in ca]
         cb = [refine(mem, c, near("hi")) for c in cb]
