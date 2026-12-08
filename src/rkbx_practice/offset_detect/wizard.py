@@ -15,8 +15,11 @@ memoria de Rekordbox: nunca escribe en ella.
 
 Pasos por deck:
   track_path  cargar temas distintos → punteros a la ruta ANLZ que cambian
-  bpm         escribir el BPM que muestra el deck tras mover el pitch
-  position    escribir el tiempo transcurrido mostrado tras reproducir/pausar
+  bpm         escribir el BPM que muestra el deck tras mover el pitch; después, cargar OTRO tema,
+              cargar un tema en el otro deck y mover el pitch otra vez: se quedan las cadenas que
+              siguen leyendo el BPM (las copias temporales se descartan; ver `find_stable`)
+  position    escribir el tiempo transcurrido mostrado tras reproducir/pausar; después, las mismas
+              comprobaciones que el BPM (otro tema, el otro deck, reproducir otro poco)
   fader       fader arriba / abajo / a medias
   eq_low      EQ de graves al mínimo / máximo / centro
   is_master   cambiar el deck MASTER
@@ -52,7 +55,7 @@ import numpy as np
 
 from .memscan import (Candidates, Memory, approx, changed_scan, find_strings, finite, first_scan, read_values,
                       refine, snapshot)
-from .pointerscan import PointerMap, find_chains, resolve, to_hex
+from .pointerscan import PointerMap, find_chains, find_chains_multi, resolve, to_hex
 from ..paths import user_offsets_dir
 
 
@@ -77,6 +80,34 @@ class Console:
                 return parse_time_or_float(raw)
             except ValueError:
                 print("    Valor no válido, prueba otra vez (ej.: 128.00 o 1:05.3)")
+
+
+class _Tracked:
+    """Consola que cuenta las veces que el usuario hace algo en Rekordbox.
+
+    Tras cualquier acción, el mapa de punteros guardado deja de valer (Rekordbox ha podido crear o
+    mover objetos): visto en real, buscar cadenas con un mapa viejo daba cadenas que ya no llevaban
+    al dato (p. ej. `[0x6100, 0x110]` hacia el objeto del tema anterior).
+    """
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.epoch = 0
+
+    def say(self, text: str) -> None:
+        self.inner.say(text)
+
+    def action(self, text: str) -> None:
+        self.epoch += 1
+        self.inner.action(text)
+
+    def ask(self, text: str) -> str:
+        self.epoch += 1
+        return self.inner.ask(text)
+
+    def ask_float(self, text: str) -> float:
+        self.epoch += 1
+        return self.inner.ask_float(text)
 
 
 def parse_time_or_float(raw: str) -> float:
@@ -184,9 +215,14 @@ def describe_object(console: Console, mem: Memory, pmap: PointerMap, address: in
                 break
 
 
-def scan_bpm(console: Console, mem: Memory, deck: int) -> list[Candidates]:
-    bpm = console.ask_float(f"Deck {deck}: carga un tema, deja el pitch/tempo en 0 % (tempo original; pulsa en el % para resetearlo) "
-                           "y escribe el BPM que muestra el deck (p. ej. 128.00)")
+def scan_bpm(console: Console, mem: Memory, deck: int,
+             first: float | None = None) -> tuple[list[tuple[Candidates, dict]], float]:
+    """Direcciones con el BPM del deck (escaneo de valores) y el último BPM escrito.
+
+    Con `first` (BPM que muestra ahora el deck) no se pregunta el primero."""
+    bpm = first if first is not None else console.ask_float(
+        f"Deck {deck}: carga un tema, deja el pitch/tempo en 0 % (tempo original; pulsa en el % para resetearlo) "
+        "y escribe el BPM que muestra el deck (p. ej. 128.00)")
     cands = [first_scan(mem, dt, approx(bpm, 0.06), save_as="a") for dt in ("f32", "f64")]
     console.say("    " + ", ".join(_summary(c) for c in cands))
     for i in range(3):
@@ -195,15 +231,19 @@ def scan_bpm(console: Console, mem: Memory, deck: int) -> list[Candidates]:
         console.say("    " + ", ".join(_summary(c) for c in cands))
         if sum(len(c) for c in cands) <= 3:
             break
-    return cands
+    return [(c, {}) for c in cands if len(c)], bpm
 
 
 POSITION_UNITS = {"s": 1.0, "ms": 1000.0, "samples44k": 44100.0, "samples48k": 48000.0}
 
 
-def scan_position(console: Console, mem: Memory, deck: int) -> tuple[list[Candidates], dict]:
-    t1 = console.ask_float(f"Deck {deck}: reproduce unos segundos, PAUSA y escribe el tiempo "
-                           "transcurrido que muestra el deck (ej. 0:07.4)")
+def scan_position(console: Console, mem: Memory, deck: int,
+                  first: float | None = None) -> tuple[list[tuple[Candidates, dict]], float]:
+    """Direcciones con la posición del deck, cada grupo con su `scale` (s, ms o muestras), y el
+    último tiempo escrito (en segundos). Con `first` (tiempo que muestra ahora) no se pregunta."""
+    t1 = first if first is not None else console.ask_float(
+        f"Deck {deck}: reproduce unos segundos, PAUSA y escribe el tiempo transcurrido que muestra el deck (ej. 0:07.4)")
+    t = t1
     all_cands, units = [], []
     for unit, k in POSITION_UNITS.items():
         for dt in ("f32", "f64"):
@@ -217,9 +257,8 @@ def scan_position(console: Console, mem: Memory, deck: int) -> tuple[list[Candid
         console.say("    " + ", ".join(f"{u}:{len(c)}" for c, u in zip(all_cands, units) if len(c)))
         if sum(len(c) for c in all_cands) <= 3:
             break
-    best = [(c, u) for c, u in zip(all_cands, units) if len(c)]
-    unit = best[0][1] if best else "s"
-    return [c for c, _ in best], {"scale": 1.0 / POSITION_UNITS[unit]}
+    return [(c, {} if u == "s" else {"scale": 1.0 / POSITION_UNITS[u]})
+            for c, u in zip(all_cands, units) if len(c)], t
 
 
 def scan_range_control(console: Console, mem: Memory, what: str, low_text: str, high_text: str,
@@ -596,16 +635,225 @@ def load_anchors(console: Console, mem: Memory, offsets_file: Path, fields: list
 
 
 def chain_for(console: Console, mem: Memory, pmap: PointerMap, address: int, label: str) -> list[list[int]]:
-    """Todas las cadenas estáticas hacia `address` (la primera es la más corta)."""
+    """Todas las cadenas estáticas hacia `address` (la primera es la más corta).
+
+    Solo las que llevan a `address` AHORA (comprobado leyendo la memoria): con un mapa de punteros
+    viejo salían cadenas que ya no llegaban al dato."""
     anchors = SEARCH.get("anchors") or []
     chains = find_chains(mem, pmap, address, max_depth=SEARCH["max_depth"], max_offset=SEARCH["max_offset"],
                          max_results=SEARCH["max_results"], max_nodes=SEARCH["max_nodes"],
                          anchors=anchors, anchors_only=bool(anchors))
+    chains = [c for c in chains if resolve(mem, c) == address]
     if not chains:
         console.say(f"    ✗ {label}: sin cadena de punteros estática (prueba con más profundidad)")
         return []
     console.say(f"    ✓ {label}: {len(chains)} cadenas; mejor: {to_hex(chains[0])}")
     return chains
+
+
+# ---------------------------------------------------------------------------
+# BPM y posición: cadenas que siguen valiendo (no copias temporales)
+# ---------------------------------------------------------------------------
+# Visto en real (7.3.0): tras mover el pitch quedaban 148 direcciones con el BPM y el asistente usaba la
+# PRIMERA y su cadena más corta, que a menudo era una copia temporal: funcionaba al calibrar y dejaba de
+# valer al cargar otro tema (lo mismo con la posición). Ahora:
+#  1. escaneo de valores como siempre (BPM moviendo el pitch / tiempo con play-pausa);
+#  2. se carga OTRO tema en el deck: se quedan las direcciones que siguen teniendo el dato (objetos que
+#     duran; las copias del tema anterior se descartan);
+#  3. cadenas de punteros para todas ellas a la vez, con un mapa de punteros recién hecho, y se
+#     comprueban LAS CADENAS (no las direcciones): cargar un tema en el otro deck y tocarlo, y volver a
+#     mover el pitch / reproducir en este deck. Así caen también los punteros "de trabajo" que apuntan
+#     al último tema o deck tocado;
+#  4. si nada sirve (el dato vive en un objeto que se crea con cada tema): escaneo otra vez con el tema
+#     nuevo, cadenas para todas las direcciones y las mismas comprobaciones más otro cambio de tema.
+# Entre las que sobreviven van primero las que repiten la estructura del mismo dato en otro deck, las
+# que ya salieron en una calibración anterior y las que comparten objeto con otros datos del deck.
+STABLE_TOL = {"bpm": 0.06, "position": 0.25}          # en BPM / segundos, al comprobar cadenas
+MIN_CHANGE = {"bpm": 0.1, "position": 1.0}            # el tema nuevo debe dar un valor distinto
+MAX_STABLE_TARGETS = 400
+MAX_SAVED_CHAINS = 200
+
+
+def _stable_texts(field: str, deck: int, other: int) -> dict[str, str]:
+    if field == "bpm":
+        reload = (f"Deck {deck}: carga OTRO tema en el deck {deck}, a ser posible con un BPM distinto, "
+                  "y escribe el BPM que muestra el deck")
+        return {"what": "el BPM", "label": "BPM", "reload": reload, "retry": reload,
+                "same": "    Es el mismo BPM que antes: así no se distinguen las copias del tema anterior. "
+                        "Carga un tema con OTRO BPM.",
+                "other": f"Carga un tema en el deck {other} y mueve un poco su pitch/tempo "
+                         f"(no toques el deck {deck})",
+                "change": f"Deck {deck}: mueve el slider de pitch/tempo y escribe el nuevo BPM que muestra",
+                "changed": "mover el pitch"}
+    return {"what": "la posición", "label": "posición",
+            "reload": f"Deck {deck}: carga OTRO tema en el deck {deck}, reprodúcelo unos segundos, PAUSA y "
+                      "escribe el tiempo transcurrido que muestra el deck",
+            "retry": f"Deck {deck}: reproduce unos segundos más, PAUSA y escribe el tiempo transcurrido",
+            "same": "    Es casi el mismo tiempo que antes: así no se distinguen las copias del tema anterior.",
+            "other": f"Carga un tema en el deck {other}, dale al play unos segundos y páralo "
+                     f"(no toques el deck {deck})",
+            "change": f"Deck {deck}: reproduce otro poco, PAUSA y escribe el tiempo transcurrido",
+            "changed": "reproducir otro poco"}
+
+
+def _stable_targets(mem: Memory, groups: list[tuple[Candidates, dict]]) -> list[tuple[int, str, dict]]:
+    """(dirección, tipo, extra) de todos los candidatos, primero las globales del módulo.
+    Un f32 en la mitad alta de un f64 candidato es el mismo dato: se omite."""
+    f64 = {int(a) for c, _ in groups if c.dtype == "f64" for a in c.addresses.tolist()}
+    out, seen = [], set()
+    for c, extra in groups:
+        for a in c.addresses.tolist():
+            a = int(a)
+            if (c.dtype == "f32" and a - 4 in f64) or (a, c.dtype) in seen:
+                continue
+            seen.add((a, c.dtype))
+            out.append((a, c.dtype, extra))
+    mod_lo, mod_hi = mem.module_base, mem.module_base + mem.module_size
+    out.sort(key=lambda t: (not mod_lo <= t[0] < mod_hi, t[0]))
+    return out
+
+
+def _value_at(mem: Memory, address: int, dtype: str, extra: dict) -> float | None:
+    v = _num(read_scalar(mem, address, dtype))
+    return None if v is None else v * float(extra.get("scale", 1.0) or 1.0)
+
+
+def _chain_pool(console: Console, mem: Memory, pmap: PointerMap, targets: list[tuple[int, str, dict]],
+                label: str) -> list[tuple[list[int], str, dict]]:
+    """Cadenas de punteros hacia todas las direcciones (búsqueda conjunta), solo las que llegan ahora."""
+    console.say(f"    buscando cadenas de punteros hacia {len(targets)} direcciones (tarda un poco)…")
+    anchors = SEARCH.get("anchors") or []
+    found = find_chains_multi(mem, pmap, [a for a, _dt, _ex in targets], max_depth=SEARCH["max_depth"],
+                              max_offset=SEARCH["max_offset"], max_nodes=SEARCH["max_nodes"] * 2,
+                              max_results=100, anchors=anchors, anchors_only=bool(anchors))
+    pool, seen = [], set()
+    for a, dt, extra in targets:
+        for c in found.get(a, []):
+            if tuple(c) not in seen and resolve(mem, c) == a:
+                seen.add(tuple(c))
+                pool.append((c, dt, extra))
+    console.say(f"    {len(pool)} cadenas de punteros hacia {label}")
+    return pool
+
+
+def _check_pool(console: Console, mem: Memory, pool: list, want: float, tol: float, why: str) -> list:
+    """Se queda con las cadenas que leen `want` (± `tol`) ahora."""
+    readers: dict[str, object] = {}
+    keep = []
+    for c, dt, extra in pool:
+        if dt not in readers:
+            readers[dt] = _raw_reader(mem, dt)
+        v = _num(readers[dt](to_hex(c)))  # type: ignore[operator]
+        if v is not None and abs(v * float(extra.get("scale", 1.0) or 1.0) - want) <= tol:
+            keep.append((c, dt, extra))
+    gone = len(pool) - len(keep)
+    console.say(f"    {why}: siguen {len(keep)} de {len(pool)} cadenas"
+                + (f" (se descartan {gone})" if gone else ""))
+    return keep
+
+
+def _ask_changed(console: Console, texts: dict, previous: float | None, min_change: float) -> float:
+    """Pregunta el valor tras cambiar de tema; si es casi el de antes, pide otro (dos veces como mucho)."""
+    v = console.ask_float(texts["reload"])
+    for _ in range(2):
+        if previous is None or abs(v - previous) >= min_change:
+            break
+        console.say(texts["same"])
+        v = console.ask_float(texts["retry"])
+    return v
+
+
+def _check_chains(console: Console, mem: Memory, pool: list, field: str, deck: int, other: int,
+                  cur: dict, reload_first: bool) -> list:
+    """Comprobación de las cadenas con acciones que mueven los objetos "de trabajo" de Rekordbox."""
+    texts = _stable_texts(field, deck, other)
+    tol = STABLE_TOL[field]
+    if reload_first and pool:
+        cur["v"] = _ask_changed(console, texts, cur["v"], MIN_CHANGE[field])
+        pool = _check_pool(console, mem, pool, cur["v"], tol, f"tras cargar otro tema en el deck {deck}")
+    if pool:
+        console.action(texts["other"])
+        pool = _check_pool(console, mem, pool, cur["v"], tol, f"tras usar el deck {other}")
+    if pool:
+        cur["v"] = console.ask_float(texts["change"])
+        pool = _check_pool(console, mem, pool, cur["v"], tol, f"tras {texts['changed']}")
+    return pool
+
+
+def _common_prefix(a: list[int], b: list[int]) -> int:
+    n = 0
+    for x, y in zip(a[:-1], b[:-1]):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def rank_stable(pool: list, field: str, deck: int, known: dict, previous: dict | None) -> list:
+    """Ordena las cadenas comprobadas: (1) misma estructura que el mismo dato en otro deck (cambia
+    un solo desplazamiento, que no es el último), (2) ya salieron en una calibración anterior,
+    (3) comparten objeto con otro dato del mismo deck (en 7.2.3 BPM y posición), (4) más cortas."""
+    prev = {tuple(c) for c in (previous or {}).get("chains", [])}
+    same_field = [[int(x, 16) for x in spec["chain"]] for (f, d), spec in known.items()
+                  if f == field and d is not None and d != deck]
+    same_deck = [[int(x, 16) for x in spec["chain"]] for (f, d), spec in known.items()
+                 if d == deck and f != field]
+
+    def mirror(c: list[int]) -> bool:
+        for k in same_field:
+            if len(k) == len(c):
+                diff = [i for i, (x, y) in enumerate(zip(k, c)) if x != y]
+                if len(diff) == 1 and (diff[0] < len(c) - 1 or len(c) == 1):
+                    return True
+        return False
+
+    def shared(c: list[int]) -> int:
+        best = max((_common_prefix(c, k) for k in same_deck), default=0)
+        return best if best >= 2 else 0
+
+    return sorted(pool, key=lambda p: (not mirror(p[0]), tuple(to_hex(p[0])) not in prev, -shared(p[0]),
+                                       len(p[0]), sum(p[0][1:]), p[0][0]))
+
+
+def find_stable(console: Console, mem: Memory, field: str, deck: int, get_pmap: Callable[[], PointerMap],
+                known: dict, previous: dict | None = None) -> list[tuple[list[int], str, dict]]:
+    """BPM o posición de un deck: cadenas comprobadas, de la mejor a la peor (vacío = no encontrado)."""
+    other = 2 if deck == 1 else 1
+    texts = _stable_texts(field, deck, other)
+    tol = STABLE_TOL[field]
+    scan = scan_bpm if field == "bpm" else scan_position
+    groups, last = scan(console, mem, deck)
+    targets = _stable_targets(mem, groups)
+    if not targets:
+        console.say(f"    ✗ No se encontró {texts['what']}. Puedes repetir este paso más tarde.")
+        return []
+    console.say(f"    {len(targets)} direcciones tienen {texts['what']}. Ahora se comprueba cuáles siguen "
+                "valiendo al cambiar de tema (las copias temporales se descartan).")
+    cur = {"v": _ask_changed(console, texts, last, MIN_CHANGE[field])}
+    kept = [t for t in targets if (v := _value_at(mem, *t)) is not None and abs(v - cur["v"]) <= tol]
+    console.say(f"    {len(kept)} direcciones siguen teniendo {texts['what']} con el tema nuevo"
+                + (f"; se descartan {len(targets) - len(kept)} (copias del tema anterior)"
+                   if len(kept) < len(targets) else ""))
+    pool: list = []
+    if kept:
+        pool = _chain_pool(console, mem, get_pmap(), kept[:MAX_STABLE_TARGETS], texts["label"])
+        pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=False)
+    if not pool:
+        console.say(f"    Ninguna dirección fija sirve: {texts['what']} debe de estar en un objeto que se crea "
+                    "con cada tema. Se busca otra vez con el tema cargado ahora.")
+        groups, cur["v"] = scan(console, mem, deck, first=cur["v"])
+        targets = _stable_targets(mem, groups)[:MAX_STABLE_TARGETS]
+        if targets:
+            pool = _chain_pool(console, mem, get_pmap(), targets, texts["label"])
+            pool = _check_chains(console, mem, pool, field, deck, other, cur, reload_first=True)
+    if not pool:
+        console.say(f"    ✗ {texts['label']}: ninguna cadena de punteros sigue funcionando después de cambiar "
+                    "de tema. Vuelve a intentarlo; si se repite, hay que buscar más hondo (línea de órdenes: "
+                    "--depth 7 --max-offset 0x2000).")
+        return []
+    ranked = rank_stable(pool, field, deck, known, previous)
+    console.say(f"    ✓ {texts['label']}: {len(ranked)} cadenas comprobadas; mejor: {to_hex(ranked[0][0])}")
+    return ranked
 
 
 def build_offsets(version: str, found: list[Found], chains: dict[tuple, list[int]]) -> dict:
@@ -891,27 +1139,41 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
     """Busca cada dato del plan y **lo guarda en cuanto termina** (decisión del usuario: no se pierde
     lo hecho si se cancela o falla después). Volver a calibrar un dato lo sustituye."""
     plan = list(plan) if plan is not None else make_plan(decks, fields)
+    console = _Tracked(console)
     out = out_dir / f"{version}.json"
     cand_path = candidates_path(out_dir, version)
     plan_decks = sorted({d for _f, d in plan if d is not None})
     max_deck = max(plan_decks or decks or [2])
-    state: dict = {"pmap": None, "found": [], "known": load_known(out)}
+    state: dict = {"pmap": None, "pmap_epoch": -1, "found": [], "known": load_known(out)}
     console.say(f"Rekordbox {version} · módulo en 0x{mem.module_base:X} · decks {plan_decks or decks}")
+    mod_lo, mod_hi = mem.module_base, mem.module_base + mem.module_size
+
+    def get_pmap() -> PointerMap:
+        """Mapa de punteros de la memoria; se rehace si el usuario ha hecho algo desde el anterior."""
+        if state["pmap"] is None or state["pmap_epoch"] != console.epoch:
+            console.say("    preparando el mapa de punteros de la memoria (tarda un poco)…")
+            state["pmap"] = None                 # libera el anterior antes de hacer el nuevo
+            state["pmap"] = PointerMap.build(mem)
+            state["pmap_epoch"] = console.epoch
+        return state["pmap"]
 
     def commit(items: list[Found]) -> None:
         """Cadenas de punteros de lo encontrado y escritura inmediata en <versión>.json."""
         if not items:
             return
-        if state["pmap"] is None:
-            console.say("    buscando cadenas de punteros (la primera vez tarda un poco)…")
-            state["pmap"] = PointerMap.build(mem)
-        pmap = state["pmap"]
+        # Variables globales del módulo: la dirección ya es estable; no hace falta el mapa de punteros.
+        only_static = all(mod_lo <= f.address < mod_hi for f in items) and not SEARCH.get("anchors")
+        pmap = None if only_static else get_pmap()
         previous_all = load_candidates(cand_path)
         chains: dict[tuple, list[int]] = {}
         candidates: dict[str, dict] = {}
         for f in items:
             label = f"{f.field}" + (f" deck {f.deck}" if f.deck else "")
-            all_chains = chain_for(console, mem, pmap, f.address, label)
+            if pmap is None:
+                all_chains = [[f.address - mod_lo]]
+                console.say(f"    ✓ {label}: variable global del módulo ({to_hex(all_chains[0])})")
+            else:
+                all_chains = chain_for(console, mem, pmap, f.address, label)
             key = cand_key(f.field, f.deck)
             previous = previous_all.get(key)
             if all_chains and previous:
@@ -924,7 +1186,8 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
                     all_chains = common
                 elif not common:
                     console.say("      ninguna coincide con la sesión anterior: se sustituyen las candidatas.")
-            if f.field in ("fader", "crossfader") or f.field.startswith("eq_") or f.field in RANGE_SCANS:
+            if pmap is not None and (f.field in ("fader", "crossfader") or f.field.startswith("eq_")
+                                     or f.field in RANGE_SCANS):
                 describe_object(console, mem, pmap, f.address)
             if all_chains:
                 chains.setdefault((f.field, f.deck), all_chains[0])
@@ -967,6 +1230,26 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
         if on_saved is not None:
             on_saved(out, [found])
 
+    def commit_ranked(field: str, deck: int, ranked: list[tuple[list[int], str, dict]]) -> None:
+        """Guarda la mejor cadena comprobada en <versión>.json y las demás como candidatas (--recheck)."""
+        if not ranked:
+            return
+        best, dtype, extra = ranked[0]
+        spec = {"chain": to_hex(best), "type": dtype, **extra}
+        merge_into_file(out, {"version": version, "module": "rekordbox.exe", "pointer_size": 8,
+                              "decks": {str(deck): {field: spec}}, "global": {}})
+        kept = ranked[:MAX_SAVED_CHAINS]
+        save_candidates(cand_path, {cand_key(field, deck): {
+            "field": field, "deck": deck, "type": dtype, "extra": extra,
+            "chains": [to_hex(c) for c, _dt, _ex in kept],
+            "chain_meta": {" ".join(to_hex(c)): {"type": dt, "extra": ex} for c, dt, ex in kept}}})
+        state["known"][(field, deck)] = spec
+        found = Found(field, deck, resolve(mem, best) or 0, dtype, extra)
+        state["found"].append(found)
+        console.say(f"    ✓ guardado: {field} (deck {deck})")
+        if on_saved is not None:
+            on_saved(out, [found])
+
     current_deck = object()
     for field, deck in plan:
         if deck is not None and deck != current_deck and field != "is_master":
@@ -983,15 +1266,10 @@ def run(mem: Memory, version: str, decks: list[int], fields: list[str], console:
             if slots:
                 sl, utf16 = slots[0]
                 items.append(Found("track_path", deck, sl, "ptr_utf16" if utf16 else "ptr_utf8", {"max_len": 512}))
-        elif field == "bpm":
-            pick = _pick(console, mem, scan_bpm(console, mem, deck), "BPM")
-            if pick:
-                items.append(Found("bpm", deck, pick[0], pick[1], {}))
-        elif field == "position":
-            cands, extra = scan_position(console, mem, deck)
-            pick = _pick(console, mem, cands, "posición")
-            if pick:
-                items.append(Found("position", deck, pick[0], pick[1], extra if extra.get("scale") != 1.0 else {}))
+        elif field in ("bpm", "position") and deck is not None:
+            previous = load_candidates(cand_path).get(cand_key(field, deck))
+            commit_ranked(field, deck, find_stable(console, mem, field, deck, get_pmap, state["known"], previous))
+            continue
         elif field == "fader":
             cands, _extra = scan_range_control(
                 console, mem, "fader", f"Baja el fader de canal del deck {deck} del todo",

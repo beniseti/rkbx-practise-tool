@@ -136,6 +136,80 @@ def find_chains(mem: Memory, pmap: PointerMap, target: int, max_depth: int = 4,
     return _rank(anchored)[:max_results] + _rank(results)
 
 
+def find_chains_multi(mem: Memory, pmap: PointerMap, targets: list[int], max_depth: int = 4,
+                      max_offset: int = 0x800, max_nodes: int = 20000, max_results: int = 100,
+                      max_suffixes: int = 8, anchors: list[tuple[int, list[int]]] | None = None,
+                      anchors_only: bool = False) -> dict[int, list[list[int]]]:
+    """Como `find_chains`, pero para muchas direcciones a la vez: {dirección: cadenas}.
+
+    Para el BPM y la posición quedan decenas o cientos de direcciones con el mismo valor (copias);
+    buscar una a una costaría lo mismo que la búsqueda normal multiplicado por cada copia. Aquí la
+    búsqueda hacia atrás es una sola: cada posición de memoria visitada lleva los "restos de
+    cadena" de las direcciones que llegan a ella (como mucho `max_suffixes`), así las copias que
+    están en el mismo objeto comparten el trabajo. `max_nodes` es el límite de posiciones por nivel,
+    para todas juntas; se exploran antes las de desplazamientos más pequeños.
+    """
+    mod_lo, mod_hi = mem.module_base, mem.module_base + mem.module_size
+    results: dict[int, list[list[int]]] = {t: [] for t in targets}
+    anchored: dict[int, list[list[int]]] = {t: [] for t in targets}
+    anchors = anchors or []
+
+    def check_anchor(addr: int, suffixes: list[tuple[int, list[int]]]) -> None:
+        for obj, prefix in anchors:
+            if obj <= addr <= obj + max_offset:
+                for t, offs in suffixes:
+                    anchored[t].append(prefix + [addr - obj] + offs)
+
+    frontier: dict[int, list[tuple[int, list[int]]]] = {}
+    for t in targets:
+        if t in frontier:
+            continue
+        if mod_lo <= t < mod_hi and not anchors_only:
+            results[t].append([t - mod_lo])
+        frontier[t] = [(t, [])]
+    for addr, sufs in frontier.items():
+        check_anchor(addr, sufs)
+    # Por cada posición, qué direcciones ya pasaron por ella (como el `seen` de `find_chains`, pero
+    # por dirección: que otra copia la visitara antes no impide que esta también la use).
+    visited: dict[int, set[int]] = {t: {t} for t in frontier}
+    for _depth in range(max_depth):
+        nxt: dict[int, list[tuple[int, list[int]]]] = {}
+        # Primero las posiciones con los desplazamientos acumulados más pequeños.
+        order = sorted(frontier.items(), key=lambda kv: min(sum(o) for _t, o in kv[1]))
+        for addr, sufs in order:
+            lo = max(0, addr - max_offset)
+            vals, slots = pmap.pointing_into(lo, addr)
+            for v, slot in sorted(zip(vals.tolist(), slots.tolist()), key=lambda x: addr - x[0]):
+                off = addr - v
+                if mod_lo <= slot < mod_hi:
+                    if not anchors_only:
+                        for t, offs in sufs:
+                            if len(results[t]) < max_results:
+                                results[t].append([slot - mod_lo, off] + offs)
+                    continue
+                done = visited.get(slot, ())
+                new = [(t, offs) for t, offs in sufs if t not in done]
+                if not new:
+                    continue
+                have = nxt.get(slot)
+                if have is None:
+                    if len(nxt) >= max_nodes:
+                        continue
+                    have = nxt[slot] = []
+                done = visited.setdefault(slot, set())
+                for t, offs in new[:max_suffixes - len(have)]:
+                    have.append((t, [off] + offs))
+                    done.add(t)
+        for slot, sufs in nxt.items():
+            check_anchor(slot, sufs)
+        frontier = nxt
+        if not frontier:
+            break
+        if not anchors and all(len(r) >= max_results for r in results.values()):
+            break
+    return {t: _rank(anchored[t])[:max_results] + _rank(results[t]) for t in targets}
+
+
 def _rank(chains: list[list[int]]) -> list[list[int]]:
     return sorted(chains, key=lambda c: (len(c), sum(c[1:]), c[0]))
 

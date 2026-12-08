@@ -17,10 +17,12 @@ BASE = 0x140000000
 MOD_SIZE = 0x10000
 HEAP = 0x30000000
 STR = 0x38000000
+TRK = 0x2F000000          # objetos "del tema cargado" (por debajo del montón: salen primero al escanear)
 
 
 class FakeRekordbox:
     global_fader = False      # si True, la posición del fader también vive en una global del módulo
+    values_in_deck = True     # si False, BPM y posición solo están en el objeto del tema (+0x58)
 
     def __init__(self, seed=0):
         self.rng = random.Random(seed)
@@ -28,8 +30,12 @@ class FakeRekordbox:
         m.map(BASE, MOD_SIZE)
         m.map(HEAP, 0x20000)
         m.map(STR, 0x20000)
+        m.map(TRK, 0x20000)
         self.m = m
         self.str_next = STR
+        self.trk_next = TRK
+        self.track_obj = {}
+        self.last_touched = 1      # deck cuyo BPM se tocó el último (copia global en módulo+0x6200)
         # módulo+0x5000 -> gestor (HEAP); gestor+0x10*n -> deck n (HEAP+0x1000*n)
         m.write_ptr(BASE + 0x5000, HEAP)
         for n in (1, 2):
@@ -55,8 +61,20 @@ class FakeRekordbox:
         return addr
 
     def load(self, n, addr=None):
-        """Carga un tema (nuevo, o el de `addr`). Como Rekordbox, guarda también el ANTERIOR (+0x48)."""
+        """Carga un tema (nuevo, o el de `addr`). Como Rekordbox, guarda también el ANTERIOR (+0x48).
+
+        Cada carga crea además un objeto "del tema" con COPIAS del BPM (+0x10) y la posición (+0x18):
+        el deck lo enlaza en +0x58 (camino estable) y un puntero estático de trabajo (módulo+0x6100)
+        apunta al último cargado, de cualquier deck. Es la copia "temporal" que encontraba el asistente:
+        está en una dirección más baja y su cadena es la más corta, pero deja de valer en cuanto se
+        carga un tema en otro deck."""
         prev = getattr(self, "current", {}).get(n)
+        obj = self.trk_next
+        self.trk_next += 0x100
+        self.track_obj[n] = obj
+        self.m.write_ptr(HEAP + 0x1000 * n + 0x58, obj)
+        self.m.write_ptr(BASE + 0x6100, obj)
+        self.state[n]["pos"] = 0.0
         if addr is None:
             self.loads += 1
             path = f"C:/share/PIONEER/USBANLZ/{self.loads:03x}/track{self.loads}/ANLZ0000.DAT"
@@ -71,15 +89,19 @@ class FakeRekordbox:
     def flush(self):
         for n, s in self.state.items():
             d = HEAP + 0x1000 * n
-            self.m.write_f32(d + 0x20, s["bpm"])
-            self.m.write_f64(d + 0x28, s["pos"])
+            if self.values_in_deck:
+                self.m.write_f32(d + 0x20, s["bpm"])
+                self.m.write_f64(d + 0x28, s["pos"])
             self.m.write_f32(d + 0x30, s["fader"])
             self.m.write_f32(d + 0x50, s["fader"] ** 3)   # ganancia con curva "logarítmica"
             if self.global_fader:
                 self.m.write_f64(BASE + 0x7000 + 8 * (n - 1), s["fader"])
             self.m.write_f32(d + 0x34, s["eq"])
             self.m.write(d + 0x38, bytes([1 if self.master == n else 0]))
+            self.m.write_f32(self.track_obj[n] + 0x10, s["bpm"])
+            self.m.write_f64(self.track_obj[n] + 0x18, s["pos"])
         self.m.write(HEAP + 0x60, bytes([self.master - 1]))
+        self.m.write_f32(BASE + 0x6200, self.state[self.last_touched]["bpm"])
         for i in range(400):   # el ruido cambia en cada acción
             if self.rng.random() < 0.3:
                 self.m.write_f32(HEAP + 0x8000 + i * 4, self.rng.uniform(0, 200))
@@ -114,14 +136,22 @@ class ScriptedConsole:
             s["eq"] = 0.0 if "mínimo" in t else 1.0 if "máximo" in t else 0.5
         elif "master" in t:
             rb.master = n
+        if "pitch" in t:                         # p. ej. «carga un tema en el deck 2 y mueve su pitch»
+            s["bpm"] = round(rb.rng.uniform(118, 135), 2)
+            rb.last_touched = n
+        if "play" in t:
+            s["pos"] += 4.0
         rb.flush()
 
     def ask_float(self, text):
         rb, t = self.rb, text.lower()
         n = self._deck(t)
         s = rb.state[n]
+        if "carga otro tema" in t or "carga un tema" in t:
+            rb.load(n)
         if "bpm" in t:
             s["bpm"] = round(rb.rng.uniform(118, 135), 2)
+            rb.last_touched = n
             rb.flush()
             return s["bpm"]
         if "tiempo" in t:
@@ -145,7 +175,8 @@ def test_scan_and_refine():
     rb.state[1]["bpm"] = 127.5
     rb.flush()
     c = refine(mem, c, lambda v, s: np.abs(v - 127.5) < 0.01)
-    assert c.addresses.tolist() == [HEAP + 0x1020]
+    # el deck, la copia del tema y la global con el último BPM tocado: todas siguen el pitch
+    assert c.addresses.tolist() == [rb.track_obj[1] + 0x10, HEAP + 0x1020, BASE + 0x6200]
 
 
 def test_pointer_chain_search():
@@ -155,6 +186,90 @@ def test_pointer_chain_search():
     chains = find_chains(mem, pmap, HEAP + 0x2030)   # fader deck 2
     assert [0x5000, 0x20, 0x30] in chains
     assert resolve(mem, chains[0]) == HEAP + 0x2030
+
+
+def test_bpm_and_position_skip_temporary_copies(tmp_path):
+    """Visto en real: el asistente usaba la PRIMERA dirección con el BPM (o la posición) y su cadena
+    más corta, que a menudo es una copia temporal: funcionaba al calibrar y dejaba de valer al cargar
+    otro tema. Ahora busca cadenas para todas las direcciones y se queda con las que siguen leyendo
+    el dato tras cargar otro tema en el deck, cargar en el otro deck y mover el pitch."""
+    rb = FakeRekordbox(seed=12)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = ScriptedConsole(rb)
+    out = run(mem, "7.3.0", [1], ["bpm", "position"], console, tmp_path)
+    data = json.loads(out.read_text())
+    d1 = data["decks"]["1"]
+    assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x20"]           # ni [0x6100, 0x10] ni [0x6200]
+    assert d1["position"]["chain"] == ["0x5000", "0x10", "0x28"]      # mismo objeto que el BPM
+    assert d1["position"]["type"] == "f64"
+
+    # Más tarde: se carga un tema en el deck 2 y se mueve su pitch; el deck 1 se sigue leyendo bien.
+    rb.load(2)
+    rb.state[2]["bpm"], rb.last_touched = 100.0, 2
+    rb.state[1]["pos"] = 33.0
+    rb.flush()
+    d = DeckReader(rb.m, OffsetTable.from_dict(data), decks=1).read().decks[0]
+    assert abs(d.bpm - rb.state[1]["bpm"]) < 1e-3 and abs(d.position_s - 33.0) < 1e-6
+
+    # Las cadenas temporales no quedan ni entre las candidatas para --recheck.
+    from rkbx_practice.offset_detect.wizard import candidates_path, load_candidates
+    cands = load_candidates(candidates_path(tmp_path, "7.3.0"))
+    for key in ("bpm:1", "position:1"):
+        assert not any(c[0] in ("0x6100", "0x6200") for c in cands[key]["chains"])
+    assert any("copias del tema anterior" in line for line in console.log)
+    assert any("se descartan" in line and "usar el deck 2" in line for line in console.log)   # la global
+
+
+def test_bpm_and_position_in_object_created_with_each_track(tmp_path):
+    """Si el dato solo vive en un objeto que se crea con cada tema, ninguna dirección se mantiene al
+    cambiar de tema: se vuelve a escanear con el tema nuevo y se comprueban las cadenas con otro cambio
+    de tema, el otro deck y el pitch. Gana el camino deck → objeto del tema, no el puntero de trabajo."""
+    rb = FakeRekordbox(seed=14)
+    rb.values_in_deck = False
+    rb.flush()
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = ScriptedConsole(rb)
+    out = run(mem, "7.3.1", [1], ["bpm", "position"], console, tmp_path)
+    d1 = json.loads(out.read_text())["decks"]["1"]
+    assert d1["bpm"]["chain"] == ["0x5000", "0x10", "0x58", "0x10"]
+    assert d1["position"]["chain"] == ["0x5000", "0x10", "0x58", "0x18"]
+    assert sum("debe de estar en un objeto que se crea" in line for line in console.log) == 2
+    rb.load(1)
+    rb.load(2)                                   # el puntero de trabajo pasa al deck 2
+    rb.state[1].update(bpm=124.5, pos=12.0)
+    rb.flush()
+    d = DeckReader(rb.m, OffsetTable.from_dict(json.loads(out.read_text())), decks=1).read().decks[0]
+    assert abs(d.bpm - 124.5) < 1e-3 and abs(d.position_s - 12.0) < 1e-6
+
+
+def test_stable_search_reports_failure(tmp_path, monkeypatch):
+    """Sin ninguna cadena que aguante, no se guarda nada y se dice cómo seguir."""
+    from rkbx_practice.offset_detect import wizard
+    monkeypatch.setitem(wizard.SEARCH, "max_depth", 1)          # demasiado poco hondo para el simulado
+    rb = FakeRekordbox(seed=15)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    console = ScriptedConsole(rb)
+    out = run(mem, "7.3.2", [1], ["bpm"], console, tmp_path)
+    assert not out.exists() or "bpm" not in json.loads(out.read_text()).get("decks", {}).get("1", {})
+    assert any("ninguna cadena de punteros sigue funcionando" in line for line in console.log)
+
+
+def test_find_chains_multi_matches_single():
+    from rkbx_practice.offset_detect.pointerscan import find_chains_multi
+    rb = FakeRekordbox(seed=13)
+    mem = FakeProcessMemory(rb.m, MOD_SIZE)
+    pmap = PointerMap.build(mem)
+    t1, t2 = rb.track_obj[1] + 0x10, rb.track_obj[2] + 0x10     # el deck 2 se cargó el último
+    targets = [HEAP + 0x1020, HEAP + 0x2030, t1, t2, BASE + 0x6200]
+    multi = find_chains_multi(mem, pmap, targets, max_depth=4)
+    for t in targets:
+        assert multi[t], hex(t)
+        assert all(resolve(mem, c) == t for c in multi[t])
+        assert multi[t][0] == find_chains(mem, pmap, t)[0]
+    # Los caminos compartidos (gestor → deck) no se pierden aunque otra dirección pasara antes por ellos.
+    assert [0x5000, 0x10, 0x58, 0x10] in multi[t1] and [0x5000, 0x20, 0x58, 0x10] in multi[t2]
+    assert [0x6100, 0x10] in multi[t2]
+    assert multi[BASE + 0x6200][0] == [0x6200]
 
 
 def test_find_strings():
