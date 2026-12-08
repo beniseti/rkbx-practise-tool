@@ -1,0 +1,64 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:U;src:url(../../src/rkbx_practice/ui/fonts/Unbounded-Bold.ttf)}
+@font-face{font-family:I;src:url(../../src/rkbx_practice/ui/fonts/Inter-Medium.ttf)}
+@font-face{font-family:I;font-weight:700;src:url(../../src/rkbx_practice/ui/fonts/Inter-Bold.ttf)}
+@font-face{font-family:M;src:url(../../src/rkbx_practice/ui/fonts/JetBrainsMono-Regular.ttf)}
+*{margin:0;box-sizing:border-box}
+body{width:3240px;height:1350px;background:#07060B;color:#fff;font-family:I;position:relative;overflow:hidden;
+background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:56px 56px}
+.glow{position:absolute;border-radius:50%;filter:blur(140px);opacity:.55}
+.p{position:absolute;top:0;width:1080px;height:1350px;padding:110px 96px}
+.k{font-family:M;letter-spacing:.2em;font-size:26px;color:#22E5FF;text-transform:uppercase}
+h1{font-family:U;font-size:118px;line-height:1.02;margin:36px 0}
+h2{font-family:U;font-size:76px;line-height:1.08;margin:30px 0 40px}
+p{font-size:36px;line-height:1.45;color:#C9C4DA}
+.mag{color:#FF2BD6}.cy{color:#22E5FF}
+.card{background:#0E0C16;border:2px solid #2A2638;border-radius:28px;padding:34px 38px;margin-top:26px}
+.row{display:flex;justify-content:space-between;font-size:32px;padding:16px 0;border-bottom:1px solid #2A2638}
+.row:last-child{border:0}.row .m{font-family:M;color:#22E5FF}
+.done{text-decoration:line-through;color:#4ADE80}.next{color:#FFD23F}
+.pill{display:inline-block;font-family:M;font-size:28px;padding:16px 30px;border-radius:999px;border:2px solid #9B7BFF;margin:10px 12px 0 0}
+.btn{display:inline-block;background:#FF2BD6;color:#fff;font-family:U;font-size:40px;padding:30px 56px;border-radius:999px;box-shadow:0 0 60px #FF2BD6aa;margin-top:50px}
+#wave{position:absolute;left:0;top:1040px;width:3240px;height:200px}
+</style></head><body>
+<div class="glow" style="width:900px;height:900px;background:#FF2BD6;left:-300px;top:-200px"></div>
+<div class="glow" style="width:900px;height:900px;background:#22E5FF;left:1300px;top:700px;opacity:.35"></div>
+<div class="glow" style="width:900px;height:900px;background:#9B7BFF;left:2600px;top:-250px"></div>
+<canvas id="wave" width="3240" height="200"></canvas>
+
+<div class="p" style="left:0">
+ <div style="display:flex;gap:14px;align-items:flex-end;height:120px">
+  <i style="width:30px;height:60px;background:#22E5FF;border-radius:8px"></i><i style="width:30px;height:110px;background:#22E5FF;border-radius:8px"></i>
+  <i style="width:30px;height:85px;background:#FF2BD6;border-radius:8px"></i><i style="width:30px;height:45px;background:#FF2BD6;border-radius:8px"></i>
+  <span style="font-family:U;font-size:58px;margin-left:24px">MIXREPLAY</span></div>
+ <div class="k" style="margin-top:110px">// Para DJs con Rekordbox 7</div>
+ <h1>Practica.<br><span class="cy">Graba.</span><br><span class="mag">Revisa.</span></h1>
+ <p>Tu asistente de práctica que va junto a Rekordbox y escucha cada mezcla contigo.</p>
+ <p class="k" style="position:absolute;bottom:330px;color:#9B7BFF">Desliza →</p>
+</div>
+
+<div class="p" style="left:1080px">
+ <div class="k">01 · Sesiones de práctica</div>
+ <h2>Elige una playlist.<br>Te ordena <span class="cy">la sesión</span>.</h2>
+ <p>BPM cercanos y tonalidades compatibles en la rueda Camelot. Cada tema que cargas se tacha solo y te sugiere el siguiente.</p>
+ <div class="card">
+  <div class="row done"><span>Tema cargado</span><span class="m">124 · 8A</span></div>
+  <div class="row next"><span>▶ Siguiente sugerencia</span><span class="m">125 · 9A</span></div>
+  <div class="row"><span>En la lista</span><span class="m">126 · 9B</span></div>
+ </div>
+</div>
+
+<div class="p" style="left:2160px">
+ <div class="k">02 · Graba y revisa</div>
+ <h2>Escucha tus<br>mezclas <span class="mag">otra vez</span>.</h2>
+ <p>Graba el audio de tu sesión y revisa cada transición con los faders y el EQ de cada momento.</p>
+ <div><span class="pill">Transiciones</span><span class="pill">Fader cuts</span><span class="pill">Bass swaps</span><span class="pill">Loops y FX</span></div>
+ <div class="btn">Descárgala gratis</div>
+ <div class="k" style="margin-top:34px">mixreplay.com · Windows</div>
+</div>
+<script>
+const c=document.getElementById('wave').getContext('2d');
+for(let x=0;x<3240;x+=12){const h=20+80*Math.abs(Math.sin(x/90)*Math.sin(x/23+1)*Math.cos(x/400));
+const g=c.createLinearGradient(0,0,3240,0);g.addColorStop(0,'#FF2BD6');g.addColorStop(.5,'#22E5FF');g.addColorStop(1,'#9B7BFF');
+c.fillStyle=g;c.globalAlpha=.55;c.fillRect(x,100-h,6,h*2);}
+</script></body></html>
