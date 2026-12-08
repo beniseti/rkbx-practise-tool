@@ -190,15 +190,14 @@
   },
   "global": {
     "crossfader": {
+      "vtable": "0x5912F20",
       "chain": [
-        "0x6438060",
-        "0x740",
-        "0x14"
+        "0x8"
       ],
       "type": "f32",
       "map": [
         0.0,
-        1.0
+        1023.0
       ]
     },
     "beat_fx_on": {
@@ -212,5 +211,6 @@
     }
   },
   "_source": "calibrated",
-  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar"
+  "_note_color_fx": "COLOR por vtable (módulo+0x3B43338, objeto único); sin comprobar tras reiniciar",
+  "_note_crossfader": "Crossfader por vtable (módulo+0x5912F20, 4 objetos con el mismo valor 0..1023); aguanta reinicio"
 }
