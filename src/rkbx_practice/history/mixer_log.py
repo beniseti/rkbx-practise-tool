@@ -16,9 +16,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-FIELDS = ("fader", "eq_high", "eq_mid", "eq_low", "playing", "gain", "color_fx", "position_s")
+FIELDS = ("fader", "eq_high", "eq_mid", "eq_low", "playing", "gain", "color_fx", "position_s", "bpm")
 SHORT = {"fader": "fader", "eq_high": "high", "eq_mid": "mid", "eq_low": "low", "playing": "playing",
-         "gain": "gain", "color_fx": "color", "position_s": "pos"}
+         "gain": "gain", "color_fx": "color", "position_s": "pos", "bpm": "bpm"}
 # La posición (versión 3, para la onda bajo cada plato) avanza sola mientras suena: no cuenta como
 # cambio salvo un salto (loop, hot cue…) de más de JUMP_S respecto a lo esperado; entre muestras,
 # la revisión la interpola.
@@ -57,7 +57,7 @@ class MixerLog:
                 v = getattr(d, f, None) if d is not None else None
                 if f == "playing":
                     row.append(None if v is None else int(bool(v)))
-                elif f == "position_s":
+                elif f in ("position_s", "bpm"):
                     row.append(None if v is None else round(float(v), 2))
                 else:
                     row.append(None if v is None else round(float(v), 3))

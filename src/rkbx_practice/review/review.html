@@ -376,7 +376,7 @@ function parseMixer(m) {
     const d = [];
     for (let n = 1; n <= m.decks; n++) {
       const g = (k) => col(r, `d${n}_${k}`);
-      const x = {fader: g("fader"), high: g("high"), mid: g("mid"), low: g("low"), gain: g("gain"), color: g("color"), playing: g("playing"), pos: g("pos")};
+      const x = {fader: g("fader"), high: g("high"), mid: g("mid"), low: g("low"), gain: g("gain"), color: g("color"), playing: g("playing"), pos: g("pos"), bpm: g("bpm")};
       if (x.gain != null) has.gain = true;
       if (x.color != null) has.color = true;
       d.push(x);
@@ -675,7 +675,7 @@ function mixInterp(t) {
   const lerp = (x, y) => (x == null || y == null) ? x : x + (y - x) * f;
   return {t, d: a.d.map((d, k) => ({fader: lerp(d.fader, b.d[k].fader), high: lerp(d.high, b.d[k].high),
     mid: lerp(d.mid, b.d[k].mid), low: lerp(d.low, b.d[k].low), gain: lerp(d.gain, b.d[k].gain),
-    color: lerp(d.color, b.d[k].color), playing: d.playing})),
+    color: lerp(d.color, b.d[k].color), playing: d.playing, bpm: d.bpm})),
     fx: {on: a.fx.on, level: lerp(a.fx.level, b.fx.level)}};
 }
 
@@ -726,10 +726,9 @@ function platterSvg(k) {
       <circle cx="100" cy="100" r="34" fill="${col}" opacity=".85"/>
       <circle cx="100" cy="100" r="34" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="2"/>
       <rect x="97" y="14" width="6" height="26" rx="3" fill="#e6e8eb"/>
-      <text x="100" y="94" text-anchor="middle" font-size="11" font-weight="700" fill="#111">DECK</text>
-      <text x="100" y="114" text-anchor="middle" font-size="20" font-weight="800" fill="#111">${k + 1}</text>
     </g>
-    <circle cx="100" cy="100" r="4" fill="#d5d8dd"/>
+    <text class="cbpm" x="100" y="106" text-anchor="middle" font-size="19" font-weight="800" fill="#111" font-family="JetBrains Mono, Consolas, monospace">–</text>
+    <text x="100" y="121" text-anchor="middle" font-size="8" font-weight="700" fill="#111" letter-spacing="1.5">BPM</text>
   </svg>`;
 }
 
@@ -865,6 +864,10 @@ function updateMixer(t) {
     const tr = trackOnDeck(k + 1, t);
     el.querySelector(".pt").textContent = tr ? `${name(tr)}${tr.bpm ? " · " + tr.bpm + " BPM" : ""}` : "–";
     el.querySelector(".pt").title = el.querySelector(".pt").textContent;
+    // BPM en el centro del plato (pedido del usuario): el real con pitch si se grabó; si no, el del tema
+    const bpm = d && d.bpm != null ? d.bpm : tr && tr.bpm ? Number(tr.bpm) : null;
+    const cb = el.querySelector(".cbpm");
+    if (cb) cb.textContent = bpm == null ? "–" : bpm.toFixed(bpm >= 100 ? 1 : 2);
     const cv = el.querySelector(".pwave");
     if (cv) drawDeckWave(cv, tr && MIX.waves[tr.anlz_path], deckPosAt(k, t));
     const pl = el.querySelector(".ploop");
