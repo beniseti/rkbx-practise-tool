@@ -64,6 +64,23 @@ def _process_image_path(handle) -> str | None:
     return None
 
 
+_K32 = None
+
+
+def _k32():
+    """kernel32 propio (no comparte argtypes con pymem ni con el asistente)."""
+    global _K32
+    if _K32 is None:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        k.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        k.VirtualQueryEx.restype = ctypes.c_size_t
+        k.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+                                        ctypes.POINTER(ctypes.c_size_t)]
+        k.ReadProcessMemory.restype = wintypes.BOOL
+        _K32 = k
+    return _K32
+
+
 @dataclass
 class PymemAccess:
     """Implementación de MemoryAccess sobre pymem (solo lectura)."""
@@ -74,10 +91,23 @@ class PymemAccess:
     module_size: int = 0          # SizeOfImage del módulo (0 = desconocido); lo usan las firmas
 
     def read_bytes(self, address: int, size: int) -> bytes:
+        if size > 0x1000:
+            return self._read_big(address, size)
         try:
             return self.pm.read_bytes(address, size)  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001  (pymem lanza varios tipos)
             raise MemoryReadError(f"Lectura fallida en 0x{address:X}: {exc}") from exc
+
+    def _read_big(self, address: int, size: int) -> bytes:
+        """Lecturas grandes (búsqueda por vtable) con ReadProcessMemory propio, sin pymem."""
+        k32 = _k32()
+        buf = ctypes.create_string_buffer(size)
+        got = ctypes.c_size_t()
+        ok = k32.ReadProcessMemory(self.pm.process_handle, ctypes.c_void_p(address), buf, size,  # type: ignore[attr-defined]
+                                   ctypes.byref(got))
+        if not ok or got.value != size:
+            raise MemoryReadError(f"Lectura fallida en 0x{address:X}")
+        return buf.raw
 
     def regions(self) -> list[tuple[int, int]]:
         """Regiones confirmadas y escribibles (para buscar objetos por su vtable)."""
@@ -86,9 +116,7 @@ class PymemAccess:
                         ("AllocationProtect", wintypes.DWORD), ("PartitionId", wintypes.WORD),
                         ("RegionSize", ctypes.c_size_t), ("State", wintypes.DWORD),
                         ("Protect", wintypes.DWORD), ("Type", wintypes.DWORD)]
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # propia: no comparte argtypes
-        k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-        k32.VirtualQueryEx.restype = ctypes.c_size_t
+        k32 = _k32()
         out, addr, mbi = [], 0, MBI()
         handle = self.pm.process_handle  # type: ignore[attr-defined]
         while addr < 0x7FFFFFFFFFFF:
