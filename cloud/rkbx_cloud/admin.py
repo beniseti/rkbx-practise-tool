@@ -47,7 +47,13 @@ def metrics(s: Settings, db: Session, now=None) -> dict:
                             .where(Subscription.status.in_(("active", "trialing", "past_due")))) or 0
     price = {"normal": s.price_normal_eur, "pro": s.price_pro_eur}
     # solo lo que se cobra: un plan puesto a mano en el panel no paga
-    mrr = sum(price.get(service.effective_plan(s, u), 0) for u in users if not u.plan_override)
+    def paying(u):        # lo que paga por Paddle (sin planes puestos a mano ni códigos Fundador)
+        best = "free"
+        for sub in u.subscriptions:
+            if sub.status in ("active", "trialing", "past_due") and price.get(sub.plan, 0) > price.get(best, 0):
+                best = sub.plan
+        return price.get(best, 0)
+    mrr = sum(paying(u) for u in users)
     devices = db.scalar(select(func.count(func.distinct(AuthToken.device_id)))
                         .where(AuthToken.kind == "app")) or 0
     active_links = sum(1 for link in db.scalars(select(ShareLink).where(ShareLink.revoked_at.is_(None))).all()
@@ -72,6 +78,7 @@ def metrics(s: Settings, db: Session, now=None) -> dict:
         "open_takedowns": db.scalar(select(func.count()).select_from(TakedownRequest)
                                     .where(TakedownRequest.status == "open")) or 0,
         "pending_offsets": len(list_submissions(s)),
+        "founder_users": sum(1 for u in users if u.promo_until is not None and aware(u.promo_until) > now),
         "signups_per_day": signups,
         "uploads_per_day": uploads,
     }
@@ -90,6 +97,8 @@ def _user_row(s: Settings, db: Session, u: User) -> dict:
         "devices": len({t.device_id for t in u.tokens if t.kind == "app"}),
         "last_seen": max((aware(t.last_used_at) for t in u.tokens if t.last_used_at), default=None),
         "over_limit": u.over_limit_since is not None,
+        "promo_plan": u.promo_plan if u.promo_until is not None and aware(u.promo_until) > utcnow() else None,
+        "promo_until": aware(u.promo_until).isoformat() if u.promo_until is not None else None,
     }
 
 

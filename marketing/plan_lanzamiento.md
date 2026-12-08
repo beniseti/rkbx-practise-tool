@@ -7,7 +7,7 @@
 - a los primeros que lleguen desde los foros y den feedback (p. ej. 3 meses de plan Normal);
 - a quien ayude a **completar versiones de Rekordbox** (sobre todo antiguas) calibrando los offsets en su PC (p. ej. 6 meses de Normal o 3 de Pro por versión validada).
 
-Para lo segundo hace falta un cambio en la app: hoy «Calibrar Rekordbox…» es solo para administradores y la web dice que no se invita a calibrar. Opciones: un rol «calibrador» que se da a mano por cuenta (sin los demás permisos de administrador) y que el resultado se envíe para revisarlo antes de subirlo a `data/offsets`.
+**Implementado:** códigos en el panel `/admin` (solo durante los 6 primeros meses), canje en «Mi cuenta» y código automático al aprobar una calibración (6 meses de Normal por defecto). Lo que sigue era la propuesta original: hoy «Calibrar Rekordbox…» es solo para administradores y la web dice que no se invita a calibrar. Opciones: un rol «calibrador» que se da a mano por cuenta (sin los demás permisos de administrador) y que el resultado se envíe para revisarlo antes de subirlo a `data/offsets`.
 
 ---
 

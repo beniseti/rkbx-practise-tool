@@ -94,5 +94,11 @@
  "\"¿Usar esta sesión como demo pública? Cualquiera con la dirección podrá escucharla en /demo (sin enlace secreto ni caducidad; no sale en los buscadores). Usa solo música sin copyright o tuya.\"": "\"Use this session as the public demo? Anyone with the address will be able to listen to it at /demo (no secret link or expiry; it does not appear in search engines). Only use copyright-free music or your own.\"",
  "<a href=\"/retirada\">Retirada de contenido</a>": "<a href=\"/retirada\">Content removal</a>",
  "⚙ Administración": "⚙ Administration",
- "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\",\n                  blocked: \"bloqueado (retirada en revisión)\"};": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\",\n                  blocked: \"blocked (removal under review)\"};"
+ "{ok: \"activo\", expired: \"caducado\", used_up: \"sin visitas\", revoked: \"anulado\", paused: \"en pausa (plan gratis)\",\n                  blocked: \"bloqueado (retirada en revisión)\"};": "{ok: \"active\", expired: \"expired\", used_up: \"no visits left\", revoked: \"revoked\", paused: \"paused (free plan)\",\n                  blocked: \"blocked (removal under review)\"};",
+ ">Código Fundador<": ">Founder code<",
+ "Si tienes un código Fundador (por ayudarnos en el lanzamiento), canjéalo aquí para tener meses\n      gratis de un plan de pago.": "If you have a Founder code (for helping us at launch), redeem it here to get free months\n      of a paid plan.",
+ ">Canjear<": ">Redeem<",
+ "`Tienes el plan ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(ME.promo.until)}.`": "`You have the ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(ME.promo.until)}.`",
+ "`Se pueden canjear hasta el ${fmtDate(p.end)}.`": "`Codes can be redeemed until ${fmtDate(p.end)}.`",
+ "`¡Hecho! Plan ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(r.until)}.`": "`Done! ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(r.until)}.`"
 }

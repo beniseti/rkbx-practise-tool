@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -52,6 +52,9 @@ def effective_plan(s: Settings, user: User) -> str:
     if user.plan_override in ORDER:
         return user.plan_override
     best = FREE
+    if user.promo_plan in ORDER and user.promo_until is not None and \
+            aware(user.promo_until) > datetime.now(timezone.utc):
+        best = user.promo_plan                     # código «Fundador»
     for sub in user.subscriptions:
         if sub.status in paddle.ACTIVE_STATUSES and sub.plan in ORDER:
             if ORDER.index(sub.plan) > ORDER.index(best):
@@ -102,6 +105,8 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
             "scheduled_change": sub.scheduled_change},
         "is_admin": user.is_admin,
         "is_calibrator": bool(user.is_calibrator),
+        "promo": None if user.promo_until is None or aware(user.promo_until) <= utcnow() else {
+            "plan": user.promo_plan, "until": aware(user.promo_until).isoformat()},
         "can_calibrate": bool(user.is_admin or user.is_calibrator),
         "email_confirmed": user.email_confirmed_at is not None,
         "support_email": s.support_email,

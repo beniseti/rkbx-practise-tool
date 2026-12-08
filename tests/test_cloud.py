@@ -826,3 +826,56 @@ def test_admin_panel(tmp_path):
     r = other.post("/api/v1/offsets/submit", headers=H2, json={"offsets": table})
     assert r.status_code == 409 and r.json()["code"] == "already_published"
     assert c.get("/api/v1/admin/metrics", headers=H2).status_code == 403
+
+
+# ------------------------------------------------------------------ códigos Fundador
+def test_founder_codes(tmp_path):
+    from datetime import datetime, timezone
+    from rkbx_cloud import founder
+    s = make_settings(tmp_path, offset_submissions_dir=str(tmp_path / "subs"), offsets_dir=str(tmp_path / "offs"))
+    app = create_app(s)
+    c = TestClient(app)
+    register(c)
+    H = app_token(c)
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_admin = True
+        db.commit()
+    assert c.get("/api/v1/founder").json() == {"started": False, "start": None, "end": None, "active": True,
+                                               "months": 6}
+    code = c.post("/api/v1/admin/founder", headers=H, json={"plan": "pro", "months": 3, "max_uses": 1}).json()
+    assert code["code"].startswith("FUND-")
+    promo = c.get("/api/v1/founder").json()
+    assert promo["started"] and promo["active"]
+    start, end = datetime.fromisoformat(promo["start"]), datetime.fromisoformat(promo["end"])
+    assert 181 <= (end - start).days <= 184                                   # 6 meses
+    other = TestClient(app)
+    register(other, "f@example.com")
+    H2 = app_token(other, "f@example.com")
+    r = other.post("/api/v1/founder/redeem", headers=H2, json={"code": code["code"].lower()})
+    assert r.status_code == 200 and r.json()["plan"] == "pro"
+    me = other.get("/api/v1/me", headers=H2).json()
+    assert me["plan"] == "pro" and me["promo"]["plan"] == "pro"
+    assert other.post("/api/v1/founder/redeem", headers=H2, json={"code": code["code"]}).status_code == 409
+    assert other.post("/api/v1/founder/redeem", headers=H2, json={"code": "FUND-NOPE-NOPE"}).status_code == 404
+    assert c.get("/api/v1/admin/metrics", headers=H).json()["mrr_eur"] == 0     # regalado: no se cobra
+    # aprobar una calibración crea un código de recompensa
+    table = {"version": "7.1.4", "decks": {"1": {"bpm": {"chain": ["0x1"], "type": "f32"}}}}
+    with app.state.sessionmaker() as db:
+        db.query(User).filter(User.email == "f@example.com").one().is_calibrator = True
+        db.commit()
+    other.post("/api/v1/offsets/submit", headers=H2, json={"offsets": table})
+    sub = c.get("/api/v1/admin/offsets", headers=H).json()["submissions"][0]
+    res = c.post(f"/api/v1/admin/offsets/7.1.4/{sub['id']}", headers=H, json={"action": "approve"}).json()
+    assert res["reward_code"].startswith("FUND-")
+    codes = c.get("/api/v1/admin/founder", headers=H).json()["codes"]
+    assert {x["reason"] for x in codes} == {"feedback", "calibration"}
+    # pasados los 6 meses: ni se crean ni se canjean
+    with app.state.sessionmaker() as db:
+        later = founder.add_months(datetime.now(timezone.utc), 7)
+        assert founder.promo_status(s, db, later)["active"] is False
+        u = db.query(User).filter(User.email == "dj@example.com").one()
+        import pytest as _p
+        with _p.raises(service.ServiceError):
+            founder.redeem(s, db, u, res["reward_code"], now=later)
+        with _p.raises(service.ServiceError):
+            founder.create_code(s, db, "normal", 1, now=later)

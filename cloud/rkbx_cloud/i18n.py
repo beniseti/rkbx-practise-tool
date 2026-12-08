@@ -355,6 +355,16 @@ EN: dict[str, str] = {
     "Rekordbox {version} ya está calibrada y validada; no hace falta enviarla otra vez.":
         "Rekordbox {version} is already calibrated and validated; there's no need to submit it again.",
     "Tu calibración de Rekordbox {version}": "Your Rekordbox {version} calibration",
+    "¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa versión la reciben "
+    "solos.": "Thank you for calibrating Rekordbox {version}! It's now published: everyone on that version gets "
+              "it automatically.",
+    "Tu recompensa Fundador: {months} meses del plan {plan} gratis. Canjea este código en «Mi cuenta»: {code}":
+        "Your Founder reward: {months} months of the {plan} plan for free. Redeem this code in “My account”: {code}",
+    "La promoción Fundador ha terminado": "The Founder promotion has ended",
+    "Meses (1-24) o usos (1-1000) no válidos": "Invalid months (1-24) or uses (1-1000)",
+    "Ese código no existe o ya no vale": "That code doesn't exist or is no longer valid",
+    "Ese código ya se ha usado": "That code has already been used",
+    "Ya has canjeado este código": "You've already redeemed this code",
     "Gracias por calibrar Rekordbox {version}. Otra calibración de esa versión ya se ha validado antes, así que la "
     "tuya no se usará. Si tienes otra versión sin calibrar, nos ayudas mucho con ella.":
         "Thank you for calibrating Rekordbox {version}. Another calibration of that version was validated first, so "

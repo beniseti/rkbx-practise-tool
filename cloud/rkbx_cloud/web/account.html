@@ -36,6 +36,18 @@
     <div class="msg" id="planMsg"></div>
   </section>
 
+  <section class="card" id="founderBox" hidden>
+    <h2>Código Fundador</h2>
+    <p class="hint">Si tienes un código Fundador (por ayudarnos en el lanzamiento), canjéalo aquí para tener meses
+      gratis de un plan de pago. <span id="promoEnd"></span></p>
+    <div id="promoNow" class="warn"></div>
+    <form id="redeemForm" class="row">
+      <input id="redeemCode" placeholder="FUND-XXXX-XXXX" style="max-width:240px" autocomplete="off">
+      <button class="primary">Canjear</button>
+    </form>
+    <div class="msg" id="redeemMsg"></div>
+  </section>
+
   <section class="card">
     <h2>Sesiones en la nube</h2>
     <p class="hint">Se suben desde la app: menú Archivo → «Cuenta en la nube…» y, en el Histórico, «☁ Subir a la nube».</p>
@@ -120,7 +132,24 @@ async function loadMe() {
   $("confirmBox").hidden = ME.email_confirmed !== false;
   $("confirmEmail").textContent = ME.email;
   renderPlans();
+  $("promoNow").textContent = ME.promo ? `Tienes el plan ${ME.promo.plan === "pro" ? "Pro" : "Normal"} gratis hasta el ${fmtDate(ME.promo.until)}.` : "";
 }
+
+async function loadFounder() {
+  const p = await api("GET", "/api/v1/founder");
+  $("founderBox").hidden = !(p.active || ME.promo);
+  $("redeemForm").hidden = !p.active;
+  $("promoEnd").textContent = p.end && p.active ? `Se pueden canjear hasta el ${fmtDate(p.end)}.` : "";
+}
+$("redeemForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("POST", "/api/v1/founder/redeem", {code: $("redeemCode").value});
+    say($("redeemMsg"), `¡Hecho! Plan ${r.plan === "pro" ? "Pro" : "Normal"} gratis hasta el ${fmtDate(r.until)}.`, "ok");
+    $("redeemCode").value = "";
+    await loadMe();
+  } catch (e) { say($("redeemMsg"), e.message, "err"); }
+};
 
 function renderPlans() {
   if (!PLANS || !ME) return;
@@ -325,7 +354,7 @@ $("logout").onclick = async () => { await api("POST", "/api/v1/auth/logout"); lo
   try {
     [BILLING, PLANS] = await Promise.all([api("GET", "/api/v1/billing/config"), api("GET", "/api/v1/plans")]);
     await loadMe();
-    await Promise.all([loadSessions(), loadTokens()]);
+    await Promise.all([loadSessions(), loadTokens(), loadFounder()]);
     if (ME.is_admin) $("adminLink").hidden = false;
   } catch (e) {
     if (e.status === 401) location.href = "/entrar";

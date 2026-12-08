@@ -121,6 +121,13 @@ class Settings:
     offsets_dir: str = str(REPO_ROOT / "data" / "offsets")
     # Offsets enviados por calibradores, para revisarlos antes de publicarlos en data/offsets
     offset_submissions_dir: str = str(REPO_ROOT / "cloud" / "data" / "offset_submissions")
+    # Promoción «Fundador»: códigos con meses gratis, solo los primeros `founder_promo_months` meses desde
+    # `founder_promo_start` (AAAA-MM-DD; sin indicar, el día en que se crea el primer código).
+    founder_promo_start: str | None = None
+    founder_promo_months: int = 6
+    # Recompensa automática al aprobar la calibración de una versión
+    founder_calibration_plan: str = "normal"
+    founder_calibration_months: int = 6
     # Se bajan solos de GitHub (repositorio público) cada N minutos; 0 = no (pruebas). En producción
     # `from_env` pone 15 si no se indica OFFSETS_SYNC_MINUTES.
     offsets_github_repo: str = "beniseti/rkbx-practise-tool"
@@ -192,6 +199,10 @@ class Settings:
             review_html=_env("REVIEW_HTML", d.review_html),
             offsets_dir=_env("OFFSETS_DIR", d.offsets_dir),
             offset_submissions_dir=_env("OFFSET_SUBMISSIONS_DIR", d.offset_submissions_dir),
+            founder_promo_start=_env("FOUNDER_PROMO_START", d.founder_promo_start) or None,
+            founder_promo_months=int(_env("FOUNDER_PROMO_MONTHS", str(d.founder_promo_months))),
+            founder_calibration_plan=_env("FOUNDER_CALIBRATION_PLAN", d.founder_calibration_plan),
+            founder_calibration_months=int(_env("FOUNDER_CALIBRATION_MONTHS", str(d.founder_calibration_months))),
             offsets_github_repo=_env("OFFSETS_GITHUB_REPO", d.offsets_github_repo),
             offsets_github_ref=_env("OFFSETS_GITHUB_REF", d.offsets_github_ref),
             offsets_github_path=_env("OFFSETS_GITHUB_PATH", d.offsets_github_path),

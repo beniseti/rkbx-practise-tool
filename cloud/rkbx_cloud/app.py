@@ -35,7 +35,7 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
                                StreamingResponse)
 from sqlalchemy import select
 
-from . import admin, i18n, mail, paddle, service
+from . import admin, founder, i18n, mail, paddle, service
 from .db import (AuthToken, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
                  make_sessionmaker, utcnow, aware)
 from .plans import FREE, ORDER, check_pricing, plans
@@ -296,10 +296,20 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         res = admin.review_submission(s, version, sub_id, str(data.get("action") or ""))
         if res["submitted_by"]:
             ok = data.get("action") == "approve"
+            reward = None
+            if ok:
+                with Session_() as db:
+                    reward = founder.calibration_reward(s, db, version, res["submitted_by"])
+                res["reward_code"] = reward
+            thanks = tr("¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa "
+                        "versión la reciben solos.", version=version)
+            if reward:
+                thanks += "\n\n" + tr("Tu recompensa Fundador: {months} meses del plan {plan} gratis. Canjea este "
+                                       "código en «Mi cuenta»: {code}", months=s.founder_calibration_months,
+                                       plan=tr(s.founder_calibration_plan.capitalize()), code=reward)
             mail.send(s, res["submitted_by"],
                       tr("Tu calibración de Rekordbox {version}", version=version),
-                      tr("¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa "
-                         "versión la reciben solos. Te escribiremos con tu recompensa.", version=version) if ok else
+                      thanks if ok else
                       tr("Gracias por calibrar Rekordbox {version}. Esta vez no hemos podido usarla; escríbenos a "
                          "{support} si quieres repetirla con nuestra ayuda.", version=version, support=s.support_email))
         for email in res.get("superseded", []):
@@ -308,6 +318,47 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                          "antes, así que la tuya no se usará. Si tienes otra versión sin calibrar, nos ayudas mucho "
                          "con ella.", version=version))
         return res
+
+    # ------------------------------------------------------------ códigos «Fundador»
+    @app.get("/api/v1/founder")
+    def founder_status(request: Request):
+        with Session_() as db:
+            return founder.promo_status(s, db)
+
+    @app.post("/api/v1/founder/redeem")
+    async def founder_redeem(request: Request):
+        limit(request, "founder", 10, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            require_confirmed(user)
+            return founder.redeem(s, db, user, str(data.get("code") or ""))
+
+    @app.get("/api/v1/admin/founder")
+    def admin_founder(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+            return {"promo": founder.promo_status(s, db), "codes": founder.list_codes(db)}
+
+    @app.post("/api/v1/admin/founder")
+    async def admin_founder_create(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            require_admin(request, db)
+            try:
+                months, uses = int(data.get("months") or 0), int(data.get("max_uses") or 1)
+            except (TypeError, ValueError):
+                raise ServiceError(400, "Meses (1-24) o usos (1-1000) no válidos")
+            code = founder.create_code(s, db, str(data.get("plan") or ""), months, uses,
+                                       str(data.get("reason") or "feedback"), str(data.get("note") or ""))
+            return founder.code_public(code)
+
+    @app.post("/api/v1/admin/founder/{code_id}/revoke")
+    def admin_founder_revoke(request: Request, code_id: str):
+        with Session_() as db:
+            require_admin(request, db)
+            founder.revoke(db, code_id)
+            return {"ok": True}
 
     @app.get("/terminos", response_class=HTMLResponse)
     def terms(request: Request):

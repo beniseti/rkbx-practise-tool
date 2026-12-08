@@ -37,6 +37,7 @@
     <div class="row" style="justify-content:space-between">
       <h2>Panel de administración</h2>
       <nav class="nav"><a class="btn" href="#metrics">Métricas</a><a class="btn" href="#users">Usuarios</a>
+        <a class="btn" href="#founder">Fundador</a>
         <a class="btn" href="#offsets">Offsets enviados</a><a class="btn" href="#takedowns">Retiradas</a></nav>
     </div>
   </section>
@@ -69,6 +70,27 @@
     <div class="row" style="margin-top:8px"><button id="prev">←</button><span class="hint" id="pageInfo"></span><button id="next">→</button></div>
     <p class="hint">Plan «Automático» = el que corresponde por su suscripción de Paddle. Un plan puesto a mano no se cobra.</p>
     <div class="msg" id="userMsg"></div>
+  </section>
+
+  <section class="card" id="founder">
+    <h2>Códigos Fundador</h2>
+    <p class="hint" id="promoInfo">…</p>
+    <form id="codeForm" class="row" style="align-items:flex-end">
+      <label>Plan <select id="cPlan"><option value="normal">Normal</option><option value="pro">Pro</option></select></label>
+      <label>Meses <input id="cMonths" type="number" min="1" max="24" value="3" style="width:90px"></label>
+      <label>Usos <input id="cUses" type="number" min="1" max="1000" value="1" style="width:90px"></label>
+      <label>Para <select id="cReason"><option value="feedback">Opiniones</option><option value="calibration">Calibración</option><option value="other">Otro</option></select></label>
+      <label style="flex:1">Nota <input id="cNote" maxlength="200" placeholder="p. ej. Hispasonic, primeros 20"></label>
+      <button class="primary" id="cCreate">Crear código</button>
+    </form>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Código</th><th>Plan</th><th>Usos</th><th>Para</th><th>Nota</th><th>Creado</th><th></th></tr></thead>
+        <tbody id="codeRows"></tbody>
+      </table>
+    </div>
+    <p class="hint">Al aprobar una calibración se crea solo un código de un uso para quien la envió y le llega por correo.</p>
+    <div class="msg" id="codeMsg"></div>
   </section>
 
   <section class="card" id="offsets">
@@ -119,7 +141,7 @@ async function loadMetrics() {
     tile("Sesiones en la nube", m.sessions), tile("Subidas 7 días", m.uploads_7d),
     tile("Almacenamiento", fmtBytes(m.storage_bytes)), tile("Horas de audio", m.audio_hours),
     tile("Equipos con la app", m.app_devices), tile("Enlaces activos", m.active_links),
-    tile("Calibradores", m.calibrators), tile("Administradores", m.admins),
+    tile("Calibradores", m.calibrators), tile("Con código Fundador", m.founder_users), tile("Administradores", m.admins),
     tile("Offsets por revisar", m.pending_offsets, m.pending_offsets > 0),
     tile("Retiradas pendientes", m.open_takedowns, m.open_takedowns > 0),
   ].join("");
@@ -134,7 +156,7 @@ async function loadUsers() {
   $("pageInfo").textContent = `${d.total} · ${PAGE + 1}/${pages}`;
   $("prev").disabled = PAGE === 0; $("next").disabled = PAGE + 1 >= pages;
   $("userRows").innerHTML = !d.users.length ? `<tr><td colspan="7" class="muted">Ningún usuario.</td></tr>` : d.users.map((u) => `<tr>
-    <td>${esc(u.email)}${u.confirmed ? "" : ` <span class="pill warn">sin confirmar</span>`}${u.over_limit ? ` <span class="pill warn">excede el plan</span>` : ""}</td>
+    <td>${esc(u.email)}${u.promo_plan ? ` <span class="pill on">Fundador ${esc(PLAN_NAMES[u.promo_plan])}</span>` : ""}${u.confirmed ? "" : ` <span class="pill warn">sin confirmar</span>`}${u.over_limit ? ` <span class="pill warn">excede el plan</span>` : ""}</td>
     <td>${esc(fmtDate(u.created_at))}</td>
     <td><select data-plan="${u.id}">
       <option value="auto"${u.plan_override ? "" : " selected"}>Automático (${esc(PLAN_NAMES[u.plan] || u.plan)})</option>
@@ -181,6 +203,7 @@ async function loadOffsets() {
     try {
       await api("POST", `/api/v1/admin/offsets/${b.dataset.off}`, {action: b.dataset.act});
       say($("offMsg"), b.dataset.act === "approve" ? "Publicada. Recuerda subirla a data/offsets en GitHub." : "Rechazada.", "ok");
+      loadFounder();
     } catch (e) { say($("offMsg"), e.message, "err"); }
     loadOffsets(); loadMetrics();
   };
@@ -219,6 +242,34 @@ async function loadTakedowns() {
   };
 }
 
+const REASONS = {feedback: "Opiniones", calibration: "Calibración", other: "Otro"};
+async function loadFounder() {
+  const d = await api("GET", "/api/v1/admin/founder");
+  const p = d.promo;
+  $("promoInfo").textContent = !p.started ? `La promoción empieza al crear el primer código y dura ${p.months} meses.`
+    : p.active ? `Promoción activa hasta el ${fmtDate(p.end)}. Después no se pueden crear ni canjear códigos.`
+    : `La promoción terminó el ${fmtDate(p.end)}.`;
+  $("cCreate").disabled = !p.active;
+  $("codeRows").innerHTML = !d.codes.length ? `<tr><td colspan="7" class="muted">Ningún código.</td></tr>` : d.codes.map((c) => `<tr>
+    <td><code>${esc(c.code)}</code></td><td>${esc(PLAN_NAMES[c.plan] || c.plan)} · ${c.months} m</td>
+    <td>${c.uses}/${c.max_uses}</td><td>${esc(REASONS[c.reason] || c.reason)}</td><td>${esc(c.note)}</td>
+    <td>${esc(fmtDate(c.created_at))}</td>
+    <td class="actions">${c.revoked ? `<span class="muted">anulado</span>` : `<button data-copy="${esc(c.code)}">Copiar</button> <button class="danger" data-revoke="${c.id}">Anular</button>`}</td></tr>`).join("");
+  for (const b of $("codeRows").querySelectorAll("[data-copy]")) b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); say($("codeMsg"), "Copiado.", "ok"); };
+  for (const b of $("codeRows").querySelectorAll("[data-revoke]")) b.onclick = async () => {
+    if (!confirm("¿Anular este código? Quien ya lo canjeó conserva lo que tenga.")) return;
+    await api("POST", `/api/v1/admin/founder/${b.dataset.revoke}/revoke`); loadFounder();
+  };
+}
+$("codeForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const c = await api("POST", "/api/v1/admin/founder", {plan: $("cPlan").value, months: +$("cMonths").value,
+      max_uses: +$("cUses").value, reason: $("cReason").value, note: $("cNote").value});
+    say($("codeMsg"), `Creado: ${c.code}`, "ok"); $("cNote").value = ""; loadFounder();
+  } catch (e) { say($("codeMsg"), e.message, "err"); }
+};
+
 let timer = null;
 $("q").oninput = () => { clearTimeout(timer); timer = setTimeout(() => { PAGE = 0; loadUsers(); }, 300); };
 $("role").onchange = () => { PAGE = 0; loadUsers(); };
@@ -229,7 +280,7 @@ $("reload").onclick = () => loadMetrics();
 (async () => {
   try {
     ME = await api("GET", "/api/v1/me");
-    await Promise.all([loadMetrics(), loadUsers(), loadOffsets(), loadTakedowns()]);
+    await Promise.all([loadMetrics(), loadUsers(), loadFounder(), loadOffsets(), loadTakedowns()]);
   } catch (e) {
     if (e.status === 401) location.href = "/entrar";
     else say($("userMsg"), e.message, "err");

@@ -42,6 +42,9 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     # Puede calibrar Rekordbox en la app y enviar los offsets para revisión (sin ser administrador)
     is_calibrator: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Plan regalado con un código «Fundador» (normal | pro) y hasta cuándo
+    promo_plan: Mapped[str | None] = mapped_column(String(16))
+    promo_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
     paddle_customer_id: Mapped[str | None] = mapped_column(String(64), index=True)
     # Tiene más sesiones de las que permite su plan desde esta fecha (solo lectura; tras el
@@ -155,6 +158,30 @@ class ShareCode(Base):
     link: Mapped[ShareLink] = relationship(back_populates="codes")
 
 
+class FounderCode(Base):
+    """Código «Fundador»: meses gratis de un plan de pago. Solo se crean y canjean durante la promoción
+    (los 6 primeros meses; decisión del usuario, diciembre 2026)."""
+    __tablename__ = "founder_codes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    plan: Mapped[str] = mapped_column(String(16))
+    months: Mapped[int] = mapped_column(Integer)
+    max_uses: Mapped[int] = mapped_column(Integer, default=1)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(16), default="feedback")   # feedback | calibration | other
+    note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FounderRedemption(Base):
+    __tablename__ = "founder_redemptions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    code_id: Mapped[str] = mapped_column(ForeignKey("founder_codes.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TakedownRequest(Base):
     """Solicitud de retirada de un titular de derechos (formulario público /retirada)."""
     __tablename__ = "takedown_requests"
@@ -202,6 +229,9 @@ def _migrate(engine) -> None:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN email_confirmed_at {ts}"))
             # las cuentas que ya existían se dan por confirmadas
             conn.execute(text("UPDATE users SET email_confirmed_at = created_at"))
+        if "promo_plan" not in cols("users"):
+            conn.execute(text("ALTER TABLE users ADD COLUMN promo_plan VARCHAR(16)"))
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN promo_until {ts}"))
         if "is_calibrator" not in cols("users"):
             conn.execute(text("ALTER TABLE users ADD COLUMN is_calibrator BOOLEAN DEFAULT FALSE"))
         if "blocked_at" not in cols("sessions"):
