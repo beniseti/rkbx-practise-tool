@@ -263,8 +263,8 @@ class StepPicture(QWidget):
         knob_zone = area.height() - head - fader_h
         step = knob_zone / len(MIXER_KNOBS)
         rad = max(6.0, min(step * 0.4, sw * 0.18, 14.0))
-        for i in range(n):
-            d = i + 1
+        # Orden de los canales como en la mesa de Rekordbox: con 4 decks, 3 · 1 · 2 · 4
+        for i, d in enumerate((3, 1, 2, 4) if n == 4 else range(1, n + 1)):
             strip = QRectF(left + i * (sw + gap), area.top(), sw, area.height())
             here = d in decks
             p.setPen(QPen(_c("ACCENT") if here else _c("BORDER"), 1.5 if here else 1))
