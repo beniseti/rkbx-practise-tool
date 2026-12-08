@@ -10,7 +10,7 @@
 <body>
 <header class="top">
   <a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:40%;background:var(--cyan)"></i><i style="height:100%;background:var(--accent)"></i><i style="height:65%;background:var(--cyan)"></i><i style="height:85%;background:var(--accent)"></i></span>{{BRAND}}</a>
-  <span class="row">{{LANGS}}<span class="muted" id="who"></span><button id="logout">Salir</button></span>
+  <span class="row">{{LANGS}}<a class="btn" id="adminLink" href="/admin" hidden>⚙ Administración</a><span class="muted" id="who"></span><button id="logout">Salir</button></span>
 </header>
 <main>
   <section class="card" id="confirmBox" hidden style="border-color:var(--warn)">
@@ -34,6 +34,18 @@
     <div class="grid" id="plans" style="margin-top:12px"></div>
     <div class="row" style="margin-top:10px"><button id="portal" hidden>Gestionar suscripción (pago, facturas, cancelar)</button></div>
     <div class="msg" id="planMsg"></div>
+  </section>
+
+  <section class="card" id="founderBox" hidden>
+    <h2>Código Fundador</h2>
+    <p class="hint">Si tienes un código Fundador (por ayudarnos en el lanzamiento), canjéalo aquí para tener meses
+      gratis de un plan de pago. <span id="promoEnd"></span></p>
+    <div id="promoNow" class="warn"></div>
+    <form id="redeemForm" class="row">
+      <input id="redeemCode" placeholder="FUND-XXXX-XXXX" style="max-width:240px" autocomplete="off">
+      <button class="primary">Canjear</button>
+    </form>
+    <div class="msg" id="redeemMsg"></div>
   </section>
 
   <section class="card">
@@ -68,13 +80,6 @@
     <div class="msg" id="delMsg"></div>
   </section>
 
-  <section class="card" id="tdBox" hidden>
-    <h2>Solicitudes de retirada</h2>
-    <p class="hint">Al llegar una solicitud, la sesión denunciada se bloquea sola (sus enlaces se anulan). Revisa cada una y
-      borra la sesión o restáurala.</p>
-    <div id="tdList" class="hint">…</div>
-    <div class="msg" id="tdMsg"></div>
-  </section>
 </main>
 <footer><a href="/?web=1">Ver la web</a> · <a href="/terminos">Términos de uso</a> · <a href="/privacidad">Privacidad</a> · <a href="/retirada">Retirada de contenido</a> · <a href="mailto:soporte@mixreplay.com">soporte@mixreplay.com</a></footer>
 
@@ -108,7 +113,6 @@
 let ME = null, BILLING = null, PLANS = null, shareFor = null, LIMITS = null;
 const STATE_ES = {ok: "activo", expired: "caducado", used_up: "sin visitas", revoked: "anulado", paused: "en pausa (plan gratis)",
                   blocked: "bloqueado (retirada en revisión)"};
-const TD_ES = {open: "pendiente", removed: "sesión borrada", restored: "restaurada", dismissed: "cerrada"};
 
 async function loadMe() {
   ME = await api("GET", "/api/v1/me");
@@ -128,7 +132,24 @@ async function loadMe() {
   $("confirmBox").hidden = ME.email_confirmed !== false;
   $("confirmEmail").textContent = ME.email;
   renderPlans();
+  $("promoNow").textContent = ME.promo ? `Tienes el plan ${ME.promo.plan === "pro" ? "Pro" : "Normal"} gratis hasta el ${fmtDate(ME.promo.until)}.` : "";
 }
+
+async function loadFounder() {
+  const p = await api("GET", "/api/v1/founder");
+  $("founderBox").hidden = !(p.active || ME.promo);
+  $("redeemForm").hidden = !p.active;
+  $("promoEnd").textContent = p.end && p.active ? `Se pueden canjear hasta el ${fmtDate(p.end)}.` : "";
+}
+$("redeemForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("POST", "/api/v1/founder/redeem", {code: $("redeemCode").value});
+    say($("redeemMsg"), `¡Hecho! Plan ${r.plan === "pro" ? "Pro" : "Normal"} gratis hasta el ${fmtDate(r.until)}.`, "ok");
+    $("redeemCode").value = "";
+    await loadMe();
+  } catch (e) { say($("redeemMsg"), e.message, "err"); }
+};
 
 function renderPlans() {
   if (!PLANS || !ME) return;
@@ -328,36 +349,13 @@ $("delAccount").onclick = async () => {
 
 $("logout").onclick = async () => { await api("POST", "/api/v1/auth/logout"); location.href = "/"; };
 
-async function loadTakedowns() {
-  $("tdBox").hidden = false;
-  const d = await api("GET", "/api/v1/admin/takedowns");
-  $("tdList").innerHTML = !d.requests.length ? "No hay solicitudes." : d.requests.map((r) => `<div class="plan" style="margin-bottom:8px">
-    <div class="row" style="justify-content:space-between"><b>${esc(r.ref)} · ${esc(fmtDate(r.created_at))}</b>
-      <span class="${r.status === "open" ? "warn" : "muted"}">${TD_ES[r.status] || r.status}</span></div>
-    <div>${esc(r.name)} &lt;${esc(r.email)}&gt;</div>
-    <div class="hint" style="word-break:break-all">${esc(r.url)}</div>
-    <div style="white-space:pre-wrap">${esc(r.work)}</div>
-    ${r.details ? `<div class="hint" style="white-space:pre-wrap">${esc(r.details)}</div>` : ""}
-    <div class="hint">${r.session ? `Sesión de ${esc(r.session.owner)} · ${esc(r.session.started_at || "")}${r.session.blocked ? " · bloqueada" : ""}`
-                                  : "No se encontró la sesión (o ya se borró)"}</div>
-    ${r.status === "open" ? `<div class="row" style="margin-top:6px">
-      ${r.session ? `<button class="danger" data-td="${r.id}" data-act="remove">Borrar la sesión</button>
-                     <button data-td="${r.id}" data-act="restore">Restaurar</button>` : ""}
-      <button data-td="${r.id}" data-act="close">Cerrar sin hacer nada</button></div>` : ""}
-  </div>`).join("");
-  for (const b of $("tdList").querySelectorAll("[data-td]")) b.onclick = async () => {
-    if (b.dataset.act === "remove" && !confirm("¿Borrar la sesión denunciada? No se puede deshacer.")) return;
-    try { await api("POST", `/api/v1/admin/takedowns/${b.dataset.td}`, {action: b.dataset.act}); await loadTakedowns(); loadSessions(); }
-    catch (e) { say($("tdMsg"), e.message, "err"); }
-  };
-}
 
 (async () => {
   try {
     [BILLING, PLANS] = await Promise.all([api("GET", "/api/v1/billing/config"), api("GET", "/api/v1/plans")]);
     await loadMe();
-    await Promise.all([loadSessions(), loadTokens()]);
-    if (ME.is_admin) await loadTakedowns();
+    await Promise.all([loadSessions(), loadTokens(), loadFounder()]);
+    if (ME.is_admin) $("adminLink").hidden = false;
   } catch (e) {
     if (e.status === 401) location.href = "/entrar";
     else say($("sessMsg"), e.message, "err");

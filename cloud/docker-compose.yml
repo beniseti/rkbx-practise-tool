@@ -7,6 +7,8 @@ services:
       dockerfile: cloud/Dockerfile
     env_file: .env
     depends_on: [db]
+    # offsets enviados por los calibradores (se conservan al actualizar la imagen)
+    volumes: [submissions:/srv/offset_submissions]
     restart: unless-stopped
   db:
     image: postgres:16-alpine
@@ -26,3 +28,4 @@ services:
 volumes:
   pgdata:
   caddy:
+  submissions:

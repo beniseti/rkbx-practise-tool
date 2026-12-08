@@ -35,7 +35,7 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
                                StreamingResponse)
 from sqlalchemy import select
 
-from . import i18n, mail, paddle, service
+from . import admin, founder, i18n, mail, paddle, service
 from .db import (AuthToken, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
                  make_sessionmaker, utcnow, aware)
 from .plans import FREE, ORDER, check_pricing, plans
@@ -238,6 +238,135 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                 return RedirectResponse(i18n.url("/entrar"), status_code=303)
         return page("account.html", request)
 
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin_page(request: Request):
+        """Panel de administración (métricas, usuarios, offsets enviados, retiradas)."""
+        with Session_() as db:
+            user = auth(request, db, required=False)
+            if user is None:
+                return RedirectResponse(i18n.url("/entrar"), status_code=303)
+            if not user.is_admin:
+                return RedirectResponse(i18n.url("/cuenta"), status_code=303)
+        return page("admin.html", request, noindex=True)
+
+    @app.get("/api/v1/admin/metrics")
+    def admin_metrics(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+            return admin.metrics(s, db)
+
+    @app.get("/api/v1/admin/users")
+    def admin_users(request: Request, q: str = "", role: str = "", page: int = 0):
+        with Session_() as db:
+            require_admin(request, db)
+            return admin.list_users(s, db, q, role, page)
+
+    @app.post("/api/v1/admin/users/{user_id}")
+    async def admin_user_update(request: Request, user_id: str):
+        data = await body_json(request)
+        with Session_() as db:
+            me = require_admin(request, db)
+            return admin.update_user(s, db, me, user_id, data)
+
+    @app.get("/api/v1/admin/offsets")
+    def admin_offsets(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+        return {"submissions": admin.list_submissions(s)}
+
+    @app.get("/api/v1/admin/offsets/compare/{version}")
+    def admin_offsets_compare(request: Request, version: str):
+        with Session_() as db:
+            require_admin(request, db)
+        return admin.compare_submissions(s, version)
+
+    @app.get("/api/v1/admin/offsets/{version}/{sub_id}")
+    def admin_offset_file(request: Request, version: str, sub_id: str):
+        with Session_() as db:
+            require_admin(request, db)
+        data = admin.submission_file(s, version, sub_id)
+        return Response(json.dumps(data["offsets"], ensure_ascii=False, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{version}.json"'})
+
+    @app.post("/api/v1/admin/offsets/{version}/{sub_id}")
+    async def admin_offset_review(request: Request, version: str, sub_id: str):
+        data = await body_json(request)
+        with Session_() as db:
+            require_admin(request, db)
+        res = admin.review_submission(s, version, sub_id, str(data.get("action") or ""))
+        if res["submitted_by"]:
+            ok = data.get("action") == "approve"
+            reward = None
+            if ok:
+                with Session_() as db:
+                    reward = founder.calibration_reward(s, db, version, res["submitted_by"])
+                res["reward_code"] = reward
+            thanks = tr("¡Gracias por calibrar Rekordbox {version}! Ya está publicada: todos los usuarios con esa "
+                        "versión la reciben solos.", version=version)
+            if reward:
+                thanks += "\n\n" + tr("Tu recompensa Fundador: {months} meses del plan {plan} gratis. Canjea este "
+                                       "código en «Mi cuenta»: {code}", months=s.founder_calibration_months,
+                                       plan=tr(s.founder_calibration_plan.capitalize()), code=reward)
+            mail.send(s, res["submitted_by"],
+                      tr("Tu calibración de Rekordbox {version}", version=version),
+                      thanks if ok else
+                      tr("Gracias por calibrar Rekordbox {version}. Esta vez no hemos podido usarla; escríbenos a "
+                         "{support} si quieres repetirla con nuestra ayuda.", version=version, support=s.support_email))
+        for email in res.get("superseded", []):
+            mail.send(s, email, tr("Tu calibración de Rekordbox {version}", version=version),
+                      tr("Gracias por calibrar Rekordbox {version}. Otra calibración de esa versión ya se ha validado "
+                         "antes, así que la tuya no se usará. Si tienes otra versión sin calibrar, nos ayudas mucho "
+                         "con ella.", version=version))
+        return res
+
+    @app.post("/api/v1/me/profile")
+    async def me_profile(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            return {"profile": service.set_profile(db, user, data)}
+
+    # ------------------------------------------------------------ códigos «Fundador»
+    @app.get("/api/v1/founder")
+    def founder_status(request: Request):
+        with Session_() as db:
+            return founder.promo_status(s, db)
+
+    @app.post("/api/v1/founder/redeem")
+    async def founder_redeem(request: Request):
+        limit(request, "founder", 10, 600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            require_confirmed(user)
+            return founder.redeem(s, db, user, str(data.get("code") or ""))
+
+    @app.get("/api/v1/admin/founder")
+    def admin_founder(request: Request):
+        with Session_() as db:
+            require_admin(request, db)
+            return {"promo": founder.promo_status(s, db), "codes": founder.list_codes(db)}
+
+    @app.post("/api/v1/admin/founder")
+    async def admin_founder_create(request: Request):
+        data = await body_json(request)
+        with Session_() as db:
+            require_admin(request, db)
+            try:
+                months, uses = int(data.get("months") or 0), int(data.get("max_uses") or 1)
+            except (TypeError, ValueError):
+                raise ServiceError(400, "Meses (1-24) o usos (1-1000) no válidos")
+            code = founder.create_code(s, db, str(data.get("plan") or ""), months, uses,
+                                       str(data.get("reason") or "feedback"), str(data.get("note") or ""))
+            return founder.code_public(code)
+
+    @app.post("/api/v1/admin/founder/{code_id}/revoke")
+    def admin_founder_revoke(request: Request, code_id: str):
+        with Session_() as db:
+            require_admin(request, db)
+            founder.revoke(db, code_id)
+            return {"ok": True}
+
     @app.get("/terminos", response_class=HTMLResponse)
     def terms(request: Request):
         return page("terms.html", request, noindex=True)
@@ -407,14 +536,54 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         return Response(path.read_bytes(), media_type="application/json",
                         headers={"Cache-Control": "public, max-age=3600"})
 
+    @app.post("/api/v1/offsets/submit")
+    async def offsets_submit(request: Request):
+        """Un calibrador (o administrador) envía la tabla de offsets que ha calibrado en su PC. Se guarda
+        aparte para revisarla; nunca se publica sola en `offsets_dir`."""
+        limit(request, "offsets_submit", 20, 3600)
+        data = await body_json(request)
+        with Session_() as db:
+            user = auth(request, db)
+            require_confirmed(user)
+            if not (user.is_admin or user.is_calibrator):
+                raise ServiceError(403, "Tu cuenta no tiene permiso para enviar offsets de Rekordbox")
+            table = data.get("offsets")
+            version = str((table or {}).get("version") or "") if isinstance(table, dict) else ""
+            if not OFFSET_NAME.match(version + ".json") or version == "signatures" \
+                    or not isinstance(table.get("decks"), dict):
+                raise ServiceError(400, "La tabla de offsets no es válida")
+            if (Path(s.offsets_dir) / f"{version}.json").is_file():
+                # Ya calibrada y validada: no se vuelve a calibrar (ni a dar otra recompensa) por ella.
+                raise ServiceError(409, "Rekordbox {version} ya está calibrada y validada; no hace falta enviarla "
+                                        "otra vez.", params={"version": version}, code="already_published")
+            raw = json.dumps(table, ensure_ascii=False, indent=2)
+            if len(raw) > 512 * 1024:
+                raise ServiceError(413, "La tabla de offsets es demasiado grande")
+            fields = sorted({f"{k}:{d}" for d, flds in table["decks"].items() if isinstance(flds, dict)
+                             for k in flds} | {f"{k}" for k in (table.get("global") or {})})
+            now = utcnow()
+            folder = Path(s.offset_submissions_dir) / version
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"{now.strftime('%Y%m%d-%H%M%S')}-{user.id[:8]}.json"
+            note = str(data.get("note") or "")[:2000]
+            (folder / name).write_text(json.dumps({
+                "submitted_by": user.email, "user_id": user.id, "submitted_at": now.isoformat(),
+                "app_version": str(data.get("app_version") or "")[:32], "note": note,
+                "fields": fields, "offsets": table}, ensure_ascii=False, indent=2), encoding="utf-8")
+            mail.send(s, s.support_email, f"Offsets de Rekordbox {version} enviados por {user.email}",
+                      f"{user.email} ha enviado offsets para Rekordbox {version}.\n\nDatos: {', '.join(fields)}"
+                      f"\nNota: {note or '-'}\n\nArchivo en el servidor: {folder / name}\n"
+                      "Revísalo y, si vale, súbelo a data/offsets en GitHub.")
+            return {"ok": True, "version": version, "id": name[:-5]}
+
     @app.get("/healthz")
     def healthz():
         return {"ok": True}
 
     @app.get("/robots.txt")
     def robots():
-        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\nDisallow: /lang/\n"
-                        "Disallow: /en/s/\nDisallow: /en/r/\nDisallow: /en/account\n",
+        return Response("User-agent: *\nDisallow: /s/\nDisallow: /r/\nDisallow: /cuenta\nDisallow: /admin\nDisallow: /lang/\n"
+                        "Disallow: /en/s/\nDisallow: /en/r/\nDisallow: /en/account\nDisallow: /en/admin\n",
                         media_type="text/plain")
 
     def review_page(request: Request, banner: str, index: bool = False) -> HTMLResponse:

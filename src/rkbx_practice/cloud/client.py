@@ -49,6 +49,7 @@ class Credentials:
     device_id: str | None = None     # identificador de este PC (se conserva al salir de la cuenta)
     last_check: float | None = None  # última comprobación correcta de la cuenta (epoch); sin red vale 30 días
     is_admin: bool = False           # cuenta de administrador (ve «Calibrar Rekordbox»); se recuerda sin red
+    is_calibrator: bool = False      # calibrador: calibra y envía los offsets para revisión; se recuerda sin red
 
     @classmethod
     def load(cls, path: str | Path) -> "Credentials":
@@ -62,6 +63,7 @@ class Credentials:
             lc = data.get("last_check")
             c.last_check = float(lc) if isinstance(lc, (int, float)) else None
             c.is_admin = data.get("is_admin") is True
+            c.is_calibrator = data.get("is_calibrator") is True
         except (OSError, ValueError):
             pass
         if not c.device_id:
@@ -74,7 +76,7 @@ class Credentials:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"url": self.url, "email": self.email, "token": self.token,
                                    "device_id": self.device_id, "last_check": self.last_check,
-                                   "is_admin": self.is_admin,
+                                   "is_admin": self.is_admin, "is_calibrator": self.is_calibrator,
                                    "uploaded": self.uploaded},
                                   indent=2, ensure_ascii=False),
                        encoding="utf-8")
@@ -172,6 +174,16 @@ class CloudClient:
 
     def me(self) -> dict:
         return self._request("GET", "/api/v1/me")
+
+    def set_profile(self, profile: dict) -> dict:
+        """Perfil del DJ (decks, controladora, nivel) que se pregunta la primera vez."""
+        return self._request("POST", "/api/v1/me/profile", profile)
+
+    def submit_offsets(self, table: dict, note: str = "") -> dict:
+        """Envía una tabla de offsets calibrada para que el equipo la revise (calibradores)."""
+        from ..branding import APP_VERSION
+        return self._request("POST", "/api/v1/offsets/submit",
+                             {"offsets": table, "note": note, "app_version": APP_VERSION})
 
     def sessions(self) -> list[dict]:
         return self._request("GET", "/api/v1/sessions")["sessions"]

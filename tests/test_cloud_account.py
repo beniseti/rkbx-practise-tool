@@ -139,3 +139,23 @@ def test_remember_and_forget_admin(tmp_path):
     account.forget_login(c)
     loaded = Credentials.load(c.path)
     assert loaded.is_admin is False and not loaded.token
+
+
+def test_calibrator_can_calibrate_and_submits(tmp_path):
+    cfg = make_cfg()
+    c = creds(tmp_path)
+    c.is_calibrator = True
+    assert account.can_calibrate(cfg, c, environ={}) is True
+    assert account.should_submit_offsets(cfg, c, environ={}) is True
+    c.is_admin = True                                       # el administrador no se lo envía a sí mismo
+    assert account.should_submit_offsets(cfg, c, environ={}) is False
+    assert account.should_submit_offsets(cfg, creds(tmp_path), environ={"RKBX_NO_LOGIN": "1"}) is False
+
+
+def test_calibrator_remembered(tmp_path):
+    c = creds(tmp_path)
+    account.check_account(make_cfg(), c, now=1000.0,
+                          client_factory=fake_factory({"email": "dj@example.com", "is_calibrator": True}))
+    assert Credentials.load(c.path).is_calibrator is True
+    account.forget_login(c)
+    assert Credentials.load(c.path).is_calibrator is False
