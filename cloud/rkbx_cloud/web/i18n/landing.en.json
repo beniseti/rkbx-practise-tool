@@ -111,7 +111,7 @@
  "// Compatibilidad": "// Compatibility",
  "Versiones de Rekordbox compatibles": "Supported Rekordbox versions",
  "<span>Cargando…</span>": "<span>Loading…</span>",
- "La detección en vivo (qué tema cargas, faders y EQ) funciona en estas versiones. En otras, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) y puedes calibrarla tú desde la app. Vamos añadiendo versiones nuevas.": "Live detection (which track you load, faders and EQ) works with these versions. With others, the app opens in limited mode (library and sessions without live detection) and you can calibrate it yourself from the app. We keep adding new versions.",
+ "La detección en vivo (qué tema cargas, faders y EQ) funciona en estas versiones. En otras, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.": "Live detection (which track you load, faders and EQ) works with these versions. With others, the app opens in limited mode (library and sessions without live detection) until we add support for them. We add new Rekordbox versions as they come out, and the app picks them up automatically, with no update needed.",
  "<span>Ninguna todavía</span>": "<span>None yet</span>",
  "<span>No se pudo cargar la lista</span>": "<span>The list could not be loaded</span>"
 }
