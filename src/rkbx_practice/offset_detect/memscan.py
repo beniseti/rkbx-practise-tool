@@ -60,7 +60,9 @@ class WinProcessMemory:
         self.module_size = int(module.SizeOfImage)
         self.pointer_size = 8
         self.max_region = max_region
-        self._k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        # Instancia propia: cambiar argtypes en windll.kernel32 (compartido) rompía las lecturas
+        # de pymem en el resto de la app (no encontraba los objetos por vtable tras calibrar).
+        self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
         self._k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p,
                                              ctypes.c_void_p, ctypes.c_size_t]
         self._k32.VirtualQueryEx.restype = ctypes.c_size_t
