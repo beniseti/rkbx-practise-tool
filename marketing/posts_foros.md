@@ -26,7 +26,7 @@ Cómo usarlos:
 > Detalles importantes:
 >
 > - Solo **Windows** y **Rekordbox 7**. Funciona al lado de Rekordbox: lee la biblioteca y el estado de los decks, **nunca escribe** en Rekordbox ni en su biblioteca.
-> - En versiones de Rekordbox que aún no tengo mapeadas funciona en modo limitado (sesiones sí, detección en vivo no). Si tenéis una versión rara, decidme cuál.
+> - Ahora mismo la única versión con todo completo es la **7.3.0** (la recién salida); en las que aún no tengo mapeadas funciona en modo limitado (sesiones sí, detección en vivo no). Si tenéis una versión rara, decidme cuál.
 > - Hace falta una cuenta gratuita. Todo se guarda en tu PC.
 > - El instalador aún no está firmado (es caro para un proyecto que empieza), así que Windows dirá «Windows protegió su PC»: «Más información» → «Ejecutar de todas formas». Dejo la suma SHA-256 en la web por si alguien quiere comprobarlo.
 >
