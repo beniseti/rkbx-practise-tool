@@ -175,8 +175,28 @@ def _sync_plan(s, db, user) -> int:
     if user.plan_override:
         print(f"! Plan puesto a mano (set-plan): {user.plan_override}. Para que mande Paddle: "
               f"set-plan {user.email} auto")
+    if s.paddle_api_key:
+        # suscripciones que están en Paddle pero no aquí (el aviso no llegó): se buscan por el correo
+        try:
+            customers = paddle.list_all(s.paddle_env, s.paddle_api_key, "/customers", {"email": user.email})
+            ids = {c["id"] for c in customers if c.get("id")}
+            if user.paddle_customer_id:
+                ids.add(user.paddle_customer_id)
+            known = {x.id for x in user.subscriptions}
+            for cid in ids:
+                for data in paddle.list_all(s.paddle_env, s.paddle_api_key, "/subscriptions", {"customer_id": cid}):
+                    if data.get("id") in known:
+                        continue
+                    print(f"+ En Paddle y no aquí: {data.get('id')} ({data.get('status')}): se añade")
+                    user.paddle_customer_id = user.paddle_customer_id or cid
+                    data = {**data, "custom_data": {**(data.get("custom_data") or {}), "user_id": user.id}}
+                    print(f"  → {service._apply_subscription(s, db, data, utcnow())}")
+            db.commit()
+            db.refresh(user)
+        except Exception as exc:  # noqa: BLE001
+            print(f"✗ No se pudo buscar en Paddle por el correo: {exc}")
     if not user.subscriptions:
-        print("Sin suscripciones guardadas (no ha llegado ningún aviso de Paddle para esta cuenta).")
+        print("Sin suscripciones: ni han llegado avisos de Paddle ni hay ninguna en Paddle con este correo.")
     ok = True
     for sub in list(user.subscriptions):
         print(f"· {sub.id}: antes {sub.status or '—'}, precios {', '.join(sub.price_ids or []) or '—'}, "
