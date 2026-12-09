@@ -2,7 +2,7 @@
 
 Cómo usarlos:
 
-- Sustituir `[ENLACE]` por el enlace de ese foro de `enlaces_utm.md`, `[VÍDEO]` por el vídeo de 60-90 s y `https://discord.gg/2ucJTGUGzM` por la invitación.
+- Los enlaces ya llevan su UTM (`enlaces_utm.md`). Falta: `[VÍDEO]`/`[VIDEO]` (vídeo de 60-90 s), y en el mensaje a escuelas `[nombre]` y `[tu nombre]`.
 - Publicar desde tu cuenta personal, uno por foro, y contestar todo en menos de 24 h.
 - Antes de r/DJs, r/Rekordbox y el foro de AlphaTheta, escribir a los moderadores (mensaje al final).
 - El instalador va sin firmar: el aviso de Windows está explicado en cada post para que nadie se asuste.
@@ -31,7 +31,7 @@ Cómo usarlos:
 > - El instalador aún no está firmado (es caro para un proyecto que empieza), así que Windows dirá «Windows protegió su PC»: «Más información» → «Ejecutar de todas formas». Dejo la suma SHA-256 en la web por si alguien quiere comprobarlo.
 >
 > Vídeo de un minuto: [VÍDEO]
-> Descarga: [ENLACE]
+> Descarga: https://mixreplay.com/?utm_source=hispasonic&utm_campaign=lanzamiento
 >
 > Me ayudaría muchísimo saber qué versión de Rekordbox y qué controladora usáis, qué os falla y qué echáis de menos. Los que me ayuden con el feedback en estas primeras semanas tendrán un código «Fundador» con meses gratis del plan de pago de la nube.
 >
@@ -45,7 +45,7 @@ Cómo usarlos:
 >
 > Windows + Rekordbox 7. Busco a los primeros DJs que la prueben y me digan qué mejorar (los primeros tendrán código Fundador 🎁).
 >
-> 👉 [ENLACE] · vídeo: [VÍDEO]
+> 👉 https://mixreplay.com/?utm_source=facebook&utm_campaign=lanzamiento (en Telegram: utm_source=telegram) · vídeo: [VÍDEO]
 
 (Añadir los trípticos de Instagram como imágenes.)
 
@@ -63,7 +63,7 @@ Cómo usarlos:
 >
 > ¿Te interesaría probarla? Puedo darte códigos para tus alumnos con la nube gratis durante unos meses y estoy abierto a adaptar cosas a lo que necesitéis.
 >
-> Vídeo: [VÍDEO] · Web: [ENLACE]
+> Vídeo: [VÍDEO] · Web: https://mixreplay.com/?utm_source=escuelas&utm_campaign=lanzamiento
 >
 > Un saludo.
 
@@ -88,7 +88,7 @@ Cómo usarlos:
 > - Free account required; everything is stored on your PC.
 > - The installer isn't code-signed yet (too pricey for day one), so SmartScreen will warn you: "More info" → "Run anyway". The SHA-256 is on the site.
 >
-> 60-second video: [VIDEO] · Download: [LINK]
+> 60-second video: [VIDEO] · Download: https://mixreplay.com/en/?utm_source=beatmatch&utm_campaign=lanzamiento
 >
 > What I'd love to know: your Rekordbox version and controller, what breaks, and what would actually help you practise. Early testers get a "Founder" code with free months of the cloud plan.
 
@@ -102,7 +102,7 @@ Cómo usarlos:
 >
 > Windows + Rekordbox 7, read-only (never touches your library), free. Installer isn't signed yet, so SmartScreen will moan.
 >
-> [VIDEO] · [LINK] — feedback very welcome, especially which Rekordbox version/controller you run.
+> [VIDEO] · https://mixreplay.com/en/?utm_source=rdjs&utm_campaign=lanzamiento — feedback very welcome, especially which Rekordbox version/controller you run.
 
 ---
 
@@ -114,11 +114,11 @@ Cómo usarlos:
 >
 > I've built **MixReplay**, a free Windows companion for Rekordbox 7. It reads your library (read-only) to build practice sessions ordered by BPM and Camelot key, follows what you load on each deck live, and records your session so you can replay it with the mixer state at every moment (faders, EQ, fader cuts, bass swaps).
 >
-> Live detection needs a small per-version map of where Rekordbox keeps deck data, so it currently supports: [VERSIONES]. Other versions run in limited mode.
+> Live detection needs a small per-version map of where Rekordbox keeps deck data, so it currently supports: 7.2.3, 7.2.14 and 7.3.0 (newer 7.2.x/7.3.x builds are tried with the nearest map). Other versions run in limited mode.
 >
 > **If you're on an older 7.x version and fancy helping map it, I'd really appreciate it** — it takes ~20 minutes with a guided wizard (load a track, move a fader…). Everyone who completes a version gets a "Founder" reward: free months of the paid cloud plan.
 >
-> [VIDEO] · [LINK]
+> [VIDEO] · https://mixreplay.com/en/?utm_source=rrekordbox&utm_campaign=lanzamiento
 >
 > Not affiliated with AlphaTheta/Pioneer DJ. Installer not code-signed yet (SmartScreen warning).
 
@@ -136,7 +136,7 @@ Cómo usarlos:
 >
 > If this kind of post isn't allowed here, moderators please let me know and I'll remove it.
 >
-> [LINK]
+> https://mixreplay.com/en/?utm_source=alphatheta&utm_campaign=lanzamiento
 
 ---
 
@@ -164,7 +164,7 @@ Cómo usarlos:
 >
 > Free app; paid tier is only cloud storage. Installer isn't code-signed yet. Happy to talk about the memory-reading side or the detection heuristics.
 >
-> [LINK]
+> https://mixreplay.com/en/?utm_source=hackernews&utm_campaign=lanzamiento
 
 ---
 
