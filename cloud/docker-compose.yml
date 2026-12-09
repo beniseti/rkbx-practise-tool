@@ -9,7 +9,7 @@ services:
     depends_on: [db]
     # offsets enviados por los calibradores (se conservan al actualizar la imagen)
     # + instaladores: se copian a cloud/downloads/ y se sirven en /descargas/<archivo>
-    volumes: [submissions:/srv/offset_submissions, ./downloads:/srv/downloads:ro,z]
+    volumes: [submissions:/srv/offset_submissions, "./downloads:/srv/downloads:ro,z"]
     restart: unless-stopped
   db:
     image: postgres:16-alpine
