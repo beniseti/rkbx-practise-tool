@@ -221,3 +221,24 @@ def test_pricing_counts_worst_case_vat():
     c = monthly_cost_eur(s, plans(s)["normal"])
     assert abs(c["vat"] - (3.99 - 3.99 / 1.27)) < 1e-3
     assert c["total"] > c["storage"] + c["fee"]
+
+
+def test_change_plan_removes_scheduled_cancel_first():
+    import io, json as _json
+    from rkbx_cloud import paddle
+    calls = []
+
+    class Res(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def opener(req, timeout=None):
+        body = _json.loads(req.data) if req.data else None
+        calls.append((req.get_method(), body))
+        if req.get_method() == "GET":
+            return Res(_json.dumps({"data": {"id": "sub_1", "scheduled_change": {"action": "cancel"}}}).encode())
+        return Res(_json.dumps({"data": {"id": "sub_1"}}).encode())
+
+    paddle.change_plan("sandbox", "k", "sub_1", "pri_pro", opener=opener)
+    assert calls[1] == ("PATCH", {"scheduled_change": None})
+    assert calls[2][1]["items"] == [{"price_id": "pri_pro", "quantity": 1}]

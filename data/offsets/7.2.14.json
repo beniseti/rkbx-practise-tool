@@ -1,0 +1,87 @@
+{
+  "version": "7.2.14",
+  "module": "rekordbox.exe",
+  "pointer_size": 8,
+  "decks": {
+    "1": {
+      "track_path": {
+        "chain": [
+          "0x5bbb7b8",
+          "0x8",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x5cb0708",
+          "0x710",
+          "0x310",
+          "0x5a0"
+        ],
+        "type": "f32"
+      },
+      "position": {
+        "chain": [
+          "0x5dfd6e0",
+          "0xa08",
+          "0x318"
+        ],
+        "type": "f64"
+      },
+      "fader": {
+        "chain": [
+          "0x5c47f58"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_low": {
+        "chain": [
+          "0x5a63458"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "2": {
+      "track_path": {
+        "chain": [
+          "0x5bbb7b8",
+          "0x10",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x5c87bb8",
+          "0x160",
+          "0x90",
+          "0x640"
+        ],
+        "type": "f32"
+      },
+      "eq_low": {
+        "chain": [
+          "0x5a63470"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "global": {},
+  "_source": "calibrated"
+}

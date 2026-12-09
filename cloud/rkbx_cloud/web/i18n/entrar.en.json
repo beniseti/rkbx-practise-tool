@@ -19,5 +19,8 @@
  "\"Contraseña cambiada. Ya puedes entrar.\"": "\"Password changed. You can sign in now.\"",
  "\"Correo confirmado. Ya puedes entrar.\"": "\"Email confirmed. You can sign in now.\"",
  "\" Entra y pide otro enlace en «Mi cuenta».\"": "\" Sign in and ask for a new link in “My account”.\"",
- "Acepto los <a href=\"/terminos\" target=\"_blank\">términos de uso</a> y la <a href=\"/privacidad\" target=\"_blank\">política de privacidad</a>. Declaro bajo mi responsabilidad que solo subiré grabaciones de mis propias prácticas, que tengo los derechos o licencias de las pistas y que no difundiré enlaces de forma pública ni masiva.": "I accept the <a href=\"/terminos\" target=\"_blank\">terms of use</a> and the <a href=\"/privacidad\" target=\"_blank\">privacy policy</a>. I declare under my own responsibility that I will only upload recordings of my own practice sessions, that I hold the rights or licences for the tracks, and that I will not distribute links publicly or widely."
+ "Acepto los <a href=\"/terminos\" target=\"_blank\">términos de uso</a> y la <a href=\"/privacidad\" target=\"_blank\">política de privacidad</a>. Declaro bajo mi responsabilidad que solo subiré grabaciones de mis propias prácticas, que tengo los derechos o licencias de las pistas y que no difundiré enlaces de forma pública ni masiva.": "I accept the <a href=\"/terminos\" target=\"_blank\">terms of use</a> and the <a href=\"/privacidad\" target=\"_blank\">privacy policy</a>. I declare under my own responsibility that I will only upload recordings of my own practice sessions, that I hold the rights or licences for the tracks, and that I will not distribute links publicly or widely.",
+ ">Términos de uso</a>": ">Terms of use</a>",
+ ">Privacidad</a>": ">Privacy</a>",
+ ">Retirada de contenido</a>": ">Content removal</a>"
 }

@@ -81,7 +81,7 @@ class DetectionConfig:
     transition_stable_s: float = 4.0
     cut_max_beats: float = 1.0
     cut_group_gap_beats: float = 2.0
-    bass_swap_window_beats: float = 4.0
+    bass_swap_window_beats: float = 12.0   # visto en real: los graves se cruzan 7-9 beats aparte
     eq_low_threshold: float = 0.3
     on_beat_tolerance_ms: float = 60.0
     bass_swap_bar_tolerance_beats: float = 0.5
@@ -89,6 +89,7 @@ class DetectionConfig:
     # Loops (deducidos de la posición) y efectos de la controladora
     loop_position_tolerance_s: float = 0.08   # mismo punto de inicio/fin del loop en cada vuelta
     loop_max_period_s: float = 70.0           # una vuelta más larga no se toma como loop
+    loop_min_beats: float = 0.125             # más corto = temblor de la posición, no un loop (visto en real)
     color_fx_threshold: float = 0.06          # knob COLOR a más de esto del centro = efecto puesto
     fx_min_duration_s: float = 0.25           # efectos más cortos no se guardan (toques)
 

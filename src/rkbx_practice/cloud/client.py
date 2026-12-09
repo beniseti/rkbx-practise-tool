@@ -39,6 +39,30 @@ class CloudError(Exception):
         self.status, self.data = status, data or {}
 
 
+def machine_device_id() -> str:
+    """Identificador fijo de este PC: el mismo en la app instalada y desde el código, y tras reinstalar
+    (antes era aleatorio y el mismo PC podía ocupar otro hueco de los 2 equipos). Se envía resumido."""
+    import hashlib
+    import uuid
+    raw = None
+    try:
+        import winreg  # type: ignore[import-not-found]
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)) as k:
+            raw = str(winreg.QueryValueEx(k, "MachineGuid")[0])
+    except Exception:  # noqa: BLE001  (no es Windows o no se puede leer)
+        for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+            try:
+                raw = Path(f).read_text().strip() or None
+            except OSError:
+                continue
+            if raw:
+                break
+    if not raw:
+        raw = f"{uuid.getnode():012x}-{platform.node()}"
+    return hashlib.sha256(f"rkbx-device:{raw}".encode()).hexdigest()[:32]
+
+
 @dataclass
 class Credentials:
     path: Path
@@ -67,8 +91,7 @@ class Credentials:
         except (OSError, ValueError):
             pass
         if not c.device_id:
-            import uuid
-            c.device_id = uuid.uuid4().hex
+            c.device_id = machine_device_id()
         return c
 
     def save(self) -> None:

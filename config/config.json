@@ -47,7 +47,7 @@
     "transition_stable_s": 4,
     "cut_max_beats": 1,
     "cut_group_gap_beats": 2,
-    "bass_swap_window_beats": 4,
+    "bass_swap_window_beats": 12,
     "eq_low_threshold": 0.3,
     "on_beat_tolerance_ms": 60,
     "bass_swap_bar_tolerance_beats": 0.5,

@@ -122,7 +122,12 @@ async function loadMe() {
   $("usageBar").style.width = Math.min(100, ME.used_sessions / Math.max(1, ME.max_sessions) * 100) + "%";
   $("planWarn").textContent = ME.over_limit
     ? `Tienes más sesiones de las que permite tu plan. No puedes subir más y, si no mejoras el plan o borras ` +
-      `algunas, las más antiguas se borrarán el ${fmtDate(ME.delete_after)} (se conservan las más recientes).` : "";
+      `algunas, las más antiguas se borrarán el ${fmtDate(ME.delete_after)} (se conservan las más recientes).`
+    : ME.used_sessions >= ME.max_sessions
+    ? `Tu plan está lleno (${ME.used_sessions} de ${ME.max_sessions} ${ME.max_sessions === 1 ? "sesión" : "sesiones"}): ` +
+      `para subir más, mejora el plan o borra alguna sesión.` : "";
+  $("planWarn").insertAdjacentHTML("beforeend", !ME.over_limit && ME.used_sessions >= ME.max_sessions && ME.plan !== "pro"
+    ? ' <a href="#plans" id="upgradeLink">Mejorar el plan</a>' : "");
   const sub = ME.subscription;
   $("subInfo").textContent = !sub ? "" :
     sub.scheduled_change === "cancel" ? `Suscripción cancelada: sigue activa hasta el ${fmtDate(sub.current_period_end)}.` :
@@ -158,10 +163,11 @@ function renderPlans() {
     let action = "";
     if (cur) action = '<span class="hint">Tu plan actual</span>';
     else if (p.key === "free") action = ME.subscription ? '<span class="hint">Cancela la suscripción para volver al plan gratis</span>' : "";
-    else if (!BILLING || !BILLING.enabled || !p.available) action = '<span class="hint">Próximamente</span>';
+    else if (!BILLING || !BILLING.enabled || !BILLING.prices[p.key]) action = '<span class="hint">Próximamente</span>';
     else if (ME.email_confirmed === false) action = '<span class="hint">Confirma tu correo para contratar</span>';
     else if (ME.subscription) action = `<button data-change="${p.key}">Cambiar a ${esc(p.label)}</button>`;
     else action = `<button class="primary" data-buy="${p.key}">Contratar</button>`;
+    if (BILLING && BILLING.test && !cur && p.key !== "free") action += '<div class="hint">Pago de prueba (sandbox, solo administradores)</div>';
     return `<div class="plan${cur ? " current" : ""}"><b>${esc(p.label)}</b>
       <div class="price">${p.price_eur ? fmtEur(p.price_eur) : "Gratis"}${p.price_eur ? '<span class="hint"> / mes</span>' : ""}</div>
       <div>${p.max_sessions} ${p.max_sessions === 1 ? "sesión" : "sesiones"} · hasta ${Math.round((p.max_session_s || PLANS.max_session_s) / 3600)} h cada una</div>
@@ -216,7 +222,7 @@ async function waitForPlan() {
 }
 
 async function changePlan(plan) {
-  if (!confirm("¿Cambiar de plan? Paddle cobrará o devolverá la parte proporcional del mes.")) return;
+  if (!confirm("¿Cambiar de plan? Se cobra ahora solo la diferencia de lo que queda de mes (al bajar de plan, la diferencia queda a tu favor). Si tenías la suscripción cancelada, se reactiva.")) return;
   try {
     await api("POST", "/api/v1/billing/change", {plan});
     waitForPlan();

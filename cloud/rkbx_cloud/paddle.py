@@ -131,6 +131,11 @@ def portal_url(env: str, api_key: str, customer_id: str, subscription_ids: list[
 def change_plan(env: str, api_key: str, subscription_id: str, price_id: str,
                 opener=urllib.request.urlopen) -> dict:
     """Cambia el precio de una suscripción activa (subir o bajar de Normal a Pro), prorrateado."""
-    return request(env, api_key, "PATCH", f"/subscriptions/{subscription_id}",
+    path = f"/subscriptions/{subscription_id}"
+    current = (request(env, api_key, "GET", path, opener=opener).get("data") or {})
+    if current.get("scheduled_change"):
+        # Paddle no deja cambiar los precios con una cancelación programada: se quita antes
+        request(env, api_key, "PATCH", path, {"scheduled_change": None}, opener=opener)
+    return request(env, api_key, "PATCH", path,
                    {"items": [{"price_id": price_id, "quantity": 1}],
                     "proration_billing_mode": "prorated_immediately"}, opener=opener)
