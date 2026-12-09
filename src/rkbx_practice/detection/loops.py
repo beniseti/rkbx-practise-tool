@@ -12,7 +12,8 @@ seguidos tienen que salir del mismo sitio y llegar al mismo sitio (± `loop_posi
 - Acaba cuando la posición pasa del fin del loop (salir del loop), cuando no vuelve a saltar en
   1,5 vueltas, cuando salta a otro sitio, se carga otro tema o el deck se vacía.
 
-Límite conocido: loops de menos de ~3 sondeos (1/16 de beat o menos) no se ven.
+Límite conocido: loops de menos de ~3 sondeos (1/16 de beat o menos) no se ven; los de menos de
+`loop_min_beats` (1/8) se descartan (visto en real: «loops» de 0,08 beats al tocar un cue).
 """
 
 from __future__ import annotations
@@ -81,6 +82,8 @@ class LoopDetector:
         st.active = None
         if a is None:
             return
+        if max(a.lengths) < getattr(self.cfg, "loop_min_beats", 0.125):
+            return      # vueltas de 1/12 de beat al cargar o tocar un cue: temblor, no un loop
         t_end = max(t_end, a.t_last_jump)
         wall_end = wall_ref[1] - timedelta(seconds=wall_ref[0] - t_end)
         out.append(LoopEvent(deck=deck, track_id=a.track_id, start=a.wall_start, end=wall_end,

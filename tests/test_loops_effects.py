@@ -246,3 +246,32 @@ def test_demo_records_loop_and_effects(library, tmp_path):
     assert len(data["beat_fx"]) == 2 and data["beat_fx"][0]["beats"] == ["1/2", "1"]
     assert len(data["color_fx"]) == 2 and data["color_fx"][0]["side"] == "low"
     assert len(data["transitions"]) == 2        # lo de antes sigue igual
+
+
+def test_fx_already_on_is_clamped_to_recording_start(tmp_path):
+    from datetime import datetime as _dt
+    from rkbx_practice.config import SessionConfig
+    r = SessionRecorder(tmp_path, None, SessionConfig())
+    r.start("Prueba")
+    started = _dt.fromisoformat(r._data["started_at"])
+    r.handle([BeatFxEvent("Echo", (), "1", 1, "T1", None, started - timedelta(seconds=15),
+                          started + timedelta(seconds=5), 0, 20)])
+    fx = load_session(r.stop())["beat_fx"][0]
+    assert fx["start"] == r_iso(started) and fx["duration_s"] == 5
+
+
+def r_iso(d):
+    from rkbx_practice.history.recorder import _iso
+    return _iso(d)
+
+
+def test_tiny_loops_are_ignored():
+    from rkbx_practice.config import DetectionConfig
+    from rkbx_practice.detection.loops import LoopDetector, _Active, _DeckState
+    det = LoopDetector(DetectionConfig())
+    st = _DeckState()
+    st.active = _Active(track_id="T", start_pos=1.0, end_pos=1.04, t_start=0, wall_start=BASE_WALL,
+                        t_last_jump=0.15, period=0.04, lengths=[0.08], repeats=4)
+    out = []
+    det._close(1, st, 0.2, (0.2, BASE_WALL), out)
+    assert out == []

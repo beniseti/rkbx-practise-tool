@@ -5,6 +5,7 @@ La grabación empieza y termina con el botón de la app (no el REC de Rekordbox)
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import threading
@@ -171,6 +172,9 @@ class SessionRecorder:
                 except Exception:  # noqa: BLE001
                     log.exception("No se pudo registrar el evento %r", ev)
 
+    def _started_dt(self) -> datetime:
+        return datetime.fromisoformat(self._data["started_at"])
+
     def _handle_one(self, ev: LiveEvent) -> None:
         d = self._data
         assert d is not None
@@ -214,7 +218,12 @@ class SessionRecorder:
                 "from_track_id": ev.from_track_id, "to_track_id": ev.to_track_id,
                 "gap_beats": round(ev.gap_beats, 2), "on_bar": ev.on_bar, "on_phrase": ev.on_phrase,
             })
-        elif isinstance(ev, LoopEvent):
+        if (isinstance(ev, (LoopEvent, BeatFxEvent, ColorFxEvent))
+                and ev.start < self._started_dt() < ev.end):
+            # ya estaba puesto al empezar a grabar (visto en real: Beat FX 15 s antes del inicio)
+            cut = (self._started_dt() - ev.start).total_seconds()
+            ev = dataclasses.replace(ev, start=self._started_dt(), t_start=ev.t_start + cut)
+        if isinstance(ev, LoopEvent):
             d["loops"].append({
                 "start": _iso(ev.start), "end": _iso(ev.end), "duration_s": round(ev.duration_s, 3),
                 "deck": ev.deck, "track_id": ev.track_id, "beats": ev.beats,
