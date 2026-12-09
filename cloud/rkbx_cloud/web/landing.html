@@ -431,6 +431,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
         <a class="btn pink" href="/entrar?registro=1">Crear cuenta gratis</a>
       </div>
       <p class="mono" style="font-size:13px;letter-spacing:.08em;color:var(--dim)">APP GRATIS · NUBE DESDE 0 € · WINDOWS 10/11 · REKORDBOX 7</p>
+      <p id="shaLine" hidden style="font-size:13px;color:var(--dim)">Instalador sin firmar: si Windows avisa, pulsa «Más información → Ejecutar de todas formas». Comprueba que es el original con su <a id="shaLink" href="#" style="color:var(--cyan)">suma SHA-256</a>.</p>
     </div>
   </div>
 </section>
@@ -672,7 +673,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
         ${p.key === "free" ? "Crear cuenta gratis" : p.available ? "Empezar" : "Próximamente"}</a></div>`; }).join("");
     $("plansNote").textContent = `Precios al mes con IVA incluido. Pago mensual, cancela cuando quieras. ` +
       `Tu cuenta se puede usar en ${d.max_app_devices} PCs con la app.`;
-    if (d.download_url) { $("dlBtn").href = "/descargar"; }
+    if (d.download_url) { $("dlBtn").href = "/descargar"; $("shaLink").href = d.download_url + ".sha256.txt"; $("shaLine").hidden = false; }
     else { $("dlBtn").setAttribute("aria-disabled", "true"); $("dlText").textContent = "Windows · Próximamente"; $("dlBtn").removeAttribute("href"); }
   }).catch(() => {});
 
