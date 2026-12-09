@@ -919,3 +919,14 @@ def test_utm_sources(tmp_path):
     rows = {r["source"]: r for r in m["sources"]}
     assert rows["reddit"]["downloads"] == 1 and rows["reddit"]["signups"] == 1
     assert rows[""]["downloads"] == 1 and rows[""]["signups"] == 1
+
+
+def test_downloads_dir(tmp_path):
+    d = tmp_path / "dl"
+    d.mkdir()
+    (d / "MixReplay-Setup-1.0.0.exe").write_bytes(b"MZ123")
+    c = TestClient(create_app(make_settings(tmp_path, downloads_dir=str(d))))
+    r = c.get("/descargas/MixReplay-Setup-1.0.0.exe")
+    assert r.status_code == 200 and r.content == b"MZ123" and "attachment" in r.headers["content-disposition"]
+    assert c.get("/descargas/..%2fdb.sqlite").status_code == 404
+    assert c.get("/descargas/nope.exe").status_code == 404

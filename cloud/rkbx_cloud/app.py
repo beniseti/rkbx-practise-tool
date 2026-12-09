@@ -250,6 +250,18 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         v = (request.cookies.get(SRC_COOKIE) or "").strip().lower()
         return v if SRC_RE.match(v) else utm_source(request)
 
+    DL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(exe|zip|txt)$")
+
+    @app.get("/descargas/{name}")
+    def download_file(name: str):
+        """Instaladores de la carpeta `DOWNLOADS_DIR` (volumen `cloud/downloads` en Docker)."""
+        from fastapi.responses import FileResponse
+        base = Path(s.downloads_dir).resolve()
+        f = (base / name).resolve()
+        if not DL_NAME.match(name) or f.parent != base or not f.is_file():
+            return Response(status_code=404)
+        return FileResponse(f, filename=name, media_type="application/octet-stream")
+
     @app.get("/descargar")
     def download(request: Request):
         """Lleva al instalador (`DOWNLOAD_URL`) y cuenta el clic con su origen."""
