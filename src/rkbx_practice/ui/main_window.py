@@ -294,6 +294,8 @@ class HistoryDialog(QDialog):
         else:
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
+            listen.setEnabled(False)           # sin sesiones no hay nada que escuchar ni subir
+            self.upload_btn.setEnabled(False)
 
     def _copy_tracklist(self) -> None:
         item = self.list.currentItem()
@@ -565,6 +567,7 @@ class PracticePage(QWidget):
                                        n=len(session.excluded), names=names + more))
         else:
             self.info_label.setText("")
+        self.win.statusBar().clearMessage()   # el aviso anterior («… no está en la sesión») ya no vale
         self.refresh_session()
         # Pedido del usuario: con la sesión generada, ocultar los ajustes y empezar a grabar.
         self._set_settings_visible(False)
@@ -766,9 +769,55 @@ class PracticePage(QWidget):
                         20000 if msg else 10000)
             if self.cfg.cloud.auto_upload:
                 self._auto_upload(path)
+            else:
+                self._offer_upload(path)
         elif self.cfg.history.require_audio:
             self.status((msg + " · " if msg else "")
                         + tr("No se ha guardado la sesión: no se grabó audio"), 15000)
+
+    def _offer_upload(self, path) -> None:
+        """Al acabar de grabar (sin subida automática): ventana para subirla a la nube o, si el
+        plan está lleno, para mejorarlo. Consulta la cuenta en segundo plano; sin red no pregunta."""
+        from .cloud_dialog import _Worker, logged_in
+        if not logged_in(self.cfg):
+            return
+        from ..cloud.client import client_for
+        w = _Worker(self)
+        w.finished.connect(lambda me: self._ask_upload(path, me))
+        w.failed.connect(lambda m: log.info("No se pudo consultar la cuenta: %s", m))
+        w.run(lambda: client_for(self.cfg).me())
+
+    def _ask_upload(self, path, me) -> None:
+        if not isinstance(me, dict):
+            return
+        used, limit = int(me.get("used_sessions") or 0), int(me.get("max_sessions") or 0)
+        if limit and used >= limit:
+            box = QMessageBox(self)
+            box.setWindowTitle(tr("Plan lleno"))
+            box.setText(tr("Sesión guardada en el PC. Tu plan de la nube está lleno ({used} de {max} "
+                           "sesiones): mejora el plan para guardar más sesiones en la nube.",
+                           used=used, max=limit))
+            pay = box.addButton(tr("Mejorar el plan"), QMessageBox.AcceptRole)
+            box.addButton(tr("Ahora no"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is pay:
+                self._open_account_web()
+            return
+        if me.get("can_upload") is False:
+            return
+        ans = QMessageBox.question(
+            self, tr("Subir a la nube"),
+            tr("¿Subir esta sesión a la nube? Usas {used} de {max} sesiones de tu plan.",
+               used=used, max=limit or "∞"))
+        if ans == QMessageBox.Yes:
+            self._auto_upload(path)
+
+    def _open_account_web(self) -> None:
+        import webbrowser
+        from ..cloud.client import credentials_for
+        server = (self.cfg.cloud.url or credentials_for(self.cfg).url or "").strip().rstrip("/")
+        if server:
+            webbrowser.open(server + ("/en/account" if language() == "en" else "/cuenta"))
 
     def _auto_upload(self, path) -> None:
         """Subida automática a la nube al parar la grabación (`cloud.auto_upload`)."""

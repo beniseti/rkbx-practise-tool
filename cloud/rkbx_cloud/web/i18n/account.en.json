@@ -101,5 +101,10 @@
  "`Tienes el plan ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(ME.promo.until)}.`": "`You have the ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(ME.promo.until)}.`",
  "`Se pueden canjear hasta el ${fmtDate(p.end)}.`": "`Codes can be redeemed until ${fmtDate(p.end)}.`",
  "`¡Hecho! Plan ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(r.until)}.`": "`Done! ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(r.until)}.`",
- ">Comunidad y feedback (Discord)<": ">Community & feedback (Discord)<"
+ ">Comunidad y feedback (Discord)<": ">Community & feedback (Discord)<",
+ "`Tu plan está lleno (": "`Your plan is full (",
+ " de ${ME.max_sessions} ": " of ${ME.max_sessions} ",
+ "`para subir más, mejora el plan o borra alguna sesión.`": "`to upload more, upgrade your plan or delete a session.`",
+ ">Mejorar el plan</a>": ">Upgrade plan</a>",
+ "Pago de prueba (sandbox, solo administradores)": "Test payment (sandbox, admins only)"
 }

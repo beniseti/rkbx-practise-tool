@@ -682,7 +682,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
   }).catch(() => {});
 
   // Ya ha entrado: «Entrar» lleva a su cuenta
-  fetch("/api/v1/me", {credentials: "same-origin", headers: {"X-Lang": LANG}}).then((r) => { if (r.ok) { $("navEnter").textContent = "Mi cuenta"; $("navEnter").href = "/cuenta"; } }).catch(() => {});
+  fetch("/api/v1/session", {credentials: "same-origin", headers: {"X-Lang": LANG}}).then((r) => r.json()).then((d) => { if (d.logged_in) { $("navEnter").textContent = "Mi cuenta"; $("navEnter").href = "/cuenta"; } }).catch(() => {});
 })();
 </script>
 </body>

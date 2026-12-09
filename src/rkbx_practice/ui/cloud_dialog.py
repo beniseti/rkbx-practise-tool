@@ -82,6 +82,7 @@ class CloudDialog(QDialog):
         self.setWindowTitle(tr("Cuenta en la nube"))
         self.resize(520, 0)
         lay = QVBoxLayout(self)
+        lay.setSizeConstraint(QVBoxLayout.SetMinimumSize)   # que nunca se aplasten los campos
         if theme.is_neon():
             lay.setContentsMargins(24, 20, 24, 18)
             lay.setSpacing(12)
@@ -95,6 +96,8 @@ class CloudDialog(QDialog):
         self.form_box = QWidget()
         form = QFormLayout(self.form_box)
         form.setContentsMargins(0, 0, 0, 0)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         # El servidor es siempre el mismo (decisión del usuario): sale de cloud.url en config.json
         self.server = (cfg.cloud.url or self.creds.url or "").strip().rstrip("/")
         self.email = QLineEdit(self.creds.email or "")
@@ -112,6 +115,7 @@ class CloudDialog(QDialog):
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         il.addWidget(self.info)
         lay.addWidget(self.info_box)
+        self.info_box.setVisible(False)          # vacía no se enseña (antes quedaba una tarjeta en blanco)
         self.auto = QCheckBox(tr("Subir cada sesión al parar la grabación"))
         self.auto.setChecked(cfg.cloud.auto_upload)
         self.auto.toggled.connect(self._set_auto)
@@ -141,6 +145,7 @@ class CloudDialog(QDialog):
     # ------------------------------------------------------------------
     def _info(self, text: str) -> None:
         self.info.setText(text)
+        self.info_box.setVisible(bool(text))
         QTimer.singleShot(0, self._fit_info)
 
     def _fit_info(self) -> None:

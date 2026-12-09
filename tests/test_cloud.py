@@ -529,6 +529,23 @@ def test_two_devices_max(env):
     assert login("pc-3").status_code == 200
 
 
+def test_same_pc_with_other_device_id(env):
+    # Visto en real: el mismo PC llegaba con otro identificador (app instalada y desde el código,
+    # reinstalación) y daba «máximo de equipos». El nombre del equipo que envía la app también vale.
+    s, app, c = env
+    register(c)
+
+    def login(device, name):
+        return c.post("/api/v1/auth/token", json={"email": "dj@example.com", "password": "secreto123",
+                                                 "device_id": device, "name": name})
+    assert login("a", "App de escritorio (PC-SALON)").status_code == 200
+    assert login("b", "App de escritorio (PORTATIL)").status_code == 200
+    assert login("c", "App de escritorio (PC-SALON)").status_code == 200   # mismo PC, otro id
+    assert login("d", "App de escritorio (OTRO)").status_code == 409
+    c.post("/api/v1/auth/login", json={"email": "dj@example.com", "password": "secreto123"})
+    assert len(c.get("/api/v1/tokens").json()["tokens"]) == 2
+
+
 def test_landing_demo_comes_from_the_session_engine():
     """La demo de la landing está generada con el motor real y la biblioteca de ejemplo."""
     import importlib.util
@@ -930,3 +947,53 @@ def test_downloads_dir(tmp_path):
     assert r.status_code == 200 and r.content == b"MZ123" and "attachment" in r.headers["content-disposition"]
     assert c.get("/descargas/..%2fdb.sqlite").status_code == 404
     assert c.get("/descargas/nope.exe").status_code == 404
+
+
+def test_session_state_and_sandbox_billing_admin_only(env):
+    """`/api/v1/session` nunca da 401; en sandbox los pagos solo se activan para administradores."""
+    s, app, c = env
+    assert s.paddle_env == "sandbox"
+    r = c.get("/api/v1/session")
+    assert r.status_code == 200 and r.json()["logged_in"] is False
+    assert c.get("/api/v1/billing/config").json()["enabled"] is False          # anónimo
+    plans_ = {p["key"]: p for p in c.get("/api/v1/plans").json()["plans"]}
+    assert plans_["normal"]["available"] is False                               # landing: «Próximamente»
+    register(c)
+    H = app_token(c)
+    assert c.get("/api/v1/session", headers=H).json()["logged_in"] is True
+    assert c.get("/api/v1/billing/config", headers=H).json()["enabled"] is False
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_admin = True
+        db.commit()
+    cfg = c.get("/api/v1/billing/config", headers=H).json()
+    assert cfg["enabled"] is True and cfg["test"] is True
+    s.paddle_env = "production"
+    cfg = TestClient(app).get("/api/v1/billing/config").json()
+    assert cfg["enabled"] is True and cfg["test"] is False
+
+
+def test_sync_plan_rereads_subscription(env, monkeypatch, capsys):
+    # Visto en real: la suscripción se guardó sin plan (precios que no cuadraban con .env) y la cuenta
+    # se quedaba en «Gratis». `sync-plan` vuelve a pedirla a Paddle y la aplica.
+    from rkbx_cloud import paddle
+    from rkbx_cloud.__main__ import _db, _sync_plan
+    from rkbx_cloud.db import Subscription, User
+    from sqlalchemy import select
+    s, app, c = env
+    register(c)
+    s.paddle_api_key = "pdl_live_x"
+    S = _db(s)
+    with S() as db:
+        user = db.scalar(select(User))
+        db.add(Subscription(id="sub_1", user_id=user.id, status="active", price_ids=["pri_viejo"], plan=None))
+        db.commit()
+    monkeypatch.setattr(paddle, "request", lambda *a, **k: {"data": {
+        "id": "sub_1", "status": "active", "items": [{"price": {"id": "pri_normal"}}],
+        "current_billing_period": {"ends_at": "2027-01-06T23:16:00Z"},
+        "scheduled_change": {"action": "cancel"}}})
+    with S() as db:
+        user = db.scalar(select(User))
+        assert _sync_plan(s, db, user) == 0
+    assert "plan normal" in capsys.readouterr().out
+    me = c.get("/api/v1/me").json()
+    assert me["plan"] == "normal" and me["subscription"]["scheduled_change"] == "cancel"

@@ -651,10 +651,18 @@ function drawRange(c, a, b, detailed) {
   }
   spanBars(true);
   // temas cargados
-  if (show.load) for (const e of events) if (e.kind === "load" && e.t >= a && e.t <= b) {
+  const loads = show.load ? events.filter((e) => e.kind === "load") : [];
+  loads.forEach((e, i) => { if (e.t < a || e.t > b) return;
     g.strokeStyle = css("--load"); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x(e.t), 0); g.lineTo(x(e.t), H); g.stroke(); g.setLineDash([]);
-    if (detailed) { g.fillStyle = css("--load"); g.font = "12px Segoe UI, sans-serif"; g.fillText(e.label.slice(0, 60), x(e.t) + 3, 13); }
-  }
+    if (!detailed) return;
+    // el nombre solo ocupa hasta el siguiente tema (antes se pisaban); si no cabe, se recorta con «…»
+    const room = (i + 1 < loads.length ? x(loads[i + 1].t) : W) - x(e.t) - 8;
+    g.font = "12px Segoe UI, sans-serif";
+    let txt = e.label.slice(0, 60);
+    if (room < 24) return;
+    while (txt.length > 1 && g.measureText(txt).width > room) txt = txt.slice(0, -2) + "…";
+    g.fillStyle = css("--load"); g.fillText(txt, x(e.t) + 3, 13);
+  });
   // fader cuts
   if (show.cut) for (const e of events) if (e.kind === "cut") for (const c2 of e.cuts) if (c2.t >= a && c2.t <= b) {
     g.strokeStyle = css(c2.ok === true ? "--cut-ok" : c2.ok === false ? "--cut-bad" : "--cut-unk");
