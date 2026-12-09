@@ -1098,6 +1098,9 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                     sub.status = "missing"
                     db.commit()
                     raise ServiceError(409, "Tu suscripción anterior ya no existe en Paddle. Recarga la página y pulsa «Contratar».") from e
+                if "declined" in str(e).lower() or "declined" in (e.code or ""):
+                    log.warning("Cambio de plan: pago rechazado (%s)", sub.id)
+                    raise ServiceError(402, "Tu banco ha rechazado el cobro de la diferencia. Revisa el método de pago en «Gestionar suscripción» y vuelve a intentarlo.") from e
                 log.exception("Cambio de plan en Paddle")
                 raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.") from e
             except Exception as e:  # noqa: BLE001

@@ -263,6 +263,7 @@ EN: dict[str, str] = {
     "Tienes más de {n} sesiones: borra algunas antes de bajar de plan":
         "You have more than {n} sessions: delete some before downgrading",
     "No se pudo cambiar el plan. Inténtalo más tarde.": "The plan could not be changed. Please try again later.",
+    "Tu banco ha rechazado el cobro de la diferencia. Revisa el método de pago en «Gestionar suscripción» y vuelve a intentarlo.": "Your bank declined the charge for the difference. Check your payment method under “Manage subscription” and try again.",
     "Tu suscripción anterior ya no existe en Paddle. Recarga la página y pulsa «Contratar».": "Your previous subscription no longer exists in Paddle. Reload the page and click “Subscribe”.",
     "firma no válida": "invalid signature",
     "Solo un administrador puede elegir la demo pública": "Only an administrator can choose the public demo",
