@@ -12,6 +12,8 @@ ESP32.
 
 ![Placa de puntos](placa_luces.png)
 
+**Para probar primero con una sola tira** (la 2, pin 33): [`placa_luces_t2.png`](placa_luces_t2.png) (se genera con `PLACA_SOLO=T2 python docs/src/placa_luces.py`).
+
 **Por qué el 74AHCT125 y no el módulo IIC (visto en real):** el módulo IIC (BSS138) está pensado para
 buses lentos. A los 800 kHz de las tiras su salida no llegaba a subir a 5 V (se medían ~2,5 V) y las tiras
 parpadeaban o se quedaban en blanco. El 74AHCT125 sube y baja la señal con fuerza y es el que se usa

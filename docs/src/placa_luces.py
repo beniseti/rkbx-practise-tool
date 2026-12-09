@@ -12,6 +12,7 @@ Rejilla: 18 columnas x 24 filas (paso 2,54 mm). (x, y): x = columna 0..17 (rótu
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1]
@@ -40,10 +41,12 @@ U_L = ["8 3Y", "9 3A", "10 3OE", "11 4Y", "12 4A", "13 4OE", "14 VCC"]
 U_R = ["7 GND", "6 2Y", "5 2A", "4 2OE", "3 1Y", "2 1A", "1 1OE"]
 
 # Tiras: nombre, GPIO, fila del pin del ESP32, entrada del chip (x, y), salida, columna de la resistencia, pin de J2
-CH = [("T1", 32, 6, (1, 11), (1, 10), 0, (0, 0)),
+SOLO = os.environ.get("PLACA_SOLO")   # p. ej. "T2": dibujo solo con esa tira (para probar)
+CH_ALL = [("T1", 32, 6, (1, 11), (1, 10), 0, (0, 0)),
       ("T2", 33, 7, (1, 8), (1, 7), 1, (1, 0)),
       ("T3", 27, 10, (4, 9), (4, 8), 5, (2, 0)),
       ("T4", 14, 11, (4, 12), (4, 11), 6, (3, 0))]
+CH = [c for c in CH_ALL if not SOLO or c[0] == SOLO]
 R_TOP, R_BOT = 2, 6
 J1 = {"GND": (4, 22), "+5V": (6, 22)}
 CAPS = [("C4", 14, False), ("C3b", 16, True), ("C3a", 19, True)]   # − en (4, fila), + en (6, fila)
@@ -56,14 +59,15 @@ def tr(color, pts, w=4.0):
 
 
 # Salidas del chip -> resistencias -> J2
-tr(CB, [(1, 10), (0, 10), (0, R_BOT)], 3)          # 4Y -> R1 (T1)
-tr(CB, [(1, 7), (1, R_BOT)], 3)                    # 3Y -> R2 (T2)
-tr(CB, [(4, 8), (5, 8), (5, R_BOT)], 3)            # 2Y -> R3 (T3)
-tr(CB, [(4, 11), (6, 11), (6, R_BOT)], 3)          # 1Y -> R4 (T4)
-tr(CB, [(0, R_TOP), (0, 0)], 3)
-tr(CB, [(1, R_TOP), (1, 0)], 3)
-tr(CB, [(5, R_TOP), (5, 1), (2, 1), (2, 0)], 3)
-tr(CB, [(6, R_TOP), (6, 0), (3, 0)], 3)
+CH_TRACES = {
+    "T1": [[(1, 10), (0, 10), (0, R_BOT)], [(0, R_TOP), (0, 0)]],              # 4Y -> R1
+    "T2": [[(1, 7), (1, R_BOT)], [(1, R_TOP), (1, 0)]],                        # 3Y -> R2
+    "T3": [[(4, 8), (5, 8), (5, R_BOT)], [(5, R_TOP), (5, 1), (2, 1), (2, 0)]],  # 2Y -> R3
+    "T4": [[(4, 11), (6, 11), (6, R_BOT)], [(6, R_TOP), (6, 0), (3, 0)]],      # 1Y -> R4
+}
+for c in CH:
+    for pts in CH_TRACES[c[0]]:
+        tr(CB, pts, 3)
 # GND: debajo del chip (columna x=3) con las patas OE, el ESP32 y J1
 tr(CG, [(3, 7), (3, 13)], 4)
 for y in (7, 10, 13):
@@ -253,6 +257,11 @@ def board_svg():
     oy = 215
     left, right = 95, 95 + COLS * P + 150
     notes = [
+        (f"PRUEBA: solo la tira {SOLO[1]} (pin 33, borna T2). Las otras 3 se añaden después.", True),
+        ("Las pistas de GND de debajo del chip, completas ya (luego el zócalo las tapa).", True),
+        ("Chip en zócalo de 14 pines, con la MUESCA HACIA ABAJO (pata 1 en N5).", False),
+        ("Agujeros grises (vista por debajo) = con estaño. Dorados = libres.", False),
+    ] if SOLO else [
         ("Nada va debajo del ESP32. Chip en zócalo de 14 pines, con la MUESCA HACIA ABAJO.", True),
         ("Por la placa no pasan 12 V: entran 5 V (borna de 5 V) y salen los datos (borna de datos).", False),
         ("Tiras en los pines de siempre: T1 = 32, T2 = 33, T3 = 27, T4 = 14.", False),
@@ -261,7 +270,7 @@ def board_svg():
     ]
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" {FONT} font-size="12">',
          f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
-         text(20, 32, "Placa de puntos de 5 × 7 cm · ESP32 de 38 pines · 74AHCT125", 21, anchor="start", bold=True),
+         text(20, 32, "Placa de puntos de 5 × 7 cm · ESP32 de 38 pines · 74AHCT125" + (f" · PRUEBA SOLO CON LA TIRA {SOLO[1]}" if SOLO else ""), 21, anchor="start", bold=True),
          text(20, 55, "Agujero = fila (A–X) + columna (1–18), p. ej. «G7». El USB del ESP32 hacia abajo.", 13, anchor="start", color="#495057"),
          text(left + (COLS - 1) * P / 2, 92, "VISTA POR ARRIBA (lado de componentes)", 15, bold=True),
          text(right + (COLS - 1) * P / 2, 92, "VISTA POR DEBAJO (lado de soldadura, ESPEJADA)", 15, bold=True, color="#c92a2a"),
@@ -382,6 +391,9 @@ def schematic_svg():
 
 
 if __name__ == "__main__":
-    (OUT / "placa_luces.svg").write_text(board_svg(), encoding="utf-8")
-    (OUT / "esquema_luces.svg").write_text(schematic_svg(), encoding="utf-8")
+    if SOLO:
+        (OUT / f"placa_luces_{SOLO.lower()}.svg").write_text(board_svg(), encoding="utf-8")
+    else:
+        (OUT / "placa_luces.svg").write_text(board_svg(), encoding="utf-8")
+        (OUT / "esquema_luces.svg").write_text(schematic_svg(), encoding="utf-8")
     print("ok")
