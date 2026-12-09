@@ -43,7 +43,7 @@ Cómo usarlos:
 
 > 🎧 ¿Practicáis con Rekordbox en casa? He hecho una app gratis, **MixReplay**, que te ordena la playlist por BPM y Camelot, tacha cada tema que cargas y graba la sesión para que después la revises viendo faders, EQ, cortes y bass swaps de cada transición.
 >
-> Windows + Rekordbox 7. Busco a los primeros DJs que la prueben y me digan qué mejorar (los primeros tendrán código Fundador 🎁).
+> Windows + Rekordbox 7 (completa en la 7.3.0, la recién salida). Busco a los primeros DJs que la prueben y me digan qué mejorar (los primeros tendrán código Fundador 🎁).
 >
 > 👉 https://mixreplay.com/?utm_source=facebook&utm_campaign=lanzamiento (en Telegram: utm_source=telegram) · vídeo: [VÍDEO]
 
@@ -57,7 +57,7 @@ Cómo usarlos:
 
 > Hola, [nombre]:
 >
-> Soy [tu nombre], he desarrollado MixReplay, una app gratuita para Windows que funciona junto a Rekordbox 7. Al alumno le ordena la sesión de práctica por BPM y tonalidad, y graba lo que hace para revisarlo después: cada transición, si los fader cuts caen a tiempo, si los bass swaps van en inicio de frase, cómo tenía los EQ…
+> Soy [tu nombre], he desarrollado MixReplay, una app gratuita para Windows que funciona junto a Rekordbox 7 (ahora mismo completa en la 7.3.0, la recién salida). Al alumno le ordena la sesión de práctica por BPM y tonalidad, y graba lo que hace para revisarlo después: cada transición, si los fader cuts caen a tiempo, si los bass swaps van en inicio de frase, cómo tenía los EQ…
 >
 > Creo que puede ayudar a que el alumno vea sus errores entre clase y clase (y el profesor también, si el alumno le comparte la sesión con un enlace privado).
 >
@@ -84,7 +84,7 @@ Cómo usarlos:
 > Honest bits:
 >
 > - Windows and Rekordbox 7 only for now. It runs alongside Rekordbox and is read-only — it never writes to Rekordbox or your library.
-> - Rekordbox versions I haven't mapped yet run in limited mode (sessions work, live detection doesn't).
+> - Right now the only fully supported version is **7.3.0** (the latest release); versions I haven't mapped yet run in limited mode (sessions work, live detection doesn't).
 > - Free account required; everything is stored on your PC.
 > - The installer isn't code-signed yet (too pricey for day one), so SmartScreen will warn you: "More info" → "Run anyway". The SHA-256 is on the site.
 >
@@ -100,7 +100,7 @@ Cómo usarlos:
 
 > Made this for my own practice and opening it up: **MixReplay** orders a Rekordbox playlist by BPM and Camelot, ticks off tracks as you load them, and records your session so you can replay it in the browser with faders, EQ, fader cuts and bass swaps marked.
 >
-> Windows + Rekordbox 7, read-only (never touches your library), free. Installer isn't signed yet, so SmartScreen will moan.
+> Windows + Rekordbox 7 (fully supported on 7.3.0, the latest release), read-only (never touches your library), free. Installer isn't signed yet, so SmartScreen will moan.
 >
 > [VIDEO] · https://mixreplay.com/en/?utm_source=rdjs&utm_campaign=lanzamiento — feedback very welcome, especially which Rekordbox version/controller you run.
 
@@ -114,7 +114,7 @@ Cómo usarlos:
 >
 > I've built **MixReplay**, a free Windows companion for Rekordbox 7. It reads your library (read-only) to build practice sessions ordered by BPM and Camelot key, follows what you load on each deck live, and records your session so you can replay it with the mixer state at every moment (faders, EQ, fader cuts, bass swaps).
 >
-> Live detection needs a small per-version map of where Rekordbox keeps deck data, so it currently supports: 7.2.3, 7.2.14 and 7.3.0 (newer 7.2.x/7.3.x builds are tried with the nearest map). Other versions run in limited mode.
+> Live detection needs a small per-version map of where Rekordbox keeps deck data, so right now the only fully supported version is 7.3.0 (the latest release). Other versions run in limited mode.
 >
 > **If you're on an older 7.x version and fancy helping map it, I'd really appreciate it** — it takes ~20 minutes with a guided wizard (load a track, move a fader…). Everyone who completes a version gets a "Founder" reward: free months of the paid cloud plan.
 >
@@ -132,7 +132,7 @@ Cómo usarlos:
 >
 > Sharing a free tool I made to help with practice at home. **MixReplay** builds practice sessions from your Rekordbox playlists (BPM + Camelot), ticks off tracks as you load them and records your session so you can review each transition afterwards.
 >
-> It's an independent project, not affiliated with AlphaTheta/Pioneer DJ. It only reads data and never modifies Rekordbox or your library.
+> It's an independent project, not affiliated with AlphaTheta/Pioneer DJ. It only reads data and never modifies Rekordbox or your library. Right now it fully supports Rekordbox 7.3.0 (the latest release); other versions run in limited mode.
 >
 > If this kind of post isn't allowed here, moderators please let me know and I'll remove it.
 >
@@ -150,7 +150,7 @@ Cómo usarlos:
 
 **Primer comentario del creador:**
 
-> Hi Product Hunt! I'm a bedroom DJ who wanted to know *why* some transitions sounded off. MixReplay started as my own practice tool. It's free and local-first; there's an optional cloud plan to keep sessions online and share them privately with a teacher or friend. Windows-only for now. I'd love your feedback — and if you're on an older Rekordbox version, help mapping it earns a Founder reward.
+> Hi Product Hunt! I'm a bedroom DJ who wanted to know *why* some transitions sounded off. MixReplay started as my own practice tool. It's free and local-first; there's an optional cloud plan to keep sessions online and share them privately with a teacher or friend. Windows-only, and fully supports Rekordbox 7.3.0 (the latest) for now. I'd love your feedback — and if you're on an older Rekordbox version, help mapping it earns a Founder reward.
 
 ---
 
@@ -158,7 +158,7 @@ Cómo usarlos:
 
 **Title:** Show HN: MixReplay – replay your DJ practice sessions by reading Rekordbox's live state
 
-> I DJ for fun and wanted feedback on my transitions. Rekordbox has no plugin API, so MixReplay is a separate Windows app (Python + Qt) that reads the library (SQLite via pyrekordbox, read-only on a temp copy) and reads deck state from process memory (read-only, per-version pointer tables; when a version isn't mapped it falls back to a limited mode). It records WASAPI loopback audio to FLAC and logs faders/EQ, then detects transitions, fader cuts (on/off beat using the beatgrid) and bass swaps (phrase-aligned using Rekordbox's phrase analysis). Review happens in a browser page.
+> I DJ for fun and wanted feedback on my transitions. Rekordbox has no plugin API, so MixReplay is a separate Windows app (Python + Qt) that reads the library (SQLite via pyrekordbox, read-only on a temp copy) and reads deck state from process memory (read-only, per-version pointer tables; only 7.3.0 is fully mapped so far; when a version isn't mapped it falls back to a limited mode). It records WASAPI loopback audio to FLAC and logs faders/EQ, then detects transitions, fader cuts (on/off beat using the beatgrid) and bass swaps (phrase-aligned using Rekordbox's phrase analysis). Review happens in a browser page.
 >
 > Session ordering is a greedy chain + 2-opt / Or-opt over a BPM + Camelot cost.
 >
