@@ -124,6 +124,17 @@ EN: dict[str, str] = {
         "Green: loaded (click to un-strike) · Yellow: next · Orange: wildcard · Red: you skipped it",
     "Fader de canal": "Channel fader",
     "Nueva sesión": "New session",
+    "⚙ Cambiar sesión": "⚙ Change session",
+    "No se ha guardado la sesión: no se grabó audio": "The session was not saved: no audio was recorded",
+    "🗑 Borrar": "🗑 Delete",
+    "📋 Copiar tracklist": "📋 Copy tracklist",
+    "Copia la lista de temas con sus tiempos, lista para pegar en Mixcloud o SoundCloud junto con el archivo de audio": "Copies the track list with timestamps, ready to paste into Mixcloud or SoundCloud along with the audio file",
+    "Borra de este PC las sesiones elegidas (datos y audio). Ctrl o Mayús + clic para elegir varias": "Deletes the selected sessions from this PC (data and audio). Ctrl or Shift + click to select several",
+    "Esta sesión no tiene temas identificados.": "This session has no identified tracks.",
+    "Tracklist copiada. El audio está en {path}": "Tracklist copied. The audio is in {path}",
+    "¿Borrar {n} sesiones y su audio de este PC? No se puede deshacer.": "Delete {n} sessions and their audio from this PC? This cannot be undone.",
+    "Borrar sesión": "Delete session",
+    "¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}": "Delete this session and its audio from this PC? This cannot be undone.\n\n{name}",
     "Se perderá el tachado de la sesión actual. ¿Continuar?":
         "The struck tracks of the current session will be lost. Continue?",
     "{n} tema(s) sin analizar (sin BPM o tonalidad) excluidos: {names}":

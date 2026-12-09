@@ -217,6 +217,7 @@ class HistoryDialog(QDialog):
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(12)
         self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)   # borrar varias (Ctrl/Mayús)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         mono = QFont(theme.mono_family() if theme.is_neon() else "Consolas")
@@ -243,6 +244,16 @@ class HistoryDialog(QDialog):
                                       "revisarla en cualquier navegador o compartirla de forma privada"))
         self.upload_btn.clicked.connect(self._upload)
         row.addWidget(self.upload_btn)
+        self.tracklist_btn = QPushButton(tr("📋 Copiar tracklist"))
+        self.tracklist_btn.setToolTip(tr("Copia la lista de temas con sus tiempos, lista para pegar en "
+                                         "Mixcloud o SoundCloud junto con el archivo de audio"))
+        self.tracklist_btn.clicked.connect(self._copy_tracklist)
+        row.addWidget(self.tracklist_btn)
+        self.delete_btn = QPushButton(tr("🗑 Borrar"))
+        self.delete_btn.setToolTip(tr("Borra de este PC las sesiones elegidas (datos y audio). "
+                                      "Ctrl o Mayús + clic para elegir varias"))
+        self.delete_btn.clicked.connect(self._delete)
+        row.addWidget(self.delete_btn)
         row.addStretch(1)
         close = QPushButton(tr("Cerrar"))
         close.clicked.connect(self.accept)
@@ -281,6 +292,42 @@ class HistoryDialog(QDialog):
         if self.list.count():
             self.list.setCurrentRow(0)
         else:
+            self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
+                                      "Pulsa «Iniciar grabación» para grabar una."))
+
+    def _copy_tracklist(self) -> None:
+        item = self.list.currentItem()
+        if item is None:
+            return
+        from ..history.recorder import build_tracklist, tracklist_text
+        try:
+            data = self._load(item.data(Qt.UserRole))
+        except Exception:  # noqa: BLE001
+            return
+        text = tracklist_text(data.get("tracklist") or build_tracklist(data))
+        if not text:
+            self.cloud_label.setText(tr("Esta sesión no tiene temas identificados."))
+            return
+        QApplication.clipboard().setText(text)
+        self.cloud_label.setText(tr("Tracklist copiada. El audio está en {path}",
+                                    path=str(Path(item.data(Qt.UserRole)).parent)))
+
+    def _delete(self) -> None:
+        items = self.list.selectedItems()
+        if not items:
+            return
+        if len(items) == 1:
+            msg = tr("¿Borrar esta sesión y su audio de este PC? No se puede deshacer.\n\n{name}",
+                     name=items[0].text())
+        else:
+            msg = tr("¿Borrar {n} sesiones y su audio de este PC? No se puede deshacer.", n=len(items))
+        if QMessageBox.question(self, tr("Borrar sesión"), msg) != QMessageBox.Yes:
+            return
+        from ..history.recorder import delete_session
+        for item in items:
+            delete_session(item.data(Qt.UserRole))
+            self.list.takeItem(self.list.row(item))
+        if not self.list.count():
             self.text.setPlainText(tr("Todavía no hay sesiones grabadas.\n\n"
                                       "Pulsa «Iniciar grabación» para grabar una."))
 
@@ -414,6 +461,11 @@ class PracticePage(QWidget):
             self.rec_button.setStyleSheet("min-height: 24px; border-radius: 20px;")
         self.rec_button.clicked.connect(win.set_recording)
         rec_row.addWidget(self.rec_button, 1)
+        # Tras generar se ocultan los ajustes (pedido del usuario); este botón los vuelve a mostrar.
+        self.show_settings_button = QPushButton(tr("⚙ Cambiar sesión"))
+        self.show_settings_button.clicked.connect(lambda: self._set_settings_visible(True))
+        self.show_settings_button.setVisible(False)
+        rec_row.addWidget(self.show_settings_button)
         root.addLayout(rec_row)
 
         # --- sugerencia y lista ------------------------------------------
@@ -514,6 +566,14 @@ class PracticePage(QWidget):
         else:
             self.info_label.setText("")
         self.refresh_session()
+        # Pedido del usuario: con la sesión generada, ocultar los ajustes y empezar a grabar.
+        self._set_settings_visible(False)
+        if not self.ctl.recorder.recording:
+            self.win.set_recording(True)
+
+    def _set_settings_visible(self, visible: bool) -> None:
+        self.settings_box.setVisible(visible)
+        self.show_settings_button.setVisible(not visible)
 
     def refresh_session(self) -> None:
         s = self.ctl.session
@@ -695,6 +755,7 @@ class PracticePage(QWidget):
                 self.status(tr("Grabando sesión…"), 3000)
         else:
             self._record_started = None
+            self._set_settings_visible(True)      # pedido del usuario: al parar, ajustes otra vez
             self.rec_button.setText(tr("● Iniciar grabación"))
             self.rec_button.setToolTip("")
 
@@ -705,6 +766,9 @@ class PracticePage(QWidget):
                         20000 if msg else 10000)
             if self.cfg.cloud.auto_upload:
                 self._auto_upload(path)
+        elif self.cfg.history.require_audio:
+            self.status((msg + " · " if msg else "")
+                        + tr("No se ha guardado la sesión: no se grabó audio"), 15000)
 
     def _auto_upload(self, path) -> None:
         """Subida automática a la nube al parar la grabación (`cloud.auto_upload`)."""

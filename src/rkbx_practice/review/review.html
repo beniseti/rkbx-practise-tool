@@ -124,6 +124,14 @@
   .platter .ploop { font: 700 11px var(--mono); color: var(--loop); min-height: 15px; letter-spacing: .06em; }
   .dstat { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; min-height: 0; }
   .dstat:empty { display: none; }
+  #tlBox { margin: 10px 0 8px; }
+  .tlhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .tlhead b { font: 700 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--cyan, #22E5FF); }
+  #tracklist { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  #tracklist li { display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  #tracklist li:hover { background: rgba(255,255,255,.06); }
+  #tracklist li.current { background: rgba(34,229,255,.12); }
+  #tracklist .tt { font-family: var(--mono); color: var(--muted, #9a96a8); min-width: 4.5em; }
   /* lista de acciones (eventos) en un lateral en pantallas anchas; en el móvil, debajo */
   @media (min-width: 1100px) {
     main { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
@@ -208,6 +216,10 @@
     <audio id="audio" preload="metadata"></audio>
   </section>
   <section class="card" id="listCard" hidden>
+    <div id="tlBox" hidden>
+      <div class="tlhead"><b>Tracklist</b><button id="tlCopy" title="Copia la lista con sus tiempos para pegarla en Mixcloud o SoundCloud junto con el audio">📋 Copiar</button></div>
+      <ol id="tracklist"></ol>
+    </div>
     <table>
       <thead><tr><th>Tiempo</th><th>Qué</th><th>Detalle</th></tr></thead>
       <tbody id="events"></tbody>
@@ -361,6 +373,7 @@ async function loadSession(id) {
   $("lg-beatfx").hidden = !(S.beat_fx || []).length;
   $("lg-colorfx").hidden = !(S.color_fx || []).length;
   buildEvents();
+  renderTracklist();
   $("player").hidden = false; $("listCard").hidden = false;
   draw(); renderList();
 }
@@ -519,6 +532,50 @@ function seek(t, play) {
   draw();
 }
 
+// Tracklist (para publicar en Mixcloud/SoundCloud): la guardada en la sesión o, en sesiones
+// anteriores, la misma regla que en el PC: primer tema en 0:00 y cada transición marca el siguiente.
+let TL = [];
+const tlTime = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? `${h}:${String(m).padStart(2, "0")}` : String(m).padStart(2, "0")) + `:${String(x).padStart(2, "0")}`; };
+const tlName = (o) => !o || !o.title ? null : (o.artist ? `${o.artist} - ${o.title}` : o.title);
+function buildTracklist() {
+  if (Array.isArray(S.tracklist) && S.tracklist.length) return S.tracklist.map((e) => ({t: e.t, name: e.name}));
+  const marks = [];
+  if (S.transitions.length) {
+    marks.push([0, S.transitions[0].out]);
+    for (const tr of S.transitions) marks.push([(ms(tr.start) - t0) / 1000, tr.in]);
+  } else if (S.tracks.length) marks.push([0, S.tracks[0]]);
+  const out = [];
+  for (const [t, o] of marks) {
+    const n = tlName(o);
+    if (!n || (out.length && out[out.length - 1].name === n)) continue;
+    out.push({t: out.length ? Math.max(0, t) : 0, name: n});
+  }
+  return out;
+}
+function renderTracklist() {
+  TL = buildTracklist();
+  $("tlBox").hidden = !TL.length;
+  const ol = $("tracklist"); ol.textContent = "";
+  TL.forEach((e, i) => {
+    const li = document.createElement("li"); li.dataset.i = i;
+    li.innerHTML = `<span class="tt">${tlTime(e.t)}</span><span>${esc(e.name)}</span>`;
+    li.onclick = () => seek(e.t, true);
+    ol.appendChild(li);
+  });
+}
+function markTracklist(t) {
+  let cur = -1;
+  TL.forEach((e, i) => { if (e.t <= t + 0.05) cur = i; });
+  for (const li of $("tracklist").children) li.classList.toggle("current", Number(li.dataset.i) === cur);
+}
+$("tlCopy").onclick = async () => {
+  const text = TL.map((e) => `${tlTime(e.t)} ${e.name}`).join("\n") + "\n";
+  try { await navigator.clipboard.writeText(text); }
+  catch (_) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  const b = $("tlCopy"), old = b.textContent; b.textContent = "✓ Copiada"; setTimeout(() => b.textContent = old, 1500);
+};
+
 function currentTrack(t) {
   // Lo que suena: el tema entrante de la última transición terminada; si no, el último cargado.
   let cur = null;
@@ -632,6 +689,7 @@ function draw() {
   $("time").textContent = `${fmt(t)} / ${fmt(duration)}`;
   $("now").innerHTML = currentTrack(t);
   $("play").textContent = hasAudio() && !audio.paused ? "❚❚ Pausa" : "▶ Play";
+  markTracklist(t);
   // fila actual de la lista
   let cur = -1;
   events.forEach((e, i) => { if (show[e.kind] && e.t <= t + 0.05) cur = i; });

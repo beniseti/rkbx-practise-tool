@@ -235,6 +235,7 @@ def test_demo_records_loop_and_effects(library, tmp_path):
     poller = LivePoller(cfg, lambda: source, SnapshotEnricher(library), LivePipeline(cfg), L(),
                         clock=clock, sleep=clock.sleep)
     ctl.poller = poller
+    cfg.history.require_audio = False   # sin audio en la demo
     ctl.start_recording()
     for _ in range(int(62 / 0.02)):
         clock.t += 0.02

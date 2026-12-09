@@ -148,6 +148,10 @@ class PracticeController:
                 from datetime import datetime
                 ended_at = datetime.fromtimestamp(self.audio.ended_wall)
         self.audio = None
+        if self.cfg.history.require_audio and not (audio_info or {}).get("file"):
+            # Pedido del usuario: sin audio no se guarda la sesión.
+            self.recorder.discard()
+            return None
         return self.recorder.stop(pending, audio=audio_info, ended_at=ended_at)
 
     @property

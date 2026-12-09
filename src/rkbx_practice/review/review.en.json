@@ -48,5 +48,8 @@
  "Knob COLOR de un deck fuera del centro. ◀ = girado a la izquierda, ▶ = a la derecha; el % es cuánto se giró desde el centro. Con el efecto FILTER, a la izquierda quita agudos y a la derecha quita graves.": "A deck's COLOR knob away from centre. ◀ = turned left, ▶ = turned right; the % is how far it was turned from centre. With the FILTER effect, left cuts the highs and right cuts the lows.",
  "Onda del tema en este deck (graves azul, medios naranja, agudos blanco); la línea es lo que suena": "Waveform of the track on this deck (lows blue, mids orange, highs white); the line is what is playing",
  "(supuesto)": "(guessed)",
- "SIN EFECTOS AHORA": "NO EFFECTS NOW"
+ "SIN EFECTOS AHORA": "NO EFFECTS NOW",
+ "<b>Tracklist</b>": "<b>Tracklist</b>",
+ "title=\"Copia la lista con sus tiempos para pegarla en Mixcloud o SoundCloud junto con el audio\">📋 Copiar</button>": "title=\"Copies the list with timestamps to paste into Mixcloud or SoundCloud along with the audio\">📋 Copy</button>",
+ "b.textContent = \"✓ Copiada\"": "b.textContent = \"✓ Copied\""
 }
