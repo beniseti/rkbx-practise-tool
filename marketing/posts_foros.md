@@ -2,7 +2,7 @@
 
 Cómo usarlos:
 
-- Sustituir `[ENLACE]` por el enlace de ese foro de `enlaces_utm.md`, `[VÍDEO]` por el vídeo de 60-90 s y `[DISCORD]` por la invitación.
+- Sustituir `[ENLACE]` por el enlace de ese foro de `enlaces_utm.md`, `[VÍDEO]` por el vídeo de 60-90 s y `https://discord.gg/2ucJTGUGzM` por la invitación.
 - Publicar desde tu cuenta personal, uno por foro, y contestar todo en menos de 24 h.
 - Antes de r/DJs, r/Rekordbox y el foro de AlphaTheta, escribir a los moderadores (mensaje al final).
 - El instalador va sin firmar: el aviso de Windows está explicado en cada post para que nadie se asuste.

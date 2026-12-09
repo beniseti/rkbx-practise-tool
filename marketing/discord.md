@@ -30,4 +30,4 @@ Roles: **Founder** (quien canjeó un código Fundador), **Calibrator** (ayudó c
 
 ## Invitación
 
-Ajustes del servidor → Invitaciones → crear una que **no caduque** y sin límite de usos. Esa es la que va en `[DISCORD]` de `posts_foros.md`, en la bio de Instagram y en el pie de la web (pásamela y la añado).
+Ajustes del servidor → Invitaciones → crear una que **no caduque** y sin límite de usos. Esa es la que va en `https://discord.gg/2ucJTGUGzM` de `posts_foros.md`, en la bio de Instagram y en el pie de la web (pásamela y la añado).

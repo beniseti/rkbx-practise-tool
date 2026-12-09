@@ -100,5 +100,6 @@
  ">Canjear<": ">Redeem<",
  "`Tienes el plan ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(ME.promo.until)}.`": "`You have the ${ME.promo.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(ME.promo.until)}.`",
  "`Se pueden canjear hasta el ${fmtDate(p.end)}.`": "`Codes can be redeemed until ${fmtDate(p.end)}.`",
- "`¡Hecho! Plan ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(r.until)}.`": "`Done! ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(r.until)}.`"
+ "`¡Hecho! Plan ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} gratis hasta el ${fmtDate(r.until)}.`": "`Done! ${r.plan === \"pro\" ? \"Pro\" : \"Normal\"} plan for free until ${fmtDate(r.until)}.`",
+ ">Comunidad y feedback (Discord)<": ">Community & feedback (Discord)<"
 }
