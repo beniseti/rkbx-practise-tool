@@ -895,3 +895,27 @@ def test_profile_saved(env):
         db.commit()
     m = c.get("/api/v1/admin/metrics", headers=H).json()
     assert m["levels"] == {"beginner": 1} and m["controllers"] == {"DDJ-FLX4": 1} and m["decks"] == {"4": 1}
+
+
+# ------------------------------------------------------------------ origen de las visitas (UTM)
+def test_utm_sources(tmp_path):
+    s = make_settings(tmp_path, download_url="https://dl.example.com/setup.exe")
+    app = create_app(s)
+    c = TestClient(app)
+    r = c.get("/?utm_source=Reddit&utm_campaign=lanzamiento", headers={"Accept-Language": "es"})
+    assert r.status_code == 200 and c.cookies.get("rkbx_src") == "reddit"
+    c.get("/?utm_source=otro")                                  # el primero se queda
+    assert c.cookies.get("rkbx_src") == "reddit"
+    r = c.get("/descargar", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "https://dl.example.com/setup.exe"
+    register(c)
+    plain = TestClient(app)
+    plain.get("/descargar?utm_source=<bad>", follow_redirects=False)
+    register(plain, "otro@example.com")
+    with app.state.sessionmaker() as db:
+        db.query(User).filter(User.email == "dj@example.com").one().is_admin = True
+        db.commit()
+    m = c.get("/api/v1/admin/metrics", headers=app_token(c)).json()
+    rows = {r["source"]: r for r in m["sources"]}
+    assert rows["reddit"]["downloads"] == 1 and rows["reddit"]["signups"] == 1
+    assert rows[""]["downloads"] == 1 and rows[""]["signups"] == 1

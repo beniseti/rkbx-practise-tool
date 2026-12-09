@@ -36,7 +36,7 @@ from fastapi.responses import (HTMLResponse, JSONResponse, RedirectResponse, Res
 from sqlalchemy import select
 
 from . import admin, founder, i18n, mail, paddle, service
-from .db import (AuthToken, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
+from .db import (AuthToken, DownloadClick, CloudSession, ShareCode, ShareLink, TakedownRequest, User, make_engine,
                  make_sessionmaker, utcnow, aware)
 from .plans import FREE, ORDER, check_pricing, plans
 from .security import (MIN_PASSWORD, RateLimiter, check_sign, hash_password, new_token, sign,
@@ -227,6 +227,40 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                     return resp
         resp = page("landing.html", request, index=True)
         resp.headers["Vary"] = "Accept-Language, Cookie"
+        remember_source(request, resp)
+        return resp
+
+    # Origen de las visitas (plan de lanzamiento: medir qué foro funciona). El primer enlace con
+    # `utm_source` que se abre queda en una cookie de 30 días; se apunta en la cuenta al crearla y
+    # en cada clic de «Descargar». Sin datos personales ni analítica de terceros.
+    SRC_COOKIE = "rkbx_src"
+    SRC_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
+
+    def utm_source(request: Request) -> str | None:
+        v = (request.query_params.get("utm_source") or "").strip().lower()
+        return v if SRC_RE.match(v) else None
+
+    def remember_source(request: Request, resp) -> None:
+        src = utm_source(request)
+        if src and not request.cookies.get(SRC_COOKIE):
+            resp.set_cookie(SRC_COOKIE, src, max_age=30 * 86400, httponly=True, samesite="lax",
+                            secure=request.url.scheme == "https")
+
+    def known_source(request: Request) -> str | None:
+        v = (request.cookies.get(SRC_COOKIE) or "").strip().lower()
+        return v if SRC_RE.match(v) else utm_source(request)
+
+    @app.get("/descargar")
+    def download(request: Request):
+        """Lleva al instalador (`DOWNLOAD_URL`) y cuenta el clic con su origen."""
+        if not s.download_url:
+            return RedirectResponse(i18n.url("/"), status_code=302)
+        with Session_() as db:
+            db.add(DownloadClick(source=known_source(request)))
+            db.commit()
+        resp = RedirectResponse(s.download_url, status_code=302)
+        resp.headers["Cache-Control"] = "no-store"
+        remember_source(request, resp)
         return resp
 
     @app.get("/entrar", response_class=HTMLResponse)
@@ -629,7 +663,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
         with Session_() as db:
             if db.scalar(select(User).where(User.email == email)) is not None:
                 raise ServiceError(409, "Ya existe una cuenta con ese correo")
-            user = User(email=email, password_hash=hash_password(password), terms_accepted_at=utcnow())
+            user = User(email=email, password_hash=hash_password(password), terms_accepted_at=utcnow(),
+                        signup_source=known_source(request))
             if not mail.enabled(s):          # sin correo no se puede confirmar: queda confirmada
                 user.email_confirmed_at = utcnow()
             db.add(user)

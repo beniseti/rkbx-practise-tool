@@ -672,7 +672,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
         ${p.key === "free" ? "Crear cuenta gratis" : p.available ? "Empezar" : "Próximamente"}</a></div>`; }).join("");
     $("plansNote").textContent = `Precios al mes con IVA incluido. Pago mensual, cancela cuando quieras. ` +
       `Tu cuenta se puede usar en ${d.max_app_devices} PCs con la app.`;
-    if (d.download_url) { $("dlBtn").href = d.download_url; }
+    if (d.download_url) { $("dlBtn").href = "/descargar"; }
     else { $("dlBtn").setAttribute("aria-disabled", "true"); $("dlText").textContent = "Windows · Próximamente"; $("dlBtn").removeAttribute("href"); }
   }).catch(() => {});
 

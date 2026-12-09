@@ -45,6 +45,8 @@ class User(Base):
     # Plan regalado con un código «Fundador» (normal | pro) y hasta cuándo
     # Perfil que se pregunta la primera vez que entra desde la app: {decks, controller, level, at}
     profile: Mapped[dict | None] = mapped_column(JSON)
+    # De dónde vino (utm_source del primer enlace con UTM que abrió, guardado en una cookie)
+    signup_source: Mapped[str | None] = mapped_column(String(40))
     promo_plan: Mapped[str | None] = mapped_column(String(16))
     promo_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     plan_override: Mapped[str | None] = mapped_column(String(16))   # puesto a mano (admin)
@@ -96,6 +98,14 @@ class WebhookEvent(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     event_type: Mapped[str] = mapped_column(String(64))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DownloadClick(Base):
+    """Clic en «Descargar para Windows» (``/descargar``), con el origen UTM si lo hay."""
+    __tablename__ = "download_clicks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    source: Mapped[str | None] = mapped_column(String(40))
 
 
 class SiteSetting(Base):
@@ -237,6 +247,8 @@ def _migrate(engine) -> None:
         if "promo_plan" not in cols("users"):
             conn.execute(text("ALTER TABLE users ADD COLUMN promo_plan VARCHAR(16)"))
             conn.execute(text(f"ALTER TABLE users ADD COLUMN promo_until {ts}"))
+        if "signup_source" not in cols("users"):
+            conn.execute(text("ALTER TABLE users ADD COLUMN signup_source VARCHAR(40)"))
         if "is_calibrator" not in cols("users"):
             conn.execute(text("ALTER TABLE users ADD COLUMN is_calibrator BOOLEAN DEFAULT FALSE"))
         if "blocked_at" not in cols("sessions"):

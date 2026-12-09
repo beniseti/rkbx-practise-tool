@@ -19,9 +19,9 @@ Lista de comprobación; sin esto, el tráfico de los foros se pierde:
 - [X] Probado en al menos un PC distinto del tuyo, con Rekordbox 7 y una controladora.
 - [X] Offsets subidos para las versiones de Rekordbox más usadas (la web las lista en «Compatibilidad»). Explicar bien el **modo limitado** en las versiones sin offsets.
 - [X] Grabar la **sesión demo** (`/demo/`, música sin copyright) y un **vídeo de 60-90 s**: generar sesión → cargar temas y ver el tachado → abrir la revisión con platos, mesa y eventos.
-- [ ] Capturas reales de la app y de la revisión (los trípticos actuales son recreaciones).
+- [X] Capturas reales de la app y de la revisión (los trípticos actuales son recreaciones).
 - [ ] Canal de feedback: un servidor de **Discord** (o subforo) con #fallos, #ideas y #mis-sesiones, y un formulario corto dentro de la app/web.
-- [ ] Enlaces con UTM por foro (`?utm_source=reddit&utm_campaign=lanzamiento`) para saber qué funciona.
+- [X] Enlaces con UTM por foro (`?utm_source=reddit&utm_campaign=lanzamiento`) para saber qué funciona.
 - [ ] Revisar las normas de autopromoción de cada foro (ver tabla) y, donde haga falta, pedir permiso a los moderadores.
 - [ ] Términos y privacidad revisados (CLAUDE.md recomienda que los vea un abogado).
 

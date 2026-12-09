@@ -66,6 +66,8 @@
       <div><div class="hint">Decks que usan</div><div id="dks"></div></div>
       <div><div class="hint">Controladoras más usadas</div><div id="ctl"></div></div>
     </div>
+    <div style="margin-top:14px"><div class="hint">Origen de las visitas (utm_source; «directo» = sin enlace con UTM)</div>
+      <table><thead><tr><th>Origen</th><th>Descargas</th><th>Cuentas</th><th>Confirmadas</th><th>Con sesiones</th></tr></thead><tbody id="srcRows"></tbody></table></div>
     <p class="hint">Ingresos al mes: aproximados, usuarios con plan de pago por Paddle × precio con IVA (sin comisiones; los planes puestos a mano no cuentan).</p>
   </section>
 
@@ -171,6 +173,7 @@ async function loadMetrics() {
   $("lvl").innerHTML = list(m.levels, LV);
   $("dks").innerHTML = list(Object.fromEntries(Object.entries(m.decks).map(([k, v]) => [`${k} decks`, v])));
   $("ctl").innerHTML = list(m.controllers);
+  $("srcRows").innerHTML = (m.sources || []).map((r) => `<tr><td>${esc(r.source || "directo")}</td><td>${r.downloads}</td><td>${r.signups}</td><td>${r.confirmed}</td><td>${r.active}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">—</td></tr>`;
   bars($("chartSignups"), m.signups_per_day);
   bars($("chartUploads"), m.uploads_per_day);
 }

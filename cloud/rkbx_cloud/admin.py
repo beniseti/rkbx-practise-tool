@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import service
-from .db import AuthToken, CloudSession, ShareLink, Subscription, TakedownRequest, User, aware, utcnow
+from .db import AuthToken, CloudSession, DownloadClick, ShareLink, Subscription, TakedownRequest, User, aware, utcnow
 from .plans import plans as plan_table
 from .service import ServiceError
 from .settings import Settings
@@ -83,9 +83,28 @@ def metrics(s: Settings, db: Session, now=None) -> dict:
         "decks": _count(str(u.profile.get("decks")) for u in users if isinstance(u.profile, dict)),
         "controllers": dict(sorted(_count((u.profile.get("controller") or "?") for u in users
                                           if isinstance(u.profile, dict)).items(), key=lambda kv: -kv[1])[:10]),
+        "sources": _sources(db, users, sessions),
         "signups_per_day": signups,
         "uploads_per_day": uploads,
     }
+
+
+def _sources(db: Session, users, sessions) -> list[dict]:
+    """Por origen UTM: descargas, cuentas, confirmadas y con alguna sesión subida."""
+    rows: dict[str, dict] = {}
+
+    def row(src):
+        return rows.setdefault(src or "", {"source": src or "", "downloads": 0, "signups": 0,
+                                           "confirmed": 0, "active": 0})
+    for src, n in db.execute(select(DownloadClick.source, func.count()).group_by(DownloadClick.source)):
+        row(src)["downloads"] += n
+    with_sessions = {cs.user_id for cs in sessions}
+    for u in users:
+        r = row(u.signup_source)
+        r["signups"] += 1
+        r["confirmed"] += u.email_confirmed_at is not None
+        r["active"] += u.id in with_sessions
+    return sorted(rows.values(), key=lambda r: (-r["signups"], -r["downloads"], r["source"]))
 
 
 def _count(values) -> dict:
