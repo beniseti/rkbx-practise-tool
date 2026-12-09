@@ -81,7 +81,7 @@ class DetectionConfig:
     transition_stable_s: float = 4.0
     cut_max_beats: float = 1.0
     cut_group_gap_beats: float = 2.0
-    bass_swap_window_beats: float = 4.0
+    bass_swap_window_beats: float = 12.0   # visto en real: los graves se cruzan 7-9 beats aparte
     eq_low_threshold: float = 0.3
     on_beat_tolerance_ms: float = 60.0
     bass_swap_bar_tolerance_beats: float = 0.5

@@ -220,6 +220,7 @@
       "labels": {
         "0": "Delay",
         "1": "Echo",
+        "3": "Spiral",
         "4": "Reverb"
       }
     },

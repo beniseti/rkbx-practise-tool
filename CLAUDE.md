@@ -138,7 +138,7 @@ rkbx-practise-tool/
     "transition_stable_s": 4,
     "cut_max_beats": 1,
     "cut_group_gap_beats": 2,
-    "bass_swap_window_beats": 4,
+    "bass_swap_window_beats": 12,
     "eq_low_threshold": 0.3,
     "on_beat_tolerance_ms": 60,
     "bass_swap_bar_tolerance_beats": 0.5,
@@ -362,6 +362,8 @@ Implementación: "ya estaba sonando" = al menos un beat por encima del umbral. "
 
 - El EQ de graves de un deck baja mientras el de otro sube, y se cruzan dentro de `bass_swap_window_beats`.
 - Guardar: hora, decks implicados y si coincidió con inicio de compás o de frase (usando el análisis de frases de Rekordbox).
+
+**Visto en real (demo del 9/12):** el usuario gira los graves poco a poco y los dos knobs cruzan el umbral 7-9 beats aparte, así que con una ventana de 4 beats solo se veían 2 de 5 → `bass_swap_window_beats` = 12. Beat FX `#3` de 7.3.0 = Spiral (dicho por el usuario).
 
 Implementación: "baja"/"sube" = cruza `eq_low_threshold` (con 0,02 de histéresis); ambos decks deben sonar. Compás/frase se evalúan en la posición del deck entrante cuando suben sus graves.
 
