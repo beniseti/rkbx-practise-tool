@@ -108,7 +108,7 @@ def account_info(s: Settings, db: Session, user: User) -> dict:
 
 def plans_public(s: Settings) -> list[dict]:
     return [{"key": p.key, "label": t(p.label), "max_sessions": p.max_sessions,
-             "max_session_s": p.max_session_s, "share_links": p.can_share, "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id)}
+             "max_session_s": p.max_session_s, "share_links": p.can_share, "price_eur": p.price_eur, "available": p.key == FREE or bool(p.paddle_price_id and s.paddle_env == "production")}
             for p in plans(s).values()]
 
 

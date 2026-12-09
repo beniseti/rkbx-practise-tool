@@ -744,3 +744,26 @@ def test_legal_pages_not_indexed(env):
     assert "03210475C" in base64.b64decode(x[0][::-1]).decode()
     assert c.get("/static/legal.js").status_code == 200
     assert "noindex" not in c.get("/").text.split("</head>")[0]
+
+
+def test_session_state_and_sandbox_billing_admin_only(env):
+    """`/api/v1/session` nunca da 401; en sandbox los pagos solo se activan para administradores."""
+    s, app, c = env
+    assert s.paddle_env == "sandbox"
+    r = c.get("/api/v1/session")
+    assert r.status_code == 200 and r.json()["logged_in"] is False
+    assert c.get("/api/v1/billing/config").json()["enabled"] is False          # anónimo
+    plans_ = {p["key"]: p for p in c.get("/api/v1/plans").json()["plans"]}
+    assert plans_["normal"]["available"] is False                               # landing: «Próximamente»
+    register(c)
+    H = app_token(c)
+    assert c.get("/api/v1/session", headers=H).json()["logged_in"] is True
+    assert c.get("/api/v1/billing/config", headers=H).json()["enabled"] is False
+    with app.state.sessionmaker() as db:
+        db.query(User).one().is_admin = True
+        db.commit()
+    cfg = c.get("/api/v1/billing/config", headers=H).json()
+    assert cfg["enabled"] is True and cfg["test"] is True
+    s.paddle_env = "production"
+    cfg = TestClient(app).get("/api/v1/billing/config").json()
+    assert cfg["enabled"] is True and cfg["test"] is False

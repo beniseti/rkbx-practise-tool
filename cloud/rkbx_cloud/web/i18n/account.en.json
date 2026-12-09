@@ -103,5 +103,10 @@
  "data-act=\"remove\">Borrar la sesión</button>": "data-act=\"remove\">Delete the session</button>",
  "data-act=\"restore\">Restaurar</button>": "data-act=\"restore\">Restore</button>",
  "data-act=\"close\">Cerrar sin hacer nada</button>": "data-act=\"close\">Close without action</button>",
- "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This cannot be undone.\""
+ "\"¿Borrar la sesión denunciada? No se puede deshacer.\"": "\"Delete the reported session? This cannot be undone.\"",
+ "`Tu plan está lleno (": "`Your plan is full (",
+ " de ${ME.max_sessions} ": " of ${ME.max_sessions} ",
+ "`para subir más, mejora el plan o borra alguna sesión.`": "`to upload more, upgrade your plan or delete a session.`",
+ ">Mejorar el plan</a>": ">Upgrade plan</a>",
+ "Pago de prueba (sandbox, solo administradores)": "Test payment (sandbox, admins only)"
 }

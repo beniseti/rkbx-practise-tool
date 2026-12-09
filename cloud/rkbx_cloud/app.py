@@ -669,6 +669,14 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             db.commit()
             return {"ok": True}
 
+    @app.get("/api/v1/session")
+    def session_state(request: Request):
+        """¿Hay sesión iniciada? Siempre 200 (la web lo usa sin ensuciar la consola con 401)."""
+        with Session_() as db:
+            user = auth(request, db, required=False)
+            return {"logged_in": user is not None,
+                    "email_confirmed": bool(user and user.email_confirmed_at is not None)}
+
     @app.get("/api/v1/me")
     def me(request: Request):
         with Session_() as db:
@@ -811,9 +819,17 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
 
     # ------------------------------------------------------------ API: pagos
     @app.get("/api/v1/billing/config")
-    def billing_config():
+    def billing_config(request: Request):
+        """Pagos activos: en producción, para todos; en sandbox, solo para administradores (pruebas)."""
         p = plans(s)
-        return {"enabled": bool(s.paddle_client_token and (s.paddle_price_normal or s.paddle_price_pro)),
+        configured = bool(s.paddle_client_token and (s.paddle_price_normal or s.paddle_price_pro))
+        live = s.paddle_env == "production"
+        admin = False
+        if configured and not live:
+            with Session_() as db:
+                user = auth(request, db, required=False)
+                admin = bool(user and user.is_admin)
+        return {"enabled": configured and (live or admin), "test": configured and not live and admin,
                 "env": s.paddle_env, "client_token": s.paddle_client_token,
                 "prices": {k: p[k].paddle_price_id for k in ORDER if k != FREE}}
 
