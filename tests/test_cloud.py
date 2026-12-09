@@ -767,3 +767,29 @@ def test_session_state_and_sandbox_billing_admin_only(env):
     s.paddle_env = "production"
     cfg = TestClient(app).get("/api/v1/billing/config").json()
     assert cfg["enabled"] is True and cfg["test"] is False
+
+def test_sync_plan_rereads_subscription(env, monkeypatch, capsys):
+    # Visto en real: la suscripción se guardó sin plan (precios que no cuadraban con .env) y la cuenta
+    # se quedaba en «Gratis». `sync-plan` vuelve a pedirla a Paddle y la aplica.
+    from rkbx_cloud import paddle
+    from rkbx_cloud.__main__ import _db, _sync_plan
+    from rkbx_cloud.db import Subscription, User
+    from sqlalchemy import select
+    s, app, c = env
+    register(c)
+    s.paddle_api_key = "pdl_live_x"
+    S = _db(s)
+    with S() as db:
+        user = db.scalar(select(User))
+        db.add(Subscription(id="sub_1", user_id=user.id, status="active", price_ids=["pri_viejo"], plan=None))
+        db.commit()
+    monkeypatch.setattr(paddle, "request", lambda *a, **k: {"data": {
+        "id": "sub_1", "status": "active", "items": [{"price": {"id": "pri_normal"}}],
+        "current_billing_period": {"ends_at": "2027-01-06T23:16:00Z"},
+        "scheduled_change": {"action": "cancel"}}})
+    with S() as db:
+        user = db.scalar(select(User))
+        assert _sync_plan(s, db, user) == 0
+    assert "plan normal" in capsys.readouterr().out
+    me = c.get("/api/v1/me").json()
+    assert me["plan"] == "normal" and me["subscription"]["scheduled_change"] == "cancel"

@@ -476,6 +476,9 @@ def _apply_subscription(s: Settings, db: Session, data: dict, occurred: datetime
     sub.status = data.get("status") or sub.status
     sub.price_ids = price_ids
     sub.plan = plan_for_price(s, price_ids, prices)
+    if sub.plan is None and price_ids:
+        log.warning("Suscripción %s con precios que no son de ningún plan (%s): revisa PADDLE_PRICE_* en .env",
+                    sub_id, ", ".join(price_ids))
     period = data.get("current_billing_period") or {}
     sub.current_period_end = paddle.parse_time(period.get("ends_at"))
     sub.scheduled_change = (data.get("scheduled_change") or {}).get("action")

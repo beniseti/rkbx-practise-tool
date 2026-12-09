@@ -5,6 +5,7 @@
     python -m rkbx_cloud cleanup                # limpieza (para cron, si CLEANUP_INTERVAL_H=0)
     python -m rkbx_cloud set-plan CORREO normal|pro|free|auto
     python -m rkbx_cloud reset-password CORREO  # sin correo configurado
+    python -m rkbx_cloud sync-plan CORREO       # vuelve a leer de Paddle sus suscripciones y muestra el plan
     python -m rkbx_cloud set-admin CORREO [--off] # puede elegir la demo pública en «Mi cuenta»
     python -m rkbx_cloud sync-offsets           # bajar ya los offsets de GitHub (lo hace solo cada 15 min)
     python -m rkbx_cloud paddle check           # comprueba la configuración de Paddle con su API
@@ -41,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("set-plan")
     sp.add_argument("email")
     sp.add_argument("plan", choices=["free", "normal", "pro", "auto"])
+    sp = sub.add_parser("sync-plan")
+    sp.add_argument("email")
     sp = sub.add_parser("reset-password")
     sp.add_argument("email")
     sp = sub.add_parser("set-admin")
@@ -114,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
             db.commit()
             print(f"{user.email}: plan {service.effective_plan(s, user)}")
             return 0
+        if args.cmd == "sync-plan":
+            return _sync_plan(s, db, user)
         if args.cmd == "set-admin":
             user.is_admin = not args.off
             db.commit()
@@ -132,6 +137,44 @@ def main(argv: list[str] | None = None) -> int:
             print("Contraseña cambiada; se han cerrado sus sesiones abiertas.")
             return 0
     return 0
+
+
+def _sync_plan(s, db, user) -> int:
+    """Diagnóstico y arreglo: vuelve a pedir a Paddle cada suscripción del usuario y la aplica
+    (por si un aviso no llegó o llegó cuando el servidor tenía otros precios en `.env`)."""
+    from . import paddle, service
+    from .db import utcnow
+    from .plans import plans
+    print(f"Precios en .env: " + ", ".join(f"{p.key}={p.paddle_price_id or '—'}" for p in plans(s).values()
+                                           if p.paddle_price_id is not None or p.key != "free"))
+    if user.plan_override:
+        print(f"! Plan puesto a mano (set-plan): {user.plan_override}. Para que mande Paddle: "
+              f"set-plan {user.email} auto")
+    if not user.subscriptions:
+        print("Sin suscripciones guardadas (no ha llegado ningún aviso de Paddle para esta cuenta).")
+    ok = True
+    for sub in list(user.subscriptions):
+        print(f"· {sub.id}: antes {sub.status or '—'}, precios {', '.join(sub.price_ids or []) or '—'}, "
+              f"plan {sub.plan or 'ninguno'}")
+        if not s.paddle_api_key:
+            print("  (sin PADDLE_API_KEY no se puede consultar Paddle)")
+            ok = False
+            continue
+        try:
+            data = paddle.request(s.paddle_env, s.paddle_api_key, "GET", f"/subscriptions/{sub.id}").get("data") or {}
+        except Exception as exc:  # noqa: BLE001
+            print(f"  ✗ Paddle: {exc}")
+            ok = False
+            continue
+        res = service._apply_subscription(s, db, data, utcnow())
+        print(f"  ahora {sub.status}, precios {', '.join(sub.price_ids or [])}, plan {sub.plan or 'ninguno'}"
+              f"{' · cancelación programada' if sub.scheduled_change == 'cancel' else ''} → {res}")
+        if not sub.plan:
+            print("  ! Ninguno de sus precios es de los de .env: revisa PADDLE_PRICE_NORMAL/PRO y reinicia la web.")
+    db.commit()
+    db.refresh(user)
+    print(f"{user.email}: plan {service.effective_plan(s, user)}")
+    return 0 if ok else 1
 
 
 def _paddle(s, args) -> int:
