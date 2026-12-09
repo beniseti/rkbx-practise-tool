@@ -27,9 +27,10 @@ if not defined ISCC (
 echo Usando "%ISCC%"
 "%ISCC%" packaging\installer.iss || goto :error
 "%ISCC%" packaging\lights_addon.iss || goto :error
+python packaging\write_checksums.py || goto :error
 
 echo.
-echo Listo: instaladores en packaging\Output
+echo Listo: instaladores y sus .sha256.txt en packaging\Output
 exit /b 0
 
 :error
