@@ -1,0 +1,104 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:U;src:url(../../src/rkbx_practice/ui/fonts/Unbounded-Bold.ttf)}
+@font-face{font-family:I;src:url(../../src/rkbx_practice/ui/fonts/Inter-Medium.ttf)}
+@font-face{font-family:M;src:url(../../src/rkbx_practice/ui/fonts/JetBrainsMono-Regular.ttf)}
+*{margin:0;box-sizing:border-box}
+body{width:1080px;height:1920px;background:#07060B;color:#fff;font-family:I;overflow:hidden;position:relative;
+background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:56px 56px}
+.glow{position:absolute;border-radius:50%;filter:blur(150px);opacity:.5}
+.sc{position:absolute;inset:0;opacity:0}
+.k{font-family:M;letter-spacing:.2em;font-size:30px;color:#22E5FF;text-transform:uppercase}
+h1{font-family:U;font-size:110px;line-height:1.05}
+h2{font-family:U;font-size:76px;line-height:1.1}
+.mag{color:#FF2BD6}.cy{color:#22E5FF}.vi{color:#9B7BFF}
+.card{background:#0E0C16;border:2px solid #2A2638;border-radius:28px;padding:20px 40px}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:38px;height:104px;border-bottom:1px solid #2A2638;position:relative}
+.row:last-child{border:0}.row .m{font-family:M;color:#22E5FF}
+.strike{position:absolute;left:0;top:50%;height:4px;background:#4ADE80}
+.ev{font-size:40px;padding:26px 34px;border-radius:22px;background:#0E0C16;border:2px solid #2A2638;margin-top:22px;display:flex;gap:22px;align-items:center}
+.ev .t{font-family:M;color:#8F89A6}
+.btn{display:inline-block;background:#FF2BD6;font-family:U;font-size:46px;padding:32px 64px;border-radius:999px;box-shadow:0 0 70px #FF2BD6aa}
+</style></head><body>
+<div class="glow" style="width:900px;height:900px;background:#FF2BD6;left:-400px;top:-200px"></div>
+<div class="glow" style="width:900px;height:900px;background:#9B7BFF;left:600px;top:1200px"></div>
+<div class="glow" style="width:700px;height:700px;background:#22E5FF;left:500px;top:300px;opacity:.25"></div>
+
+<!-- 1: hook -->
+<div class="sc" id="s1" style="padding:360px 90px">
+ <div class="k">// You, after every mix</div>
+ <h1 style="margin-top:50px" id="hook">Did that transition <span class="mag">actually</span> sound good?</h1>
+ <canvas id="w1" width="1080" height="400" style="position:absolute;left:0;top:1180px"></canvas>
+</div>
+
+<!-- 2: practice set -->
+<div class="sc" id="s2" style="padding:300px 90px">
+ <div class="k">01 · Pick a playlist</div>
+ <h2 style="margin:36px 0 50px">Get your set <span class="cy">in order.</span></h2>
+ <div class="card" id="list"></div>
+ <div style="font-family:M;font-size:30px;color:#8F89A6;margin-top:36px">ORDERED BY BPM · CAMELOT KEY</div>
+</div>
+
+<!-- 3: replay -->
+<div class="sc" id="s3" style="padding:260px 70px">
+ <div class="k" style="padding-left:20px">02 · Record & replay</div>
+ <h2 style="margin:30px 20px 40px">Hear every mix <span class="mag">again.</span></h2>
+ <canvas id="desk" width="940" height="560"></canvas>
+ <canvas id="w3" width="940" height="160" style="margin-top:20px"></canvas>
+ <div id="evs" style="padding:0 20px"></div>
+</div>
+
+<!-- 4: end -->
+<div class="sc" id="s4" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:200px">
+ <canvas id="logo" width="400" height="300"></canvas>
+ <div style="font-family:U;font-size:96px;margin-top:30px">MIX<span class="mag">REPLAY</span></div>
+ <h2 style="margin-top:60px;font-size:68px">Practise. <span class="cy">Record.</span> <span class="mag">Replay.</span></h2>
+ <div style="font-size:40px;color:#C9C4DA;margin-top:40px">Free companion app for Rekordbox 7</div>
+ <div class="btn" style="margin-top:70px">mixreplay.com</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+function amp(i){return .35+.45*Math.abs(Math.sin(i*.37)*Math.cos(i*.11))+.2*Math.abs(Math.sin(i*1.7))}
+function wave(c,t,off,cols){const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);const n=Math.floor(c.width/12);
+ for(let i=0;i<n;i++){const a=amp(i+Math.floor(off))*c.height*.45*(.85+.15*Math.sin(t*8+i));const x=i*12;
+ const gr=g.createLinearGradient(0,0,c.width,0);cols.forEach((col,j)=>gr.addColorStop(j/(cols.length-1),col));g.fillStyle=gr;
+ g.fillRect(x,c.height/2-a,6,a*2)}}
+const TR=[["Neon Harbour","124 · 8A"],["Glass Cities","125 · 9A"],["Midnight Relay","126 · 9B"],["Velvet Static","126 · 10B"],["Low Orbit","127 · 10A"]];
+$('list').innerHTML=TR.map((r,i)=>`<div class="row" id="r${i}"><span class="nm">${r[0]}</span><span class="m">${r[1]}</span><i class="strike" id="k${i}"></i></div>`).join('');
+function knob(g,x,y,r,v,col,label){g.beginPath();g.arc(x,y,r,0,7);g.fillStyle='#0E0C16';g.fill();g.lineWidth=3;g.strokeStyle='#2A2638';g.stroke();
+ const a0=-Math.PI/2,a=a0+(v-.5)*1.5*Math.PI;g.beginPath();g.arc(x,y,r+10,Math.min(a0,a),Math.max(a0,a));g.strokeStyle=col;g.lineWidth=6;g.stroke();
+ g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*r*.8,y+Math.sin(a)*r*.8);g.strokeStyle=col;g.lineWidth=7;g.lineCap='round';g.stroke();
+ g.fillStyle='#8F89A6';g.font='22px M';g.textAlign='center';g.fillText(label,x,y+r+30)}
+function platter(g,x,y,r,ang,col,on){g.save();g.shadowColor=col;g.shadowBlur=on?40:0;g.beginPath();g.arc(x,y,r,0,7);g.fillStyle='#0b0a12';g.fill();g.lineWidth=6;g.strokeStyle=on?col:'#2A2638';g.stroke();g.restore();
+ for(let k=1;k<6;k++){g.beginPath();g.arc(x,y,r*k/6.5,0,7);g.strokeStyle='#1a1726';g.lineWidth=2;g.stroke()}
+ g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(ang)*r*.92,y+Math.sin(ang)*r*.92);g.strokeStyle='#ffffffaa';g.lineWidth=5;g.stroke();
+ g.beginPath();g.arc(x,y,16,0,7);g.fillStyle=col;g.fill()}
+function desk(t){const g=$('desk').getContext('2d');g.clearRect(0,0,940,560);
+ const p=clamp((t-6.3)/4); // transition progress 0..1
+ const f1=1-ease(clamp((p-.55)/.4)), f2=ease(clamp(p/.35));
+ const lo1=p<.5?.5:.5-.5*ease(clamp((p-.5)/.08)), lo2=p<.5?0:.5*ease(clamp((p-.5)/.08));
+ platter(g,170,190,150,t*3.5,'#22E5FF',f1>.05);platter(g,770,190,150,t*3.5+1,'#FF2BD6',f2>.05);
+ g.font='26px I';g.fillStyle='#fff';g.textAlign='center';g.fillText('Deck 1 · 124 BPM',170,385);g.fillText('Deck 2 · 125 BPM',770,385);
+ knob(g,400,90,34,.5+.05*Math.sin(t*2),'#22E5FF','HI');knob(g,400,215,34,.5,'#22E5FF','MID');knob(g,400,340,34,lo1,'#22E5FF','LOW');
+ knob(g,540,90,34,.5,'#FF2BD6','HI');knob(g,540,215,34,.5-.08*Math.sin(t*1.5),'#FF2BD6','MID');knob(g,540,340,34,lo2,'#FF2BD6','LOW');
+ [[400,f1,'#22E5FF'],[540,f2,'#FF2BD6']].forEach(([x,v,c])=>{g.fillStyle='#1a1726';g.fillRect(x-6,430,12,110);g.fillStyle=c;g.shadowColor=c;g.shadowBlur=20;g.fillRect(x-26,530-v*100-10,52,20);g.shadowBlur=0});
+ if(p>.5&&p<.75){g.fillStyle='#9B7BFF';g.font='bold 30px I';g.fillText('BASS SWAP',470,485)}}
+const EV=[[7.3,"12:31","Transition 1 → 2 · <b class='cy'>✓ compatible</b>"],[8.6,"12:44","Bass swap · <b class='vi'>on a phrase start</b>"],[9.9,"13:10","Fader cuts ×4 · <b style='color:#4ADE80'>✓✓✓</b><b style='color:#ff4d6d'>✗</b>"]];
+function logo(t){const g=$('logo').getContext('2d');g.clearRect(0,0,400,300);const H=[.4,1,.65,.85],C=['#22E5FF','#FF2BD6','#22E5FF','#FF2BD6'];
+ H.forEach((h,i)=>{const k=ease(clamp((t-11.2-i*.12)/.5));const hh=240*h*k*(1+.12*Math.sin(t*9+i*2)*clamp(t-12));g.shadowColor=C[i];g.shadowBlur=40;g.fillStyle=C[i];
+ const x=40+i*90;g.beginPath();g.roundRect(x,150-hh/2,58,hh,29);g.fill()})}
+function fade(el,t,a,b,d=.4){const o=Math.min(clamp((t-a)/d),clamp((b-t)/d));el.style.opacity=o;el.style.transform=`translateY(${(1-ease(clamp((t-a)/d)))*40}px)`}
+window.render=function(t){
+ fade($('s1'),t,0,2.8);fade($('s2'),t,2.8,6.2);fade($('s3'),t,6.2,11.1);fade($('s4'),t,11.1,99);
+ wave($('w1'),t,t*20,['#FF2BD6','#9B7BFF','#22E5FF']);
+ // list: first two get ticked off, highlight next
+ TR.forEach((_,i)=>{const at=3.6+i*.9;const k=ease(clamp((t-at)/.35));const r=$('r'+i);
+  $('k'+i).style.width=(i<2?k*100:0)+'%';r.querySelector('.nm').style.color=i<2&&k>.5?'#4ADE80':(i===Math.min(2,Math.floor(clamp((t-3.6)/.9,0,2)))&&t>3.9?'#FFD23F':'#fff')});
+ wave($('w3'),t,t*30,['#22E5FF','#2D6BFF','#FF2BD6']);
+ const g=$('w3').getContext('2d');g.fillStyle='#FF9F43';g.fillRect(470,0,4,160);
+ desk(t);
+ $('evs').innerHTML=EV.filter(e=>t>e[0]).map(e=>`<div class="ev"><span class="t">${e[1]}</span><span>${e[2]}</span></div>`).join('');
+ logo(t);
+};
+</script></body></html>
