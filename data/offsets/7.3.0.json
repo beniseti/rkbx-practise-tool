@@ -194,6 +194,197 @@
           0.0,
           1.0
         ]
+      },
+      "fx_on": {
+        "chain": [
+          "0x625a458",
+          "0x0",
+          "0x18",
+          "0x198"
+        ],
+        "type": "bool"
+      }
+    },
+    "3": {
+      "track_path": {
+        "chain": [
+          "0x61870f8",
+          "0x18",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x6035020",
+          "0x10",
+          "0x2c0",
+          "0x1a0"
+        ],
+        "type": "f32",
+        "_note": "Lista de decks como en 7.2.3 (0x2b0→0x2c0); de las candidatas de la calibración, sin comprobar aún tras reiniciar."
+      },
+      "position": {
+        "chain": [
+          "0x6035020",
+          "0x10",
+          "0x2c0",
+          "0x138"
+        ],
+        "type": "f64",
+        "_note": "Lista de decks como en 7.2.3 (0x2b0→0x2c0); de las candidatas de la calibración, sin comprobar aún tras reiniciar."
+      },
+      "fader": {
+        "chain": [
+          "0x6270ea0",
+          "0xb0",
+          "0x1b0",
+          "0x38",
+          "0x38"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_low": {
+        "chain": [
+          "0x6351138",
+          "0x540",
+          "0x338"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "eq_high": {
+        "chain": [
+          "0x6351138",
+          "0x540",
+          "0x320"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "eq_mid": {
+        "chain": [
+          "0x6351138",
+          "0x540",
+          "0x32c"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "gain": {
+        "chain": [
+          "0x643b288",
+          "0xfa0",
+          "0x680"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      }
+    },
+    "4": {
+      "track_path": {
+        "chain": [
+          "0x61870f8",
+          "0x20",
+          "0x3f0"
+        ],
+        "type": "ptr_utf8",
+        "max_len": 512
+      },
+      "bpm": {
+        "chain": [
+          "0x6035020",
+          "0x18",
+          "0x2c0",
+          "0x1a0"
+        ],
+        "type": "f32",
+        "_note": "Lista de decks como en 7.2.3 (0x2b0→0x2c0); de las candidatas de la calibración, sin comprobar aún tras reiniciar."
+      },
+      "position": {
+        "chain": [
+          "0x6035020",
+          "0x18",
+          "0x2c0",
+          "0x138"
+        ],
+        "type": "f64",
+        "_note": "Lista de decks como en 7.2.3 (0x2b0→0x2c0); de las candidatas de la calibración, sin comprobar aún tras reiniciar."
+      },
+      "fader": {
+        "chain": [
+          "0x6270ea0",
+          "0xb0",
+          "0x1b0",
+          "0x40",
+          "0x38"
+        ],
+        "type": "f64",
+        "map": [
+          0.0,
+          1.0
+        ]
+      },
+      "eq_low": {
+        "chain": [
+          "0x6351138",
+          "0xab8"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "eq_high": {
+        "chain": [
+          "0x6351138",
+          "0xaa0"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "eq_mid": {
+        "chain": [
+          "0x6351138",
+          "0xaac"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
+      },
+      "gain": {
+        "chain": [
+          "0x643b288",
+          "0xaa0"
+        ],
+        "type": "f32",
+        "map": [
+          0.0,
+          255.0
+        ]
       }
     }
   },
