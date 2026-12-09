@@ -16,6 +16,14 @@ LANGUAGES = {"es": "Español", "en": "English"}
 _lang = "es"
 
 EN: dict[str, str] = {
+    "Plan lleno": "Plan full",
+    "Sesión guardada en el PC. Tu plan de la nube está lleno ({used} de {max} sesiones): mejora el plan para guardar más sesiones en la nube.":
+        "Session saved on this PC. Your cloud plan is full ({used} of {max} sessions): upgrade your plan to keep more sessions in the cloud.",
+    "Mejorar el plan": "Upgrade plan",
+    "Ahora no": "Not now",
+    "Subir a la nube": "Upload to the cloud",
+    "¿Subir esta sesión a la nube? Usas {used} de {max} sesiones de tu plan.":
+        "Upload this session to the cloud? You are using {used} of {max} sessions on your plan.",
     "Cargando la biblioteca de Rekordbox…": "Loading the Rekordbox library…",
     "&Decks": "&Decks",
     "Decks": "Decks",
