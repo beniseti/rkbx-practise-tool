@@ -1090,6 +1090,16 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
                                    params={"n": new_limit})
             try:
                 res = paddle.change_plan(s.paddle_env, s.paddle_api_key, sub.id, price)
+            except paddle.PaddleError as e:
+                if getattr(e, "status", None) == 404 or "not found" in str(e).lower():
+                    # suscripción de otro entorno (sandbox ↔ producción) o borrada: se olvida
+                    log.warning("Suscripción %s no existe en Paddle (%s): se marca como inexistente",
+                                sub.id, s.paddle_env)
+                    sub.status = "missing"
+                    db.commit()
+                    raise ServiceError(409, "Tu suscripción anterior ya no existe en Paddle. Recarga la página y pulsa «Contratar».") from e
+                log.exception("Cambio de plan en Paddle")
+                raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.") from e
             except Exception as e:  # noqa: BLE001
                 log.exception("Cambio de plan en Paddle")
                 raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.") from e
