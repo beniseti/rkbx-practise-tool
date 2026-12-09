@@ -2,7 +2,7 @@
 // así no recorta los bordes y las tres piezas casan al ponerse una junto a otra.
 const {chromium}=require('playwright');const fs=require('fs');(async()=>{const b=await chromium.launch();
 fs.mkdirSync(__dirname+'/cuadricula',{recursive:true});
-for(const [src,suf] of [['triptico.en.html','app'],['triptico_logo.en.html','logo'],['triptico_replay.en.html','replay']]){
+for(const [src,suf] of [['triptico.en.html','app'],['triptico_logo.en.html','logo'],['triptico_pasos.en.html','pasos'],['triptico_replay.en.html','replay']]){
 const p=await b.newPage({viewport:{width:3240,height:1440}});
 await p.goto('file://'+__dirname+'/'+src);
 await p.addStyleTag({content:'body{height:1440px!important}.p,.logo{height:1440px!important}'});
