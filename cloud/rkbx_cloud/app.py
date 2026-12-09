@@ -1082,18 +1082,23 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None,
             price = plans(s).get(target).paddle_price_id if target in (p for p in ORDER if p != FREE) else None
             if sub is None or not price or not s.paddle_api_key:
                 raise ServiceError(400, "No se puede cambiar de plan así")
-            if target == sub.plan:
+            if target == sub.plan and not sub.scheduled_change and service.effective_plan(s, user) == target:
                 return {"ok": True}
             new_limit = plans(s)[target].max_sessions
             if service.session_count(db, user) > new_limit:
                 raise ServiceError(409, "Tienes más de {n} sesiones: borra algunas antes de bajar de plan",
                                    params={"n": new_limit})
             try:
-                paddle.change_plan(s.paddle_env, s.paddle_api_key, sub.id, price)
-            except Exception:  # noqa: BLE001
+                res = paddle.change_plan(s.paddle_env, s.paddle_api_key, sub.id, price)
+            except Exception as e:  # noqa: BLE001
                 log.exception("Cambio de plan en Paddle")
-                raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.")
-            return {"ok": True, "pending": True}   # el plan cambia al llegar el webhook
+                raise ServiceError(502, "No se pudo cambiar el plan. Inténtalo más tarde.") from e
+            data = res.get("data") if isinstance(res, dict) else None
+            if data and data.get("id"):
+                # se aplica ya con la respuesta de Paddle, sin esperar al aviso (webhook)
+                service._apply_subscription(s, db, data, utcnow())
+                db.commit()
+            return {"ok": True, "plan": service.effective_plan(s, user)}
 
     @app.post("/api/paddle/webhook")
     async def paddle_webhook(request: Request):

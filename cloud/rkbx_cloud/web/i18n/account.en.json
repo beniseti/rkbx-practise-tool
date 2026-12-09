@@ -40,7 +40,7 @@
  "\"Pago recibido. Activando tu plan…\"": "\"Payment received. Activating your plan…\"",
  "`Plan ${ME.plan_label} activado.`": "`${ME.plan_label} plan activated.`",
  "\"El pago está hecho; el plan se activará en unos minutos (recarga la página).\"": "\"The payment is done; the plan will be activated in a few minutes (reload the page).\"",
- "\"¿Cambiar de plan? Paddle cobrará o devolverá la parte proporcional del mes.\"": "\"Change plan? Paddle will charge or refund the prorated part of the month.\"",
+ "\"¿Cambiar de plan? Se cobra ahora solo la diferencia de lo que queda de mes (al bajar de plan, la diferencia queda a tu favor). Si tenías la suscripción cancelada, se reactiva.\"": "\"Change plan? You are only charged the difference for the rest of the month (when downgrading, the difference is credited to you). If your subscription was cancelled, it is reactivated.\"",
  ">Todavía no has subido ninguna sesión.<": ">You have not uploaded any sessions yet.<",
  "title=\"Se ve en /demo\">★ demo pública<": "title=\"Shown at /demo\">★ public demo<",
  ">(sin audio)<": ">(no audio)<",

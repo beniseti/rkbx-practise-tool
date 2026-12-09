@@ -222,7 +222,7 @@ async function waitForPlan() {
 }
 
 async function changePlan(plan) {
-  if (!confirm("¿Cambiar de plan? Paddle cobrará o devolverá la parte proporcional del mes.")) return;
+  if (!confirm("¿Cambiar de plan? Se cobra ahora solo la diferencia de lo que queda de mes (al bajar de plan, la diferencia queda a tu favor). Si tenías la suscripción cancelada, se reactiva.")) return;
   try {
     await api("POST", "/api/v1/billing/change", {plan});
     waitForPlan();
