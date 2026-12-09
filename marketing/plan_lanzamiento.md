@@ -15,10 +15,10 @@
 
 Lista de comprobación; sin esto, el tráfico de los foros se pierde:
 
-- [ ] Instalador generado y probado en Windows real (sección 18 de CLAUDE.md: falta) y `DOWNLOAD_URL` puesta en el servidor (la web dice «Próximamente»).
-- [ ] Probado en al menos un PC distinto del tuyo, con Rekordbox 7 y una controladora.
-- [ ] Offsets subidos para las versiones de Rekordbox más usadas (la web las lista en «Compatibilidad»). Explicar bien el **modo limitado** en las versiones sin offsets.
-- [ ] Grabar la **sesión demo** (`/demo/`, música sin copyright) y un **vídeo de 60-90 s**: generar sesión → cargar temas y ver el tachado → abrir la revisión con platos, mesa y eventos.
+- [X] Instalador generado y probado en Windows real (sección 18 de CLAUDE.md: falta) y `DOWNLOAD_URL` puesta en el servidor (la web dice «Próximamente»).
+- [X] Probado en al menos un PC distinto del tuyo, con Rekordbox 7 y una controladora.
+- [X] Offsets subidos para las versiones de Rekordbox más usadas (la web las lista en «Compatibilidad»). Explicar bien el **modo limitado** en las versiones sin offsets.
+- [X] Grabar la **sesión demo** (`/demo/`, música sin copyright) y un **vídeo de 60-90 s**: generar sesión → cargar temas y ver el tachado → abrir la revisión con platos, mesa y eventos.
 - [ ] Capturas reales de la app y de la revisión (los trípticos actuales son recreaciones).
 - [ ] Canal de feedback: un servidor de **Discord** (o subforo) con #fallos, #ideas y #mis-sesiones, y un formulario corto dentro de la app/web.
 - [ ] Enlaces con UTM por foro (`?utm_source=reddit&utm_campaign=lanzamiento`) para saber qué funciona.
