@@ -112,7 +112,7 @@ Patas del 74AHCT125 en la placa (con la muesca hacia abajo, la pata 1 queda abaj
 | GND al ESP32 y a la borna | fila N de N5 a N8 (GND del ESP32) · columna 5 de N5 a W5 (borna de 5 V, GND) |
 | +5 V | columna 2 de N2 a X2 · fila X de X2 a X7 · columna 7 de X7 a O7 · S7–S8 (pin 5V del ESP32) |
 
-Las pistas de debajo del chip (columna 4, y J3, M3) se sueldan **antes** de poner el zócalo.
+Las pistas de la zona del chip (columna 4, J3 y M3) van por debajo, así que se pueden hacer antes o después del zócalo. Solo si pasas un hilo por esos agujeros desde arriba, hazlo antes: con el zócalo puesto quedan tapados por arriba.
 
 **Ojo con el estaño en estos agujeros vecinos:**
 - **A7 y B7** (pista de la tira 4) están al lado de **A8 (3V3)** y **B8 (EN)** del ESP32.
@@ -121,7 +121,7 @@ Las pistas de debajo del chip (columna 4, y J3, M3) se sueldan **antes** de pone
 
 ## 6. Orden de soldadura
 
-1. Pistas que quedan debajo del chip (columna 4 de H a N, J3, M3).
+1. Pistas de la zona del chip (columna 4 de H a N, J3, M3), si las haces con hilo pasado desde arriba.
 2. Zócalo del chip (**muesca hacia abajo**) y zócalos hembra del ESP32 (con el ESP32 pinchado).
 3. Resistencias tumbadas y sus pistas hasta la borna de datos.
 4. Pistas de GND y +5 V.

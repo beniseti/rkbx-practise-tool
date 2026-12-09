@@ -258,7 +258,7 @@ def board_svg():
     left, right = 95, 95 + COLS * P + 150
     notes = [
         (f"PRUEBA: solo la tira {SOLO[1]} (pin 33, borna T2). Las otras 3 se añaden después.", True),
-        ("Las pistas de GND de debajo del chip, completas ya (luego el zócalo las tapa).", True),
+        ("Haz completas las pistas de GND de la zona del chip (las 4 patas OE a GND).", True),
         ("Chip en zócalo de 14 pines, con la MUESCA HACIA ABAJO (pata 1 en N5).", False),
         ("Agujeros grises (vista por debajo) = con estaño. Dorados = libres.", False),
     ] if SOLO else [
