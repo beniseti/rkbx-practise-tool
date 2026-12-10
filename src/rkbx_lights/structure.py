@@ -160,6 +160,46 @@ def _rate_intensity(sections: list[Section], has_energy: bool) -> None:
         counts[sec.role] = sec.occurrence + 1
 
 
+# Golpes sueltos (pedido del usuario con captura de Rekordbox: en una subida sin bombo hay picos
+# aislados en la forma de onda; él les había puesto «off → flash» a mano para que se note el golpe).
+# Un golpe = pico alto al caer el beat que destaca mucho sobre lo que suena alrededor y se apaga
+# antes de acabar el beat. Solo en partes sin bombo continuo (con bombo, cada beat sería un pico).
+HIT_ROLES = ("intro", "buildup", "breakdown")
+HIT_MIN_PEAK = 0.50    # pico mínimo (relativo al nivel normal del tema)
+HIT_RATIO = 1.8        # pico ≥ esto × el nivel de fondo (mediana de ±8 beats)
+HIT_SHORT = 0.65       # el resto del beat ≤ esto × el pico (golpe seco, no un sonido largo)
+HIT_MAX_DENSITY = 0.6  # si más de esta parte de los beats de la sección son «golpes», es un ritmo
+HIT_WINDOW = 8
+
+
+@dataclass(frozen=True)
+class Hit:
+    beat: int          # beat del golpe (1-based)
+    strength: float    # pico / fondo
+
+
+def detect_hits(analysis) -> list[Hit]:
+    peak, body = analysis.beat_peak, analysis.beat_body
+    n = min(len(peak), len(body))
+    if n < 8:
+        return []
+    found: list[Hit] = []
+    for sec in analysis.sections:
+        if sec.role not in HIT_ROLES:
+            continue
+        cand = []
+        for i in range(max(0, sec.start - 1), min(n, sec.end - 1)):
+            around = [body[j] for j in range(max(0, i - HIT_WINDOW), min(n, i + HIT_WINDOW + 1)) if j != i]
+            floor = max(_percentile(around, 0.5), 0.02)
+            if (peak[i] >= HIT_MIN_PEAK and peak[i] >= HIT_RATIO * floor
+                    and body[i] <= HIT_SHORT * peak[i]):
+                cand.append(Hit(i + 1, round(peak[i] / floor, 2)))
+        beats = max(1, sec.end - sec.start)
+        if cand and len(cand) <= HIT_MAX_DENSITY * beats:
+            found.extend(cand)
+    return found
+
+
 # Minidrops (pedido del usuario, ver captura de Rekordbox): dentro de un Chorus/groove el bombo
 # desaparece 1-8 beats y vuelve en inicio de compás. Se hace un apagón y se cambia de efecto.
 MINI_LOW = 0.35        # graves del hueco por debajo de esto (relativo al nivel normal del tema)

@@ -32,7 +32,7 @@ from pathlib import Path
 from .analysis import TrackAnalysis
 from .commands import LightCommand
 
-FORMAT_VERSION = 10  # 10: drops con «floor: 0» (oscuridad → luz) · 9: prebuild solo con Up → Up → drop · 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
+FORMAT_VERSION = 11  # 11: golpes sueltos (apagón → destello) · 10: drops con «floor: 0» (oscuridad → luz) · 9: prebuild solo con Up → Up → drop · 8: apagón de 3 beats · 7: subidas encadenadas (prebuild) · 6: minidrops · 2: estructura · 3: apagón + drop en movimiento · 4: siempre en movimiento · 5: paleta por tema e intensidad de drops
 
 
 @dataclass
@@ -145,8 +145,17 @@ DEFAULT_RULES: dict[str, object] = {
         {"fx": "alternate", "params": {"color": "$accent", "color2": "$primary", "bpm": "live", "floor": 0}},
         {"fx": "wave", "params": {"color": "$accent", "color2": "$secondary", "bpm": "live", "beats": 1, "floor": 0}},
     ],
+    # Golpes sueltos (pedido del usuario): en partes sin bombo, picos aislados de la forma de onda.
+    # Apagón el beat antes del primero, destello en cada golpe (con la intensidad de los destellos)
+    # y, al acabar los golpes, vuelve el efecto que había.
+    "hit_blackout": {"fx": "off", "params": {}},
+    "hit": {"fx": "flash", "params": {"color": "blanco", "dur_ms": 250}},
     "outro": {"fx": "wave", "params": {"color": "$primary", "color2": "$secondary", "bpm": "live", "beats": 8}},
 }
+
+HIT_GROUP_GAP = 8        # golpes separados por más beats son grupos distintos (otro apagón)
+HIT_RESTORE_MIN = 4      # tras el último golpe, vuelve el efecto si quedan al menos estos beats
+TEMPORAL_FX = ("build", "prebuild", "strobe", "flash", "rainbow")
 
 
 MIN_BLACKOUT_BEATS = 1   # el usuario prueba 2-3 beats (`lights.rules.blackout.beats`, por defecto 3)
@@ -225,6 +234,7 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
         return None if ta is None or tb is None else max(0.0, (tb - ta) * 1000.0)
 
     events: dict[int, LightEvent] = {}
+    keys: dict[int, str] = {}                   # regla de cada evento (para los golpes)
 
     def add(beat: int, label: str, key: str, until: int | None, source: str = "structure",
             occurrence: int = 0) -> None:
@@ -234,6 +244,7 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
         ms = ms_between(beat, until) if until else None
         events[beat] = LightEvent(beat, label, source, rule.get("fx"),
                                   _resolve(rule.get("params", {}), ms, palette))
+        keys[beat] = key
 
     sections = analysis.sections
     # Subidas encadenadas (pedido del usuario): solo frases «Up» seguidas que acaban en un drop
@@ -305,12 +316,66 @@ def generate_show(track_id: str, title: str, analysis: TrackAnalysis,
         sec = next((x for x in sections if x.start <= md.returns < x.end), None)
         add(md.returns, f"Minidrop ({sec.name_es})" if sec else "Minidrop", "mini_drop",
             sec.end if sec else None, occurrence=k)
+    _add_hits(analysis, events, keys, r, palette, ms_between)
     if not sections:
         # Sin estructura (no debería pasar con rejilla): solo cambios de energía.
         for c in analysis.changes:
             key = "drop_hit" if c.kind == "drop" else "breakdown"
             add(c.beat, ROLE_NAMES_ES.get(c.kind, c.kind), key, None, "energy")
     return LightShow(track_id, title, sorted(events.values(), key=lambda e: e.beat))
+
+
+def _add_hits(analysis, events: dict, keys: dict, r: dict, palette, ms_between) -> None:
+    """Golpes sueltos: apagón → destello en cada golpe → vuelve el efecto que había.
+    No pisa los momentos especiales (pre-drop, apagón antes del drop, minidrops) ni otros eventos."""
+    hit_rule = pick_rule(r, "hit")
+    hits = [h.beat for h in getattr(analysis, "hits", []) or []]
+    if not hits or not hit_rule.get("fx"):
+        return
+    special = {"pre_drop", "blackout", "mini_blackout", "mini_drop", "drop_hit"}
+
+    def active(beat: int) -> int | None:
+        return max((b for b in events if b <= beat), default=None)
+
+    usable = []
+    for b in hits:
+        a = active(b)
+        if b in events or (a is not None and keys.get(a) in special):
+            continue
+        usable.append(b)
+    groups: list[list[int]] = []
+    for b in usable:
+        if groups and b - groups[-1][-1] <= HIT_GROUP_GAP and \
+                not any(groups[-1][-1] < e <= b for e in events):     # sin otro evento en medio
+            groups[-1].append(b)
+        else:
+            groups.append([b])
+    black = pick_rule(r, "hit_blackout")
+    for g in groups:
+        prev = active(g[0])
+        before = dict(events)                      # eventos de la estructura (sin los golpes)
+        for b in g:
+            events[b] = LightEvent(b, "Golpe", "structure", hit_rule.get("fx"),
+                                   _resolve(hit_rule.get("params", {}), None, palette))
+            keys[b] = "hit"
+        if black.get("fx") and g[0] - 1 not in events and (prev is None or g[0] - 1 > prev):
+            events[g[0] - 1] = LightEvent(g[0] - 1, "Golpes · apagón", "structure", black.get("fx"),
+                                          _resolve(black.get("params", {}), None, palette))
+            keys[g[0] - 1] = "hit_blackout"
+        # Tras el último golpe vuelve lo que había (si queda sitio antes del siguiente evento).
+        back = g[-1] + 1
+        nxt = min((b for b in before if b > g[-1]), default=None)
+        if prev is None or (nxt is not None and nxt - back < HIT_RESTORE_MIN):
+            continue
+        old = before[prev]
+        params = dict(old.params)
+        if old.fx in TEMPORAL_FX and isinstance(params.get("dur_ms"), (int, float)):
+            left = params["dur_ms"] - (ms_between(prev, back) or 0)
+            if left <= 0:
+                continue
+            params["dur_ms"] = int(round(left))
+        events[back] = LightEvent(back, f"{old.label} (sigue)", "structure", old.fx, params)
+        keys[back] = keys.get(prev, "")
 
 
 class ShowStore:

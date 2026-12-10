@@ -183,6 +183,12 @@ class TimelineWidget(QWidget):
             p.setPen(QPen(QColor("#ff5555"), 1))
             p.drawLine(QPointF(self._x(md.returns), top + 10), QPointF(self._x(md.returns), role_top))
 
+        # Golpes sueltos (picos aislados en partes sin bombo): rayita blanca desde arriba.
+        for h in getattr(self.analysis, "hits", []) or []:
+            x = self._x(h.beat)
+            p.setPen(QPen(QColor(255, 255, 255, 200), 2))
+            p.drawLine(QPointF(x, top + 10), QPointF(x, top + 28))
+
         # Cambios de energía (drop/break): línea fina.
         for c in self.analysis.changes:
             x = self._x(c.beat)
@@ -289,7 +295,8 @@ class LightsEditor(QDialog):
             + "  <span style='color:#f0f0f0'>■</span> agudos   ·   Frases de Rekordbox: franja inferior"
             + "   <span style='color:#ffe14d'>▼</span> evento   <span style='color:#22e5ff'>▼</span> hecho a mano"
             + "   <span style='color:#ff8a00'>|</span> reproducción"
-            + "   <span style='color:#ff5555'>▌</span> minidrop (apagón)")
+            + "   <span style='color:#ff5555'>▌</span> minidrop (apagón)"
+            + "   <span style='color:#ffffff'>╵</span> golpe (apagón → destello)")
         legend.setProperty("role", "dim")
         lay.addWidget(legend)
 
@@ -410,7 +417,7 @@ class LightsEditor(QDialog):
                 a.source, "sin forma de onda")
             self.info.setText(f"{len(a.phrases)} frases · {len(a.sections)} secciones "
                               f"({roles.count('drop')} drops, {roles.count('buildup')} subidas, "
-                              f"{roles.count('breakdown')} breakdowns) · {src} · "
+                              f"{roles.count('breakdown')} breakdowns, {len(getattr(a, 'hits', []) or [])} golpes) · {src} · "
                               f"archivo: {self.mgr.store.path(track.id)}")
         else:
             self.info.setText(tr("archivo: {path}", path=self.mgr.store.path(track.id)))

@@ -54,6 +54,12 @@ def cmd_lights_show(cfg, args) -> int:
                 t1 = analysis.beat_time(md.returns) or 0.0
                 _out(f"  hueco desde {analysis.bar_beat(md.dip_start)} · vuelve en "
                      f"{analysis.bar_beat(md.returns)} ({int(t1 // 60)}:{t1 % 60:05.2f})")
+        if analysis.hits:
+            _out("Golpes sueltos (apagón → destello):")
+            for h in analysis.hits:
+                t2 = analysis.beat_time(h.beat) or 0.0
+                _out(f"  {analysis.bar_beat(h.beat):>7}  {int(t2 // 60)}:{t2 % 60:05.2f}  "
+                     f"destaca ×{h.strength:.1f} sobre el fondo")
         _out("Eventos:")
     for e in show.sorted_events():
         when = ""

@@ -53,6 +53,11 @@ class TrackAnalysis:
     bands: dict[str, list[float]] = field(default_factory=dict)
     sections: list = field(default_factory=list)              # structure.Section
     minidrops: list = field(default_factory=list)             # structure.MiniDrop
+    # Por beat: pico al caer el beat y nivel del resto del beat (forma de onda, todas las bandas),
+    # relativos al nivel normal del tema. Sirven para encontrar golpes sueltos (structure.Hit).
+    beat_peak: list[float] = field(default_factory=list)
+    beat_body: list[float] = field(default_factory=list)
+    hits: list = field(default_factory=list)                  # structure.Hit
     source: str = ""                                          # "PWV7", "PWV5" o ""
 
     def beat_time(self, beat: int) -> float | None:
@@ -131,6 +136,33 @@ def energy_per_beat(samples: list[float], grid: BeatGrid,
     ref = sorted(out)[int(0.95 * (len(out) - 1))] if out else 0.0
     ref = ref or (max(out) if out else 0.0)
     return [min(1.0, v / ref) for v in out] if ref > 0 else out
+
+
+def beat_transients(samples: dict[str, list[float]], grid: BeatGrid,
+                    rate: float = WAVEFORM_ENTRIES_PER_SECOND) -> tuple[list[float], list[float]]:
+    """Por beat: (pico, cuerpo). Pico = lo más alto de la forma de onda (la banda más alta de cada
+    columna) justo al caer el beat (de −15 % a +35 % del beat); cuerpo = media de la segunda mitad
+    del beat. Un golpe seco tiene pico alto y cuerpo bajo. Relativos al nivel normal del tema
+    (percentil 95 de la media por beat)."""
+    cols = [v for v in samples.values() if v]
+    if not cols:
+        return [], []
+    n_cols = min(len(c) for c in cols)
+    loud = [max(c[i] for c in cols) for i in range(n_cols)]
+    times = grid.times
+    peaks, bodies, means = [], [], []
+    for i, t in enumerate(times):
+        p = (times[i + 1] - t) if i + 1 < len(times) else (t - times[i - 1] if i else 0.5)
+        def span(a: float, b: float) -> list[float]:
+            x0, x1 = max(0, int(a * rate)), min(n_cols, max(int(b * rate), int(a * rate) + 1))
+            return loud[x0:x1]
+        head, body, whole = span(t - 0.15 * p, t + 0.35 * p), span(t + 0.5 * p, t + 0.9 * p), span(t, t + p)
+        peaks.append(max(head) if head else 0.0)
+        bodies.append(sum(body) / len(body) if body else 0.0)
+        means.append(sum(whole) / len(whole) if whole else 0.0)
+    ref = sorted(means)[int(0.95 * (len(means) - 1))] if means else 0.0
+    ref = ref or max(means or [0.0]) or 1.0
+    return [v / ref for v in peaks], [v / ref for v in bodies]
 
 
 def detect_changes(grid: BeatGrid, energy: list[float], window_beats: int = 16,
@@ -251,12 +283,14 @@ def read_track_analysis(anlz_path: str | Path, grid: BeatGrid | None = None) -> 
 def build_analysis(grid: BeatGrid, phrases: list[Phrase], samples: dict[str, list[float]],
                    source: str = "") -> TrackAnalysis:
     """Analysis completo a partir de rejilla, frases y columnas de forma de onda por banda."""
-    from .structure import classify_sections, detect_minidrops
+    from .structure import classify_sections, detect_hits, detect_minidrops
     bands = {k: energy_per_beat(v, grid) for k, v in samples.items() if v}
     energy = bands.get("low", [])
     changes = detect_changes(grid, energy) if energy else []
     a = TrackAnalysis(grid=grid, phrases=phrases, beat_energy=energy, changes=changes,
                       bands=bands, source=source)
+    a.beat_peak, a.beat_body = beat_transients(samples, grid)
     a.sections = classify_sections(a)
     a.minidrops = detect_minidrops(a)
+    a.hits = detect_hits(a)
     return a

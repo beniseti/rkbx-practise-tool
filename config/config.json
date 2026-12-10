@@ -249,6 +249,17 @@
         "fx": null,
         "params": {}
       },
+      "hit_blackout": {
+        "fx": "off",
+        "params": {}
+      },
+      "hit": {
+        "fx": "flash",
+        "params": {
+          "color": "blanco",
+          "dur_ms": 250
+        }
+      },
       "drop_soft": [
         {
           "fx": "pulse",
