@@ -1241,3 +1241,17 @@ def test_regenerating_outdated_file_keeps_a_backup(library, tmp_path):
     assert mgr.load_or_generate(library.track("1001")).format_version == FORMAT_VERSION
     backups = mgr.store.backups("1001")
     assert len(backups) == 1 and backups[0].events[0].beat == 133
+
+
+def test_cli_lights_hits_dump(tmp_path, monkeypatch, capsys):
+    from rkbx_practice import cli
+    import rkbx_lights.manager as M
+    cfg_path = tmp_path / "config" / "config.json"
+    cfg_path.parent.mkdir()
+    cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "lights")}}))
+    monkeypatch.setattr(M.LightsManager, "analyze", lambda self, t: stab_analysis([133]))
+    lib_json = str(Path(__file__).parent / "fixtures" / "library.json")
+    assert cli.main(["--config", str(cfg_path), "--library-json", lib_json, "lights", "hits", "1001",
+                     "--beats", "34.1", "--dump", "33-34"]) == 0
+    out = capsys.readouterr().out
+    assert "×secc" in out and "✋   34.1" in out and "33.4" in out

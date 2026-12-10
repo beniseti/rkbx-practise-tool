@@ -57,6 +57,10 @@ class TrackAnalysis:
     # relativos al nivel normal del tema. Sirven para encontrar golpes sueltos (structure.Hit).
     beat_peak: list[float] = field(default_factory=list)
     beat_body: list[float] = field(default_factory=list)
+    # Diagnóstico de golpes (`lights hits --dump`): pico de cada banda por beat (relativo a lo
+    # normal de esa banda) y dónde cae el pico dentro del beat (0 = en el beat, 0,5 = a contratiempo).
+    band_peaks: dict[str, list[float]] = field(default_factory=dict)
+    peak_at: list[float] = field(default_factory=list)
     hits: list = field(default_factory=list)                  # structure.Hit
     source: str = ""                                          # "PWV7", "PWV5" o ""
 
@@ -171,6 +175,43 @@ def beat_transients(samples: dict[str, list[float]], grid: BeatGrid,
     ref = sorted(means)[int(0.95 * (len(means) - 1))] if means else 0.0
     ref = ref or max(means or [0.0]) or 1.0
     return [v / ref for v in peaks], [v / ref for v in bodies]
+
+
+def band_peaks_per_beat(samples: dict[str, list[float]], grid: BeatGrid,
+                        rate: float = WAVEFORM_ENTRIES_PER_SECOND) -> tuple[dict[str, list[float]], list[float]]:
+    """Pico de cada banda en cada beat (−15 %…+85 %), relativo al nivel normal de esa banda
+    (percentil 95 de su media por beat), y dónde cae el pico más alto (fracción del beat)."""
+    times = grid.times
+    out: dict[str, list[float]] = {}
+    for name, col in samples.items():
+        if not col:
+            continue
+        n_cols = len(col)
+        peaks, means = [], []
+        for i, t in enumerate(times):
+            p = (times[i + 1] - t) if i + 1 < len(times) else (t - times[i - 1] if i else 0.5)
+            a, b = max(0, int((t - 0.15 * p) * rate)), min(n_cols, max(int((t + 0.85 * p) * rate), 1))
+            seg = col[a:b]
+            peaks.append(max(seg) if seg else 0.0)
+            w = col[max(0, int(t * rate)):min(n_cols, int((t + p) * rate))]
+            means.append(sum(w) / len(w) if w else 0.0)
+        ref = sorted(means)[int(0.95 * (len(means) - 1))] if means else 0.0
+        ref = ref or max(means or [0.0]) or 1.0
+        out[name] = [v / ref for v in peaks]
+    cols = [v for v in samples.values() if v]
+    at = []
+    if cols:
+        n_cols = min(len(c) for c in cols)
+        for i, t in enumerate(times):
+            p = (times[i + 1] - t) if i + 1 < len(times) else (t - times[i - 1] if i else 0.5)
+            a, b = max(0, int((t - 0.15 * p) * rate)), min(n_cols, max(int((t + 0.85 * p) * rate), 1))
+            best, k_best = -1.0, a
+            for k in range(a, b):
+                v = max(c[k] for c in cols)
+                if v > best:
+                    best, k_best = v, k
+            at.append(round((k_best / rate - t) / p, 2) if b > a else 0.0)
+    return out, at
 
 
 def detect_changes(grid: BeatGrid, energy: list[float], window_beats: int = 16,
@@ -298,6 +339,7 @@ def build_analysis(grid: BeatGrid, phrases: list[Phrase], samples: dict[str, lis
     a = TrackAnalysis(grid=grid, phrases=phrases, beat_energy=energy, changes=changes,
                       bands=bands, source=source)
     a.beat_peak, a.beat_body = beat_transients(samples, grid)
+    a.band_peaks, a.peak_at = band_peaks_per_beat(samples, grid)
     a.sections = classify_sections(a)
     a.minidrops = detect_minidrops(a)
     a.hits = detect_hits(a)

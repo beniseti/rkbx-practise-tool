@@ -209,7 +209,11 @@ def hit_metrics(analysis, beat: int) -> dict | None:
     peaks_around = max(_percentile([peak[j] for j in idx], 0.5), 0.02)
     floor = max(_percentile([body[j] for j in idx], 0.5), 0.02)
     sec = next((s for s in analysis.sections if s.start <= beat < s.end), None)
+    # Respecto a toda su sección (p. ej. el Up entero), no solo a los ±8 beats de alrededor.
+    sec_peaks = [peak[j] for j in range(sec.start - 1, min(n, sec.end - 1))] if sec else []
+    over_section = peak[i] / max(_percentile(sec_peaks, 0.5), 0.02) if sec_peaks else 0.0
     return {"peak": round(peak[i], 3), "over_peaks": round(peak[i] / peaks_around, 3),
+            "over_section": round(over_section, 3),
             "over_floor": round(peak[i] / floor, 3),
             "short": round(body[i] / peak[i], 3) if peak[i] > 0 else 1.0,
             "role": sec.role if sec else None}

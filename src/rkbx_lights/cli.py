@@ -182,11 +182,34 @@ def cmd_lights_hits(cfg, args) -> int:
             moved = f" (el pico está en {analysis.bar_beat(s)})" if s != b else ""
             _out(f"  {analysis.bar_beat(b):>7}{moved}  {m['role'] or '—':<9} pico {m['peak']:.2f} · "
                  f"×{m['over_peaks']:.2f} sobre los picos · ×{m['over_floor']:.2f} sobre el fondo · "
+                 f"×{m['over_section']:.2f} sobre su sección · "
                  f"dura {m['short']:.2f}  →  " + ("✓ se detecta" if not fails else "✗ falla: " + ", ".join(fails))
                  + ("" if is_learnable(m) else "  (aquí no veo un golpe en la forma de onda: no se aprende de él)"))
     else:
         _out("No hay destellos hechos a mano en este tema. Indica dónde están los golpes con "
              "--beats, p. ej.: --beats 93.2,97.1,101.1,105.1 (compás.tiempo como en Rekordbox) o 2:31,2:35")
+    if args.dump:
+        lo_txt, _, hi_txt = args.dump.partition("-")
+        b0, b1 = analysis.parse_position(lo_txt), analysis.parse_position(hi_txt or lo_txt)
+        if b0 is None or b1 is None:
+            raise SystemExit("--dump: usa compases, p. ej. --dump 99-108")
+        if not hi_txt or "." not in hi_txt:          # hasta el final de ese compás
+            while b1 + 1 <= len(analysis.grid.times) and analysis.grid.beat_numbers[b1] != 1:
+                b1 += 1
+        bp = analysis.band_peaks
+        _out("Beat a beat (✋ = marcado a mano). Picos relativos a lo normal del tema; graves/medios/"
+             "agudos, a lo normal de cada banda; «cae» = dónde está el pico dentro del beat:")
+        _out("«×picos» y «×fondo» = respecto a los ±8 beats de alrededor; «×secc» = respecto a toda su sección.")
+        _out("   pos     pico  graves medios agudos  dura  ×picos ×fondo ×secc  cae")
+        for b in range(b0, b1 + 1):
+            m = hit_metrics(analysis, b)
+            if m is None:
+                continue
+            band = lambda k: f"{bp[k][b - 1]:6.2f}" if k in bp and b - 1 < len(bp[k]) else "     —"
+            at = analysis.peak_at[b - 1] if b - 1 < len(analysis.peak_at) else 0.0
+            mark = "✋" if b in marked else "  "
+            _out(f"{mark} {analysis.bar_beat(b):>6}  {m['peak']:5.2f} {band('low')} {band('mid')} {band('high')}"
+                 f"  {m['short']:4.2f}  {m['over_peaks']:5.2f}  {m['over_floor']:5.2f} {m['over_section']:5.2f}  {at:+.2f}")
     if args.learn:
         if not snapped:
             raise SystemExit("Para aprender hacen falta golpes marcados (a mano en el editor o con --beats)")
@@ -365,6 +388,7 @@ def register(sub) -> None:
     sp.add_argument("--beats", help="Golpes, si no están a mano en el editor: 93.2,97.1 o 2:31,2:35")
     sp.add_argument("--learn", action="store_true",
                     help="Ajustar los umbrales para que se encuentren esos golpes (se guardan)")
+    sp.add_argument("--dump", help="Ver beat a beat una zona (compases), p. ej. --dump 99-108")
     sp.set_defaults(func=cmd_lights_hits)
     sp = li.add_parser("send", help="Envía un efecto al ESP32 (prueba)")
     sp.add_argument("fx", help="Efecto, p. ej. flash")
