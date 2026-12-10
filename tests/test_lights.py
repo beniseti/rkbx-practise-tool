@@ -1146,19 +1146,39 @@ def stab_analysis(hit_beats, low_in_up=0.05):
 def test_detect_hits_in_buildup():
     """Golpes sueltos en una subida sin bombo: se encuentran; sin golpes, ninguno."""
     assert techno_analysis().hits == []                       # la subida normal no tiene golpes
-    a = stab_analysis([133, 135, 136, 141])
-    assert [h.beat for h in a.hits] == [133, 135, 136, 141]
+    a = stab_analysis([133, 135, 136, 139])
+    assert [h.beat for h in a.hits] == [133, 135, 136, 139]
     # En una parte con bombo (Chorus) los golpes no cuentan: cada beat ya es un pico.
     assert stab_analysis([40, 44]).hits == []
 
 
+
+def test_hits_ignore_rhythm_in_buildup():
+    """Visto por el usuario («detecta demasiado»): una caja o charles en cada beat de la subida no
+    son golpes sueltos, aunque cada uno sea un pico seco; tampoco un pico flojo."""
+    from rkbx_lights.analysis import build_analysis
+    cols = techno_samples()
+    for beat in range(129, 161):                 # caja seca en todos los beats de la subida
+        c0 = (beat - 1) * 75
+        for k in range(10):
+            cols["high"][c0 + k] = 0.9
+    a = build_analysis(BeatGrid.uniform(120.0, n_beats=256), [Phrase(x, l) for l, x, *_ in TECHNO], cols, "PWV7")
+    assert a.hits == []
+    weak = stab_analysis([])
+    cols2 = techno_samples()
+    for k in range(14):                          # pico que apenas destaca
+        cols2["high"][(133 - 1) * 75 + k] = 0.55
+    a2 = build_analysis(BeatGrid.uniform(120.0, n_beats=256), [Phrase(x, l) for l, x, *_ in TECHNO], cols2, "PWV7")
+    assert weak.hits == [] and a2.hits == []
+
+
 def test_hits_generate_blackout_flash_and_restore():
-    a = stab_analysis([133, 135, 136, 141])
+    a = stab_analysis([133, 135, 136, 139])
     show = generate_show("1", "", a)
     ev = {e.beat: e for e in show.events}
     assert ev[132].fx == "off"                                  # apagón el beat antes
-    assert all(ev[b].fx == "flash" for b in (133, 135, 136, 141))
-    assert ev[142].fx == "build" and 0 < ev[142].params["dur_ms"] < ev[129].params["dur_ms"]  # vuelve la subida
+    assert all(ev[b].fx == "flash" for b in (133, 135, 136, 139))
+    assert ev[140].fx == "build" and 0 < ev[140].params["dur_ms"] < ev[129].params["dur_ms"]  # vuelve la subida
     # No pisan el pre-drop ni el apagón antes del drop (beats 154-160).
     late = stab_analysis([156, 159])
     ev2 = {e.beat: e for e in generate_show("1", "", late).events}

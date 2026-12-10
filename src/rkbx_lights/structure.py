@@ -165,17 +165,22 @@ def _rate_intensity(sections: list[Section], has_energy: bool) -> None:
 # Un golpe = pico alto al caer el beat que destaca mucho sobre lo que suena alrededor y se apaga
 # antes de acabar el beat. Solo en partes sin bombo continuo (con bombo, cada beat sería un pico).
 HIT_ROLES = ("intro", "buildup", "breakdown")
-HIT_MIN_PEAK = 0.50    # pico mínimo (relativo al nivel normal del tema)
-HIT_RATIO = 1.8        # pico ≥ esto × el nivel de fondo (mediana de ±8 beats)
-HIT_SHORT = 0.65       # el resto del beat ≤ esto × el pico (golpe seco, no un sonido largo)
-HIT_MAX_DENSITY = 0.6  # si más de esta parte de los beats de la sección son «golpes», es un ritmo
+# Más estricto tras probarlo el usuario («detecta demasiado»): antes se comparaba con la parte
+# tranquila de los beats vecinos y cada caja o charles de una subida salía como golpe. Ahora el
+# golpe tiene que destacar sobre los PICOS de los beats de alrededor (en un redoble o un ritmo
+# todos los picos se parecen y no sale ninguno), ser fuerte y seco, y ser pocos en la sección.
+HIT_MIN_PEAK = 0.75    # pico mínimo (relativo al nivel normal del tema)
+HIT_OVER_PEAKS = 1.6   # pico ≥ esto × la mediana de los picos de los beats de alrededor (±8)
+HIT_OVER_FLOOR = 2.0   # pico ≥ esto × el fondo (mediana de la 2.ª mitad de los beats de alrededor)
+HIT_SHORT = 0.5        # el resto del beat ≤ esto × el pico (golpe seco, no un sonido largo)
+HIT_MAX_DENSITY = 0.25 # si más de esta parte de los beats de la sección son «golpes», es un ritmo
 HIT_WINDOW = 8
 
 
 @dataclass(frozen=True)
 class Hit:
     beat: int          # beat del golpe (1-based)
-    strength: float    # pico / fondo
+    strength: float    # pico / mediana de los picos de alrededor
 
 
 def detect_hits(analysis) -> list[Hit]:
@@ -189,11 +194,12 @@ def detect_hits(analysis) -> list[Hit]:
             continue
         cand = []
         for i in range(max(0, sec.start - 1), min(n, sec.end - 1)):
-            around = [body[j] for j in range(max(0, i - HIT_WINDOW), min(n, i + HIT_WINDOW + 1)) if j != i]
-            floor = max(_percentile(around, 0.5), 0.02)
-            if (peak[i] >= HIT_MIN_PEAK and peak[i] >= HIT_RATIO * floor
-                    and body[i] <= HIT_SHORT * peak[i]):
-                cand.append(Hit(i + 1, round(peak[i] / floor, 2)))
+            idx = [j for j in range(max(0, i - HIT_WINDOW), min(n, i + HIT_WINDOW + 1)) if j != i]
+            peaks_around = max(_percentile([peak[j] for j in idx], 0.5), 0.02)
+            floor = max(_percentile([body[j] for j in idx], 0.5), 0.02)
+            if (peak[i] >= HIT_MIN_PEAK and peak[i] >= HIT_OVER_PEAKS * peaks_around
+                    and peak[i] >= HIT_OVER_FLOOR * floor and body[i] <= HIT_SHORT * peak[i]):
+                cand.append(Hit(i + 1, round(peak[i] / peaks_around, 2)))
         beats = max(1, sec.end - sec.start)
         if cand and len(cand) <= HIT_MAX_DENSITY * beats:
             found.extend(cand)
