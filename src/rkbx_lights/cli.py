@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import time
 
 from rkbx_practice.cli import _find, _load, _out
@@ -29,7 +30,7 @@ def cmd_lights_show(cfg, args) -> int:
     track = _find_track(lib, args.track)
     mgr = ctl.lights
     if args.regenerate:
-        show = mgr.generate(track)
+        show = mgr.regenerate(track)        # conserva los eventos a mano
         if show is not None:
             mgr.save(show)
     else:
@@ -81,10 +82,9 @@ def cmd_lights_regenerate(cfg, args) -> int:
     done = kept = failed = 0
     for i, t in enumerate(tracks, 1):
         old = mgr.store.load(t.id)
-        if old is not None and not args.force and any(e.source == "manual" for e in old.events):
+        if old is not None and old.manual_events:
             kept += 1
-            continue
-        show = mgr.generate(t)
+        show = mgr.regenerate(t, old=old)   # los eventos a mano nunca se borran al regenerar
         if show is None:
             failed += 1
             continue
@@ -92,7 +92,7 @@ def cmd_lights_regenerate(cfg, args) -> int:
         done += 1
         if i % 25 == 0 or i == len(tracks):
             _out(f"  {i}/{len(tracks)}…")
-    _out(f"Regenerados: {done} · conservados (con eventos a mano; usa --force para rehacerlos): {kept} · "
+    _out(f"Regenerados: {done} (en {kept} se han conservado los eventos a mano) · "
          f"sin análisis de Rekordbox: {failed}")
     return 0
 
@@ -242,7 +242,8 @@ def register(sub) -> None:
     sp.add_argument("--playlist", help="Solo los temas de esta carpeta/playlist")
     sp.add_argument("--only-existing", action="store_true",
                     help="Solo los temas que ya tienen archivo de efectos")
-    sp.add_argument("--force", action="store_true", help="Rehacer también los que tienen eventos a mano")
+    # Obsoleto: los eventos a mano ya nunca se borran al regenerar (solo a mano, en el editor).
+    sp.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
     sp.set_defaults(func=cmd_lights_regenerate)
     sp = li.add_parser("send", help="Envía un efecto al ESP32 (prueba)")
     sp.add_argument("fx", help="Efecto, p. ej. flash")

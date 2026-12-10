@@ -67,6 +67,48 @@ class TrackAnalysis:
         bar = sum(1 for n in self.grid.beat_numbers[: i + 1] if n == 1)
         return f"{bar}.{self.grid.beat_numbers[i]}"
 
+    def beat_at_bar(self, bar: int, beat_in_bar: int = 1) -> int | None:
+        """Beat (1-based) del tiempo `beat_in_bar` del compás `bar` (lo contrario de `bar_beat`;
+        el compás 0 es el incompleto del principio, si lo hay)."""
+        count = 0
+        for i, n in enumerate(self.grid.beat_numbers):
+            if n == 1:
+                count += 1
+            if count == bar and n == beat_in_bar:
+                return i + 1
+            if count > bar:
+                break
+        return None
+
+    def beat_at_time(self, seconds: float) -> int | None:
+        nb = self.grid.nearest_beat(seconds)
+        return nb[0] + 1 if nb is not None else None
+
+    def parse_position(self, text: str) -> int | None:
+        """Beat (1-based) de una posición escrita por el usuario:
+        «93» = compás 93 · «93.2» = compás 93, tiempo 2 · «2:31» o «2:31.4» = minuto:segundo
+        (el beat más cercano). None si no se entiende o no existe en el tema."""
+        t = (text or "").strip().replace(",", ".")
+        if not t:
+            return None
+        try:
+            if ":" in t:
+                mm, ss = t.split(":", 1)
+                secs = int(mm) * 60 + float(ss)
+                if secs < 0:
+                    return None
+                return self.beat_at_time(secs)
+            parts = t.split(".")
+            if len(parts) > 2:
+                return None
+            bar = int(parts[0])
+            beat = int(parts[1]) if len(parts) == 2 and parts[1] else 1
+        except ValueError:
+            return None
+        if bar < 0 or not 1 <= beat <= 16:
+            return None
+        return self.beat_at_bar(bar, beat)
+
 
 def phrase_label(mood: int, kind: int) -> str:
     return _MOODS.get(mood, _PHRASES_HIGH).get(kind, f"Frase {kind}")

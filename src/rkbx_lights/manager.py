@@ -82,13 +82,24 @@ class LightsManager:
         return generate_show(track.id, track.display, analysis, self.cfg.lights.rules,
                              palette_for(track.camelot_str if track.camelot else None, track.id))
 
+    def regenerate(self, track: Track, analysis: TrackAnalysis | None = None,
+                   old: LightShow | None = None) -> LightShow | None:
+        """Vuelve a generar desde el análisis conservando los eventos hechos a mano (de `old` o,
+        si no se da, del archivo guardado). No guarda."""
+        if old is None:
+            old = self.store.load(track.id)
+        show = self.generate(track, analysis)
+        return show.keep_manual_from(old) if show is not None else None
+
     def load_or_generate(self, track: Track, save: bool = True) -> LightShow | None:
         show = self.store.load(track.id)
+        old = None
         if show is not None and show.outdated:
-            log.info("Luces: regenerando %s (archivo de una versión anterior)", track.display)
-            show = None
+            log.info("Luces: regenerando %s (archivo de una versión anterior; se conservan los eventos "
+                     "a mano)", track.display)
+            old, show = show, None
         if show is None:
-            show = self.generate(track)
+            show = self.regenerate(track, old=old) if old is not None else self.generate(track)
             if show is not None and save:
                 self.store.save(show)
             if show is None:

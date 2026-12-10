@@ -19,6 +19,8 @@ Formato (`data/lights/<track_id>.json`):
   de pitch.
 - `fx: null` = el evento existe (se ve en el editor) pero no envía nada.
 - `source`: `phrase` (frase de Rekordbox), `energy` (cambio de energía) o `manual`.
+- Los eventos `manual` (añadidos o cambiados a mano en el editor) nunca se borran al regenerar
+  desde el análisis (pedido del usuario): solo se quitan a mano.
 """
 
 from __future__ import annotations
@@ -54,8 +56,22 @@ class LightShow:
 
     @property
     def outdated(self) -> bool:
-        """Generado con una versión anterior y sin eventos añadidos a mano: se puede regenerar."""
-        return self.format_version < FORMAT_VERSION and not any(e.source == "manual" for e in self.events)
+        """Generado con una versión anterior: se regenera (los eventos a mano se conservan)."""
+        return self.format_version < FORMAT_VERSION
+
+    @property
+    def manual_events(self) -> list[LightEvent]:
+        return [e for e in self.events if e.source == "manual"]
+
+    def keep_manual_from(self, old: "LightShow | None") -> "LightShow":
+        """Añade los eventos a mano de `old` (regenerar no los borra nunca). Si uno cae en el mismo
+        beat que uno generado, se queda el de a mano."""
+        manual = old.manual_events if old is not None else []
+        if manual:
+            beats = {e.beat for e in manual}
+            self.events = [e for e in self.events if e.beat not in beats] + [
+                LightEvent(e.beat, e.label, "manual", e.fx, dict(e.params)) for e in manual]
+        return self
 
     def sorted_events(self) -> list[LightEvent]:
         return sorted(self.events, key=lambda e: e.beat)

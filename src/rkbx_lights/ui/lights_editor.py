@@ -17,6 +17,33 @@ from ..show import LightEvent, LightShow
 
 NO_FX = tr("(ninguno)")
 
+# Nombres para el usuario (pedido: «más amigable»); el nombre técnico va entre paréntesis.
+FX_NAMES = {
+    "flash": tr("Destello"), "strobe": tr("Estroboscopio"), "color": tr("Color fijo"), "off": tr("Apagón"),
+    "pulse": tr("Latido al ritmo"), "breathe": tr("Respiración"), "alternate": tr("Pares / impares"),
+    "chase": tr("Persecución"), "wave": tr("Ola"), "twinkle": tr("Destellos sueltos"),
+    "rainbow": tr("Arcoíris"), "build": tr("Subida (tensión)"), "prebuild": tr("Carga de las tiras"),
+}
+MANUAL_MARK = "✋"
+
+
+def fx_label(name: str) -> str:
+    nice = FX_NAMES.get(name)
+    return f"{nice} ({name})" if nice else name
+
+
+def _signature(label: str, fx: str | None, params: dict) -> str:
+    return "\x1f".join((label or "", fx or "", format_params(params)))
+
+
+def fill_fx_combo(combo: QComboBox, effects, current: str | None, with_none: bool = True) -> None:
+    if with_none:
+        combo.addItem(NO_FX, None)
+    for name in effects:
+        combo.addItem(fx_label(name), name)
+    i = combo.findData(current)
+    combo.setCurrentIndex(i if i >= 0 else 0)
+
 # Colores de las frases (inspirados en los de Rekordbox).
 PHRASE_COLORS = {
     "intro": "#2f6fd6", "up": "#e0a020", "down": "#7b52d9", "chorus": "#e04545",
@@ -38,6 +65,7 @@ class TimelineWidget(QWidget):
     """Línea de tiempo del tema: frases, energía de graves, eventos y cursor de reproducción."""
 
     beatClicked = Signal(int)
+    beatDoubleClicked = Signal(int)
 
     PHRASE_H = 16
     ROLE_H = 16
@@ -169,6 +197,8 @@ class TimelineWidget(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(color)
             size = 6 if sel else 4.5
+            if ev.source == "manual" and not sel:          # hecho a mano: cian (no se borra al regenerar)
+                p.setBrush(QColor("#22E5FF"))
             p.drawPolygon(QPolygonF([QPointF(x - size, top), QPointF(x + size, top), QPointF(x, top + size * 1.6)]))
             if sel:
                 p.setPen(QPen(color, 1))
@@ -192,6 +222,10 @@ class TimelineWidget(QWidget):
         near = self._near_event(x)
         self.beatClicked.emit(near.beat if near else self._beat_at(x))
 
+    def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802 (Qt)
+        if self.analysis:
+            self.beatDoubleClicked.emit(self._beat_at(ev.position().x()))
+
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802 (Qt)
         if not self.analysis:
             return
@@ -203,9 +237,13 @@ class TimelineWidget(QWidget):
         if sec is not None:
             phrase = f"{sec.name_es} · graves {sec.low:.2f}"
         t = self.analysis.beat_time(beat)
-        text = f"Compás {self.analysis.bar_beat(beat)} · {int(t // 60)}:{t % 60:04.1f} · {phrase}" if t is not None else ""
+        text = f"{tr('Compás')} {self.analysis.bar_beat(beat)} · {int(t // 60)}:{t % 60:04.1f} · {phrase}" if t is not None else ""
         if near is not None and near.fx:
-            text += f"\nEvento: {near.label} → {near.fx} {format_params(near.params)}"
+            text += f"\nEvento: {near.label} → {fx_label(near.fx)} {format_params(near.params)}"
+            if near.source == "manual":
+                text += "\n" + MANUAL_MARK + " " + tr("Hecho a mano: no se borra al regenerar")
+        elif near is None:
+            text += "\n" + tr("Doble clic: añadir un efecto aquí")
         QToolTip.showText(ev.globalPosition().toPoint(), text, self)
 
 
@@ -242,13 +280,15 @@ class LightsEditor(QDialog):
 
         self.timeline = TimelineWidget()
         self.timeline.beatClicked.connect(self._timeline_clicked)
+        self.timeline.beatDoubleClicked.connect(self._timeline_double_clicked)
         lay.addWidget(self.timeline)
         from ..structure import ROLE_NAMES_ES
         legend = QLabel("Estructura: " + "  ".join(
             f"<span style='color:{c}'>■</span> {ROLE_NAMES_ES[r]}" for r, c in ROLE_COLORS.items())
             + "<br>Bandas: <span style='color:#1e6eff'>■</span> graves  <span style='color:#ffa028'>■</span> medios"
             + "  <span style='color:#f0f0f0'>■</span> agudos   ·   Frases de Rekordbox: franja inferior"
-            + "   <span style='color:#ffe14d'>▼</span> evento   <span style='color:#ff8a00'>|</span> reproducción"
+            + "   <span style='color:#ffe14d'>▼</span> evento   <span style='color:#22e5ff'>▼</span> hecho a mano"
+            + "   <span style='color:#ff8a00'>|</span> reproducción"
             + "   <span style='color:#ff5555'>▌</span> minidrop (apagón)")
         legend.setProperty("role", "dim")
         lay.addWidget(legend)
@@ -259,32 +299,88 @@ class LightsEditor(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setAlternatingRowColors(True)
         hh = self.table.horizontalHeader()
-        for c in (0, 1, 3, 5):
+        for c in (0, 1, 3):
             hh.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(5, QHeaderView.Fixed)          # «Probar» entero (antes salía cortado)
+        self.table.setColumnWidth(5, 96)
         hh.setSectionResizeMode(2, QHeaderView.Stretch)
         hh.setSectionResizeMode(4, QHeaderView.Stretch)
         lay.addWidget(self.table, 1)
         self.table.itemSelectionChanged.connect(self._selection_changed)
 
+        # Añadir un efecto (pedido del usuario: «por compases es muy complicado»): la posición se
+        # escribe como en Rekordbox («93.2» = compás 93, tiempo 2) o en minutos («2:31.4»), se
+        # toma de donde suena ahora o con un clic en la línea de tiempo (doble clic = añadir ya).
+        from PySide6.QtWidgets import QFrame
+        add_box = QFrame()
+        add_box.setObjectName("deckPanel")
+        ab = QVBoxLayout(add_box)
+        ab.setContentsMargins(12, 8, 12, 8)
+        row1 = QHBoxLayout()
+        title = QLabel("＋  " + tr("Añadir un efecto"))
+        tf = title.font()
+        tf.setBold(True)
+        title.setFont(tf)
+        row1.addWidget(title)
+        row1.addSpacing(12)
+        row1.addWidget(QLabel(tr("Dónde:")))
+        self.pos_edit = QLineEdit()
+        self.pos_edit.setPlaceholderText(tr("93.2  o  2:31"))
+        self.pos_edit.setToolTip(tr("Compás.tiempo como en Rekordbox («93.2» = compás 93, tiempo 2; «93» = "
+                                    "inicio del compás) o minuto:segundo («2:31.4»)."))
+        self.pos_edit.setMaximumWidth(110)
+        self.pos_edit.textChanged.connect(self._position_changed)
+        self.pos_edit.returnPressed.connect(self._add_event)
+        row1.addWidget(self.pos_edit)
+        for text, delta, tip in (("« " + tr("compás"), -4, tr("Un compás antes")),
+                                 ("‹ " + tr("tiempo"), -1, tr("Un tiempo antes")),
+                                 (tr("tiempo") + " ›", 1, tr("Un tiempo después")),
+                                 (tr("compás") + " »", 4, tr("Un compás después"))):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, d=delta: self._nudge(d))
+            row1.addWidget(b)
+        self.here_btn = QPushButton("📍 " + tr("Donde suena ahora"))
+        self.here_btn.setToolTip(tr("La posición del tema que está sonando (redondeada al tiempo más cercano)."))
+        self.here_btn.clicked.connect(self._use_playhead)
+        row1.addWidget(self.here_btn)
+        row1.addStretch(1)
+        ab.addLayout(row1)
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel(tr("Efecto:")))
+        self.add_fx = QComboBox()
+        fill_fx_combo(self.add_fx, self.effects, "flash", with_none=False)
+        row2.addWidget(self.add_fx)
+        self.add_btn = QPushButton("＋ " + tr("Añadir"))
+        self.add_btn.setProperty("role", "primary")
+        self.add_btn.clicked.connect(self._add_event)
+        row2.addWidget(self.add_btn)
+        self.pos_info = QLabel("")
+        self.pos_info.setProperty("role", "dim")
+        row2.addWidget(self.pos_info, 1)
+        ab.addLayout(row2)
+        lay.addWidget(add_box)
+
         bottom = QHBoxLayout()
-        self.bar_spin = QSpinBox()
-        self.bar_spin.setRange(1, 9999)
-        self.bar_spin.setPrefix(tr("compás "))
-        add = QPushButton(tr("Añadir"))
-        add.clicked.connect(self._add_event)
         remove = QPushButton(tr("Quitar"))
+        remove.setToolTip(tr("Quita los efectos elegidos en la tabla (también los hechos a mano)."))
         remove.clicked.connect(self._remove_selected)
         regen = QPushButton(tr("Regenerar desde el análisis"))
+        regen.setToolTip(tr("Rehace lo generado. Los efectos hechos a mano ({mark}) se conservan.",
+                            mark=MANUAL_MARK))
         regen.clicked.connect(self._regenerate)
         save = QPushButton(tr("Guardar"))
         save.setDefault(True)
         save.clicked.connect(self._save)
-        for w in (self.bar_spin, add, remove):
-            bottom.addWidget(w)
+        bottom.addWidget(remove)
+        hint = QLabel(MANUAL_MARK + " " + tr("= hecho a mano (no se borra al regenerar)"))
+        hint.setProperty("role", "dim")
+        bottom.addWidget(hint)
         bottom.addStretch(1)
         bottom.addWidget(regen)
         bottom.addWidget(save)
         lay.addLayout(bottom)
+        self._position_changed("")
 
         if self.track_combo.count():
             self._load_selected()
@@ -331,12 +427,59 @@ class LightsEditor(QDialog):
                 self.table.selectRow(row)
                 self.table.scrollToItem(self.table.item(row, 0))
                 return
-        # Sin evento ahí: se prepara el compás para «Añadir».
+        # Sin evento ahí: se prepara la posición para «Añadir».
         if self.analysis is not None:
-            bar = self.analysis.bar_beat(beat).split(".")[0]
-            if bar.isdigit():
-                self.bar_spin.setValue(max(1, int(bar)))
+            self._set_position(beat)
             self.timeline.set_selected(None)
+
+    def _timeline_double_clicked(self, beat: int) -> None:
+        self._set_position(beat)
+        self._add_event()
+
+    # --- posición para añadir -------------------------------------------
+    def _set_position(self, beat: int) -> None:
+        if self.analysis is not None:
+            self.pos_edit.setText(self.analysis.bar_beat(beat))
+
+    def _target_beat(self) -> int | None:
+        return self.analysis.parse_position(self.pos_edit.text()) if self.analysis is not None else None
+
+    def _position_changed(self, _text: str) -> None:
+        beat = self._target_beat()
+        self.add_btn.setEnabled(beat is not None)
+        if beat is None:
+            self.pos_info.setText(tr("Escribe dónde («93.2» o «2:31»), pulsa 📍 o haz clic en la línea de tiempo.")
+                                  if not self.pos_edit.text().strip() else tr("Esa posición no existe en el tema."))
+            self.timeline.set_selected(None)
+            return
+        a = self.analysis
+        bar, _, tiempo = a.bar_beat(beat).partition(".")
+        t = a.beat_time(beat) or 0.0
+        sec = next((x for x in getattr(a, "sections", []) or [] if x.start <= beat < x.end), None)
+        where = f" · {sec.name_es}" if sec is not None else ""
+        taken = self.show is not None and any(e.beat == beat for e in self._collect())
+        self.pos_info.setText(tr("Compás {bar}, tiempo {beat} · {mm}:{ss}", bar=bar, beat=tiempo,
+                                 mm=int(t // 60), ss=f"{t % 60:04.1f}") + where
+                              + ("  ·  " + tr("ya hay un efecto ahí: se sustituye") if taken else ""))
+        self.timeline.set_selected(beat)
+
+    def _nudge(self, delta: int) -> None:
+        if self.analysis is None:
+            return
+        beat = self._target_beat() or self._playhead_beat() or 1
+        n = len(self.analysis.grid.times)
+        self._set_position(min(max(1, beat + delta), max(n, 1)))
+
+    def _playhead_beat(self) -> int | None:
+        ph = self.timeline.playhead_beat
+        return int(round(ph)) if ph is not None else None
+
+    def _use_playhead(self) -> None:
+        beat = self._playhead_beat()
+        if beat is None:
+            self.pos_info.setText(tr("Este tema no está sonando ahora."))
+            return
+        self._set_position(beat)
 
     def _selection_changed(self) -> None:
         rows = sorted({i.row() for i in self.table.selectedIndexes()})
@@ -345,8 +488,10 @@ class LightsEditor(QDialog):
 
     def _update_playhead(self) -> None:
         if self.track is None or self.analysis is None or self.position_provider is None:
+            self.here_btn.setEnabled(False)
             return
         pos = (self.position_provider() or {}).get(self.track.id)
+        self.here_btn.setEnabled(pos is not None)
         if pos is None:
             self.timeline.set_playhead(None)
             return
@@ -369,30 +514,33 @@ class LightsEditor(QDialog):
                 t = self.analysis.beat_time(ev.beat)
                 if t is not None:
                     when = f"{int(t // 60)}:{t % 60:04.1f}"
-            for col, text in ((0, bar), (1, when), (2, ev.label)):
+            manual = ev.source == "manual"
+            for col, text in ((0, f"{bar} {MANUAL_MARK}" if manual else bar), (1, when), (2, ev.label)):
                 item = QTableWidgetItem(text)
                 item.setData(Qt.UserRole, ev.beat)
                 if col != 2:
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                if manual:
+                    item.setToolTip(MANUAL_MARK + " " + tr("Hecho a mano: no se borra al regenerar"))
                 self.table.setItem(row, col, item)
+            # Para saber si se cambia a mano un evento generado (pasa a ser «a mano»).
+            self.table.item(row, 0).setData(Qt.UserRole + 1, ev.source)
+            self.table.item(row, 0).setData(Qt.UserRole + 2, _signature(ev.label, ev.fx, ev.params))
             combo = QComboBox()
-            combo.addItem(NO_FX)
-            for name in self.effects:
-                combo.addItem(name)
-            combo.setCurrentText(ev.fx or NO_FX)
+            fill_fx_combo(combo, self.effects, ev.fx)
             params = QLineEdit(format_params(ev.params))
             params.setPlaceholderText("color=rojo dur_ms=200")
-            combo.currentTextChanged.connect(lambda name, p=params: self._fx_changed(name, p))
+            combo.currentIndexChanged.connect(lambda _i, c=combo, p=params: self._fx_changed(c.currentData(), p))
             self.table.setCellWidget(row, 3, combo)
             self.table.setCellWidget(row, 4, params)
             test = QPushButton(tr("Probar"))
             test.clicked.connect(lambda _=False, r=row: self._test_row(r))
             self.table.setCellWidget(row, 5, test)
-            combo.currentTextChanged.connect(lambda _t: self._refresh_timeline())
+            combo.currentIndexChanged.connect(lambda _i: self._refresh_timeline())
         self._refresh_timeline()
 
-    def _fx_changed(self, name: str, params: QLineEdit) -> None:
-        if name != NO_FX:
+    def _fx_changed(self, name: str | None, params: QLineEdit) -> None:
+        if name:
             params.setText(format_params(self.effects.get(name, {})))
         else:
             params.setText("")
@@ -403,30 +551,39 @@ class LightsEditor(QDialog):
         for row in range(self.table.rowCount()):
             beat = int(self.table.item(row, 0).data(Qt.UserRole))
             label = self.table.item(row, 2).text()
-            fx = self.table.cellWidget(row, 3).currentText()
-            params = parse_params(self.table.cellWidget(row, 4).text())
-            source = next((e.source for e in self.show.events if e.beat == beat), "manual") if self.show else "manual"
-            out.append(LightEvent(beat, label, source, None if fx == NO_FX else fx, params))
+            fx = self.table.cellWidget(row, 3).currentData()
+            text = self.table.cellWidget(row, 4).text()
+            params = parse_params(text)
+            source = self.table.item(row, 0).data(Qt.UserRole + 1) or "manual"
+            original = self.table.item(row, 0).data(Qt.UserRole + 2)
+            # Un evento generado que se cambia a mano pasa a ser «a mano»: regenerar no lo pisa.
+            if source != "manual" and original is not None and original != _signature(label, fx, params):
+                source = "manual"
+            out.append(LightEvent(beat, label, source, fx or None, params))
         return out
 
     def _add_event(self) -> None:
         if self.show is None or self.analysis is None:
             return
-        numbers = self.analysis.grid.beat_numbers
-        bar = self.bar_spin.value()
-        count, beat = 0, None
-        for i, n in enumerate(numbers):
-            if n == 1:
-                count += 1
-                if count == bar:
-                    beat = i + 1
-                    break
+        beat = self._target_beat()
         if beat is None:
-            QMessageBox.information(self, tr("Luces"), tr("Ese compás no existe en el tema."))
+            self._position_changed(self.pos_edit.text())
             return
-        self.show.events = self._collect() + [LightEvent(beat, "manual", "manual", "flash",
-                                                         dict(self.effects.get("flash", {})))]
+        fx = self.add_fx.currentData() or "flash"
+        label = tr("a mano")
+        sec = next((x for x in getattr(self.analysis, "sections", []) or [] if x.start <= beat < x.end), None)
+        if sec is not None:
+            label = f"{sec.name_es} · {tr('a mano')}"
+        events = [e for e in self._collect() if e.beat != beat]        # en el mismo sitio: se sustituye
+        self.show.events = events + [LightEvent(beat, label, "manual", fx, dict(self.effects.get(fx, {})))]
         self._fill()
+        for row in range(self.table.rowCount()):                        # dejarlo elegido para retocarlo
+            if int(self.table.item(row, 0).data(Qt.UserRole)) == beat:
+                self.table.selectRow(row)
+                self.table.scrollToItem(self.table.item(row, 0))
+                break
+        self.info.setText(tr("Añadido {fx} en el compás {pos}. Pulsa «Guardar» para conservarlo.",
+                             fx=fx_label(fx), pos=self.analysis.bar_beat(beat)))
 
     def _remove_selected(self) -> None:
         if self.show is None:
@@ -439,17 +596,20 @@ class LightsEditor(QDialog):
     def _regenerate(self) -> None:
         if self.track is None:
             return
-        if QMessageBox.question(self, tr("Luces"), tr("Se perderán los cambios hechos a mano en este tema. "
-                                   "¿Regenerar desde el análisis?")) != QMessageBox.Yes:
+        current = LightShow(self.track.id, events=self._collect()) if self.show is not None else None
+        n_manual = len(current.manual_events) if current is not None else 0
+        if QMessageBox.question(self, tr("Luces"), tr(
+                "Se rehace lo generado desde el análisis. Los {n} efectos hechos a mano ({mark}) se "
+                "conservan. ¿Regenerar?", n=n_manual, mark=MANUAL_MARK)) != QMessageBox.Yes:
             return
-        show = self.mgr.generate(self.track, self.analysis)
+        show = self.mgr.regenerate(self.track, self.analysis, old=current)
         if show is not None:
             self.show = show
             self._fill()
 
     def _test_row(self, row: int) -> None:
-        fx = self.table.cellWidget(row, 3).currentText()
-        if fx == NO_FX:
+        fx = self.table.cellWidget(row, 3).currentData()
+        if not fx:
             return
         bpm = None
         if self.position_provider is not None and self.track is not None:

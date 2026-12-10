@@ -414,7 +414,7 @@ def test_engine_status_explains_why_nothing_is_sent():
     assert "próximo: Chorus → strobe" in eng.status
 
 
-def test_old_show_files_are_regenerated_unless_manual(library, tmp_path):
+def test_old_show_files_are_regenerated_keeping_manual(library, tmp_path):
     from rkbx_practice.library.anlz import BeatGridCache
     from rkbx_lights.manager import LightsManager
     cfg = lights_app_config()
@@ -432,8 +432,10 @@ def test_old_show_files_are_regenerated_unless_manual(library, tmp_path):
     assert show.format_version == 10 and any(e.fx == "build" for e in show.events)
     old["events"].append({"beat": 9, "label": "manual", "source": "manual", "fx": "flash", "params": {}})
     (tmp_path / "1001.json").write_text(json.dumps(old))
+    mgr._shows.clear()
     show = mgr.load_or_generate(library.track("1001"))
-    assert show.format_version == 1                       # con eventos a mano no se toca
+    assert show.format_version == 10                      # se regenera…
+    assert [(e.beat, e.fx) for e in show.manual_events] == [(9, "flash")]   # …y lo de a mano se queda
 
 
 def test_expand_zones_3x3():
@@ -460,11 +462,33 @@ def test_cli_regenerate_keeps_manual(library, tmp_path, monkeypatch):
     lib_json = str(Path(__file__).parent / "fixtures" / "library.json")
     assert cli.main(["--config", str(cfg_path), "--library-json", lib_json,
                      "lights", "regenerate", "--playlist", "Favoritos"]) == 0
-    assert store.load("1001").events[0].source == "manual"          # conservado
+    # Regenerado, pero el evento a mano se conserva (solo se borra a mano, en el editor).
+    s1 = store.load("1001")
+    assert s1.format_version == 10 and any(e.source != "manual" for e in s1.events)
+    assert [(e.beat, e.label) for e in s1.manual_events] == [(9, "mío")]
     assert store.load("1002").format_version == 10                   # regenerado
     assert cli.main(["--config", str(cfg_path), "--library-json", lib_json,
                      "lights", "regenerate", "--playlist", "Favoritos", "--force"]) == 0
-    assert store.load("1001").events[0].source == "structure"
+    assert [(e.beat, e.label) for e in store.load("1001").manual_events] == [(9, "mío")]   # también con --force
+
+
+def test_regenerate_keeps_manual_events():
+    """Regenerar desde el análisis nunca borra los eventos a mano; en el mismo beat gana el de a mano."""
+    a = techno_analysis()
+    gen = generate_show("1", "", a)
+    taken = gen.sorted_events()[0].beat
+    old = LightShow("1", events=[LightEvent(taken, "mío", "manual", "strobe", {"hz": 8}),
+                                 LightEvent(7, "otro", "manual", "flash", {}),
+                                 LightEvent(taken + 1, "viejo", "phrase", "color", {})])
+    new = generate_show("1", "", a).keep_manual_from(old)
+    by_beat = {}
+    for e in new.events:
+        by_beat.setdefault(e.beat, []).append(e)
+    assert [e.label for e in by_beat[taken]] == ["mío"]                 # el de a mano sustituye al generado
+    assert by_beat[7][0].fx == "flash" and by_beat[7][0].source == "manual"
+    assert not any(e.label == "viejo" for e in new.events)              # lo generado antes sí se rehace
+    old_v = LightShow("1", events=list(old.events), format_version=1)
+    assert old_v.outdated                                                # se regenera aunque tenga a mano
 
 
 def test_drop_hit_can_be_reenabled():
@@ -1090,3 +1114,15 @@ def test_forward_to_boards_skips_the_simulator():
     assert ("127.0.0.1", 4211) in tx.targets
     assert tx.send(LightCommand("off"), group="boards")
     tx.close()
+
+
+def test_parse_position_bar_beat_and_time():
+    """Posiciones como las escribe el usuario: «93», «93.2» (compás.tiempo) o «2:31.4»."""
+    a = techno_analysis()                      # 120 BPM, 4/4, desde 0 s: beat n en (n-1)·0,5 s
+    assert a.parse_position("1") == 1 and a.parse_position("1.1") == 1
+    assert a.parse_position("2") == 5 and a.parse_position("2.3") == 7
+    assert a.parse_position("40.4") == 160 and a.bar_beat(160) == "40.4"
+    assert a.parse_position("0:02") == 5                   # 2 s = beat 5
+    assert a.parse_position("1:00,2") == 121
+    for bad in ("", "abc", "2.5", "2.0", "999", "1.2.3", "-1"):
+        assert a.parse_position(bad) is None, bad
