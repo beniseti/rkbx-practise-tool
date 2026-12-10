@@ -776,10 +776,14 @@ def test_set_brightness_sends_and_saves(library, tmp_path):
     mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: None)
     assert cfg.lights.brightness == 100
     assert mgr.set_brightness(30) is True
-    assert json.loads(sent[-1].to_json()) == {"fx": "brightness", "level": 30}
+    assert json.loads(sent[-1].to_json()) == {"fx": "brightness", "level": 30, "flash": 100}
     assert load_config(cfg_path).lights.brightness == 30          # guardado en config.local.json
     mgr.set_brightness(250, save=False)
     assert json.loads(sent[-1].to_json())["level"] == 100          # se limita a 0-100
+    # destellos (flash, strobe, golpe del drop): su propia intensidad, en el mismo comando
+    assert mgr.set_flash_brightness(80) is True
+    assert json.loads(sent[-1].to_json()) == {"fx": "brightness", "level": 100, "flash": 80}
+    assert load_config(cfg_path).lights.flash_brightness == 80
 
 
 def test_layout_change_resends_current_effect():

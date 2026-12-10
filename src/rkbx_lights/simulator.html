@@ -229,8 +229,10 @@ function apply(cmd) {
   if (fx === "sync") { applySync(cmd, now0); return; }
   if (fx === "layout") { setLayout(cmd.strips, cmd.aspect); resetZones(); return; }
   if (fx === "brightness" || fx === "brillo") {             // intensidad máxima (misma curva que el ESP32)
-    const p = Math.max(0, Math.min(100, Number(cmd.level ?? cmd.value ?? 100))) / 100;
-    S.brightness = p * p; return;
+    const curve = (v) => { const p = Math.max(0, Math.min(100, Number(v))) / 100; return p * p; };
+    S.brightness = curve(cmd.level ?? cmd.value ?? 100);
+    if (cmd.flash !== undefined) S.flash = curve(cmd.flash);   // destellos (flash, strobe)
+    return;
   }
   // `phase`: punto del beat (0..1) en el que se aplica; se alinea el reloj de beats del efecto.
   const beatMsCmd = 60000 / (Number(cmd.bpm) || 128);
@@ -238,6 +240,8 @@ function apply(cmd) {
   const dur = Number(cmd.dur_ms ?? cmd.duration_ms ?? 0);
   const color = (d) => parseColor(cmd.color, d);
   const targets = expandZones(cmd.zones);
+  // flash / strobe: intensidad propia (%), por encima de la general (como el ESP32)
+  const boost = cmd.boost !== undefined ? Math.pow(Math.max(0, Math.min(100, Number(cmd.boost))) / 100, 2) : null;
   const bpm = Number(cmd.bpm) || 128;
   // Orden de la persecución: de izquierda a derecha en la sala (igual que el ESP32).
   const rank = new Map([...targets].sort((p, q) => (L.owner[p - 1].cx - L.owner[q - 1].cx) || (p - q))
@@ -264,8 +268,8 @@ function apply(cmd) {
                              bpm, beats: Number(cmd.beats) || 4 }); break;
       case "twinkle": setBase({ mode: "twinkle", color: color([0,80,255]), color2: parseColor(cmd.color2, [0,0,0]),
                                 bpm, density: Number(cmd.density) || 0.15 }); break;
-      case "flash": over({ fx, dur: dur || 200, color: color([255,255,255]) }); break;
-      case "strobe": over({ fx, dur: dur || 1000, color: color([255,255,255]), hz: Number(cmd.hz || 12) }); break;
+      case "flash": over({ fx, dur: dur || 200, color: color([255,255,255]), boost }); break;
+      case "strobe": over({ fx, dur: dur || 1000, color: color([255,255,255]), hz: Number(cmd.hz || 12), boost }); break;
       case "rainbow": over({ fx, dur: dur || 4000, speed: Number(cmd.speed || 0.5) }); break;
       case "build": over({ fx, dur: dur || 8000, color: color([255,255,255]) }); break;
       case "prebuild": over({ fx, dur: dur || 16000, color: color([0,80,255]) }); break;
@@ -360,16 +364,24 @@ function ledColor(st, now, i, z) {
   const o0 = L.owner[z - 1], n = o0.n, s = o0.strip;
   const x = (o0.a + i + 0.5) / o0.leds;                    // posición a lo largo de la tira
   const k = o0.k0 + i;                                     // píxel en el conjunto de tiras
+  const master = S.brightness ?? 1;
   const base = zoneBase(st, now, stageX(s, x), s, k);
   const o = st.overlay;
-  if (!o) return base;
+  if (!o) return scale(base, master);
   const p = (now - o.start) / o.dur;
-  if (p >= 1) { st.overlay = null; return base; }
-  if (o.fx === "flash") return mix(base, o.color, Math.pow(1 - p, 1.6));
-  if (o.fx === "strobe") {
+  if (p >= 1) { st.overlay = null; return scale(base, master); }
+  // Destellos con su propia intensidad (nunca por debajo de la general); lo demás, con la general.
+  if (o.fx === "flash" || o.fx === "strobe") {
+    const lvl = Math.max(master, o.boost ?? S.flash ?? 1);
+    const b = scale(base, master), c = scale(o.color, lvl);
+    if (o.fx === "flash") return mix(b, c, Math.pow(1 - p, 1.6));
     const on = Math.floor((now - o.start) / (1000 / o.hz / 2)) % 2 === 0;
-    return on ? o.color : scale(base, 0.15);
+    return on ? c : scale(b, 0.15);
   }
+  return scale(ledColorOverlay(now, i, n, z, base, o, p, k, x), master);
+}
+
+function ledColorOverlay(now, i, n, z, base, o, p, k, x) {
   if (o.fx === "rainbow") {
     const t = (now - o.start) / 1000 * o.speed;
     const fade = Math.min(1, (1 - p) * 6);
@@ -457,7 +469,7 @@ function draw(now) {
     ctx.fillText(String(z), ox + mx * scale + nx * scale / nl * (10 + size * 2),
                  oy + my * scale + ny * scale / nl * (10 + size * 2));
     for (let i = 0; i < o.n; i++) {
-      const col = ledColor(st, now, i, z).map(v => v * (S.brightness ?? 1));
+      const col = ledColor(st, now, i, z);
       const [px, py] = stagePoint(o.strip, (o.a + i + 0.5) / o.leds);
       const rgb = `rgb(${col.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
       const lit = Math.max(...col) > 8;

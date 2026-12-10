@@ -472,6 +472,7 @@ void Engine::apply(const Command& c, uint32_t now) {
       z.ov.color = c.hasColor ? c.color : dfltColor;
       z.ov.hz = c.hz > 0 ? c.hz : 12;
       z.ov.speed = c.speed > 0 ? c.speed : 0.5f;
+      z.ov.boost = c.boost >= 0 ? (int16_t)brightnessFromPercent(c.boost) : (int16_t)-1;
     };
     Base b;
     b.bpm = bpm;
@@ -582,8 +583,31 @@ RGB Engine::zoneBase(const Zone& z, uint32_t now, int zone, float sx, int strip,
   return mix(baseColor(z.prev, now, zone, sx, strip, k), cur, (float)since / BASE_FADE_MS);
 }
 
+static inline RGB scale8(RGB c, uint8_t b) {
+  return RGB{(uint8_t)((c.r * (b + 1)) >> 8), (uint8_t)((c.g * (b + 1)) >> 8), (uint8_t)((c.b * (b + 1)) >> 8)};
+}
+
+// Color final de una luz con la intensidad máxima aplicada. Flash y strobe usan la suya
+// (pedido del usuario: que los destellos y el golpe del drop luzcan más que el resto).
 RGB Engine::ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
                      uint32_t k) const {
+  const Overlay& o = z.ov;
+  uint32_t el = now - o.start;
+  bool hit = (o.fx == Fx::Flash || o.fx == Fx::Strobe) && el < o.durMs;
+  if (!hit) return scale8(ledColorRaw(z, now, zone, i, n, x, sx, strip, k), master_);
+  RGB base = scale8(zoneBase(z, now, zone, sx, strip, k), master_);
+  uint8_t lvl = o.boost >= 0 ? (uint8_t)o.boost : flash_;
+  if (lvl < master_) lvl = master_;
+  RGB c = scale8(o.color, lvl);
+  float p = (float)el / o.durMs;
+  if (o.fx == Fx::Flash) return mix(base, c, powf(1 - p, 1.6f));
+  uint32_t halfMs = (uint32_t)(1000.0f / o.hz / 2);
+  bool on = halfMs == 0 || (el / halfMs) % 2 == 0;
+  return on ? c : scale(base, 0.15f);
+}
+
+RGB Engine::ledColorRaw(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
+                        uint32_t k) const {
   RGB base = zoneBase(z, now, zone, sx, strip, k);
   const Overlay& o = z.ov;
   if (o.fx == Fx::None) return base;

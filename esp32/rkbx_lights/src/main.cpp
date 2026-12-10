@@ -82,6 +82,7 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
   c.speed = doc["speed"] | 0.0f;
   c.density = doc["density"] | 0.0f;
   if (!doc["floor"].isNull()) c.floor = doc["floor"] | -1.0f;
+  if (!doc["boost"].isNull()) c.boost = doc["boost"] | -1.0f;      // flash / strobe: intensidad propia (%)
   c.durMs = doc["dur_ms"] | (doc["duration_ms"] | 0u);
   c.periodMs = doc["period_ms"] | 0u;
   if (doc["phase"].is<float>()) c.phase = doc["phase"].as<float>();
@@ -99,8 +100,9 @@ static bool parseCommand(const char* data, size_t len, rl::Command& c) {
     c.zoneMask = rl::zonesFromList(&one, 1, engine.zoneCount());
   }
   if (c.fx == rl::Fx::Brightness) {
-    // {"fx":"brightness","level":40}  (0..100 %)
+    // {"fx":"brightness","level":40,"flash":100}  (0..100 %; «flash» = destellos, opcional)
     c.level = doc["level"] | (doc["value"] | -1.0f);
+    if (!doc["flash"].isNull()) c.flash = doc["flash"] | -1.0f;
     return c.level >= 0;
   }
   if (c.fx == rl::Fx::Layout) {
@@ -520,14 +522,19 @@ static void showLeds() {
   // Las tiras guardan el color cuando la línea queda en bajo > 50 µs (siguiente fotograma: ms).
 }
 
-static void setOutBrightness(uint8_t b) { outBrightness = b; }
 #else
 static void showLeds() { FastLED.show(); }
-static void setOutBrightness(uint8_t b) {
-  outBrightness = b;
-  FastLED.setBrightness(b);
-}
 #endif
+
+// La intensidad máxima la aplica el motor luz a luz (los destellos pueden ir por encima);
+// el envío a las tiras va siempre al 100 %.
+static void setOutBrightness(uint8_t master, uint8_t flash) {
+  engine.setBrightness(master, flash);
+  outBrightness = 255;
+#if !LED_OUTPUT_BITBANG
+  FastLED.setBrightness(255);
+#endif
+}
 
 static void createControllers() {
   const rl::StripLayout* l = engine.layout();
@@ -669,9 +676,12 @@ static void loadGlobal() {
 static void applyCommand(const rl::Command& c, uint32_t now) {
   if (c.fx == rl::Fx::Brightness) {
     float pct = c.level > 100 ? 100 : c.level;
-    setOutBrightness(rl::brightnessFromPercent(pct));
+    uint8_t savedFlash = prefs.getUChar("flashb", 100);
+    float fl = c.flash >= 0 ? (c.flash > 100 ? 100 : c.flash) : (savedFlash <= 100 ? savedFlash : 100);
+    setOutBrightness(rl::brightnessFromPercent(pct), rl::brightnessFromPercent(fl));
     if ((int)(pct + 0.5f) != prefs.getUChar("bright", 255)) prefs.putUChar("bright", (uint8_t)(pct + 0.5f));
-    Serial.printf("Intensidad máxima: %.0f %% (guardada)\n", pct);
+    if ((int)(fl + 0.5f) != savedFlash) prefs.putUChar("flashb", (uint8_t)(fl + 0.5f));
+    Serial.printf("Intensidad máxima: %.0f %% · destellos %.0f %% (guardada)\n", pct, fl);
     return;
   }
   if (c.fx == rl::Fx::Layout) {
@@ -757,7 +767,7 @@ static bool serialCommand(char* line) {
     Serial.printf("Placa %s · %s · %d tiras · %d fps · tira a %s kHz · brillo %d\n", boardId,
                   wifiDisabled ? "Wi-Fi apagado" : (stationMode ? WiFi.localIP().toString().c_str()
                                                                : WiFi.softAPIP().toString().c_str()),
-                  engine.stripCount(), framesPerSecond, slowStrips ? "400" : "800", outBrightness);
+                  engine.stripCount(), framesPerSecond, slowStrips ? "400" : "800", engine.brightness());
     printLayout("ahora");
     return true;
   }
@@ -869,7 +879,9 @@ void setup() {
   createControllers();                        // un controlador por tira, con su pin
   // Intensidad máxima: la última enviada desde la app (en %), o BRIGHTNESS de config.h.
   uint8_t savedPct = prefs.getUChar("bright", 255);
-  setOutBrightness(savedPct <= 100 ? rl::brightnessFromPercent(savedPct) : BRIGHTNESS);
+  uint8_t savedFlash = prefs.getUChar("flashb", 100);
+  setOutBrightness(savedPct <= 100 ? rl::brightnessFromPercent(savedPct) : BRIGHTNESS,
+                   rl::brightnessFromPercent(savedFlash <= 100 ? savedFlash : 100));
 #if LED_OUTPUT_BITBANG
   setupWire();
   Serial.println("Envío a las tiras: propio (sin interrupciones del Wi-Fi)");

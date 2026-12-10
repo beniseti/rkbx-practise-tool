@@ -33,6 +33,11 @@ EN: dict[str, str] = {
     "Baja la intensidad en sitios oscuros: mucha luz deslumbra y apaga el ambiente.":
         "Lower the brightness in dark places: too much light dazzles and kills the vibe.",
     "Poner al {pct} %": "Set to {pct} %",
+    "Destellos (flash, strobe y golpe del drop)": "Flashes (flash, strobe and drop hit)",
+    "Los destellos nunca quedan por debajo de la intensidad máxima.":
+        "Flashes never go below the maximum brightness.",
+    "Con el fondo suave, los destellos a tope destacan más. Nunca quedan por debajo de la intensidad máxima.":
+        "With a soft background, full-power flashes stand out more. They never go below the maximum brightness.",
     "Las luces en un lateral de esta ventana, sin abrir el navegador.":
         "The lights in a side panel of this window, without opening the browser.",
     "&Ver luces en la ventana (lateral)": "&Show lights in the window (side panel)",

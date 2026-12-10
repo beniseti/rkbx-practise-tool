@@ -148,11 +148,12 @@ class LightsManager:
             return False
 
     def send_brightness(self) -> bool:
-        """Envía la intensidad máxima (%) al ESP32 y al simulador."""
+        """Envía la intensidad máxima (%) y la de los destellos al ESP32 y al simulador."""
         from .commands import LightCommand
         level = max(0, min(100, int(self.cfg.lights.brightness)))
+        flash = max(0, min(100, int(self.cfg.lights.flash_brightness)))
         try:
-            return bool(self.sender.send(LightCommand("brightness", {"level": level})))
+            return bool(self.sender.send(LightCommand("brightness", {"level": level, "flash": flash})))
         except Exception:  # noqa: BLE001
             log.exception("No se pudo enviar la intensidad")
             return False
@@ -163,6 +164,14 @@ class LightsManager:
         self.cfg.lights.brightness = max(0, min(100, int(level)))
         if save and self.cfg.source_path is not None:
             save_value(self.cfg.source_path, ["lights", "brightness"], self.cfg.lights.brightness)
+        return self.send_brightness()
+
+    def set_flash_brightness(self, level: int, save: bool = True) -> bool:
+        """Cambia la intensidad de los destellos (flash, strobe, golpe del drop), 0-100 %."""
+        from rkbx_practice.config import save_value
+        self.cfg.lights.flash_brightness = max(0, min(100, int(level)))
+        if save and self.cfg.source_path is not None:
+            save_value(self.cfg.source_path, ["lights", "flash_brightness"], self.cfg.lights.flash_brightness)
         return self.send_brightness()
 
     def set_layout(self, strips, save: bool = True, stage: tuple[float, float] | None = None,

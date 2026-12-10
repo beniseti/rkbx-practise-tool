@@ -69,6 +69,27 @@ class LightsPage(QWidget):
         hint2.setProperty("role", "dim")
         hint2.setWordWrap(True)
         bl.addWidget(hint2)
+        # Destellos (flash, strobe, golpe del drop): pueden lucir más que la intensidad general.
+        frow = QHBoxLayout()
+        ftitle = QLabel("⚡  " + tr("Destellos (flash, strobe y golpe del drop)"))
+        ftitle.setFont(f)
+        self.flash_label = QLabel()
+        frow.addWidget(ftitle)
+        frow.addStretch(1)
+        frow.addWidget(self.flash_label)
+        bl.addLayout(frow)
+        self.flash = QSlider(Qt.Horizontal)
+        self.flash.setRange(5, 100)
+        self.flash.setSingleStep(5)
+        self.flash.setPageStep(10)
+        self.flash.setValue(max(5, int(win.cfg.lights.flash_brightness)))
+        self.flash.setToolTip(tr("Los destellos nunca quedan por debajo de la intensidad máxima."))
+        bl.addWidget(self.flash)
+        hint3 = QLabel(tr("Con el fondo suave, los destellos a tope destacan más. "
+                          "Nunca quedan por debajo de la intensidad máxima."))
+        hint3.setProperty("role", "dim")
+        hint3.setWordWrap(True)
+        bl.addWidget(hint3)
         root.addWidget(bright)
         # Se envía al soltar o tras 150 ms sin mover (no saturar el ESP32 ni su memoria).
         self._bright_timer = QTimer(self)
@@ -77,6 +98,13 @@ class LightsPage(QWidget):
         self._bright_timer.timeout.connect(self._send_brightness)
         self.bright.valueChanged.connect(self._brightness_moved)
         self._show_brightness(self.bright.value())
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setSingleShot(True)
+        self._flash_timer.setInterval(150)
+        self._flash_timer.timeout.connect(
+            lambda: self.ctl.lights.set_flash_brightness(self.flash.value(), save=True))
+        self.flash.valueChanged.connect(self._flash_moved)
+        self._show_flash(self.flash.value())
 
         box = QFrame()
         box.setObjectName("deckPanel")
@@ -117,6 +145,13 @@ class LightsPage(QWidget):
     def _brightness_moved(self, v: int) -> None:
         self._show_brightness(v)
         self._bright_timer.start()
+
+    def _show_flash(self, v: int) -> None:
+        self.flash_label.setText(f"{v} %")
+
+    def _flash_moved(self, v: int) -> None:
+        self._show_flash(v)
+        self._flash_timer.start()
 
     def _send_brightness(self) -> None:
         self.ctl.lights.set_brightness(self.bright.value(), save=True)

@@ -74,6 +74,8 @@ struct Command {
   uint32_t periodMs = 0;
   uint64_t zoneMask = ALL_ZONES;
   float level = -1;     // Fx::Brightness: intensidad máxima 0..100 %
+  float flash = -1;     // Fx::Brightness: intensidad de los destellos (flash, strobe) 0..100 %; <0 = no indicada
+  float boost = -1;     // flash / strobe: intensidad propia de este destello 0..100 %; <0 = la de los destellos
   // Solo para Fx::Layout
   uint8_t layoutCount = 0;
   StripLayout layout[MAX_STRIPS] = {};
@@ -129,6 +131,11 @@ class Engine {
   void apply(const Command& c, uint32_t nowMs);
   // out[s] = píxeles de la tira s (layout[s].pixels, segmentos seguidos).
   void render(uint32_t nowMs, RGB* const* out) const;
+  // Intensidad máxima (0..255, ya con la curva) de todo y de los destellos (flash y strobe).
+  // Los destellos nunca quedan por debajo de la general: así pueden lucir más que el resto.
+  void setBrightness(uint8_t master, uint8_t flash) { master_ = master; flash_ = flash; }
+  uint8_t brightness() const { return master_; }
+  uint8_t flashBrightness() const { return flash_; }
 
   int zoneCount() const { return gZones_; }        // zonas de todas las placas
   int stripCount() const { return strips_; }
@@ -156,6 +163,7 @@ class Engine {
     RGB color{255, 255, 255};
     uint32_t start = 0, durMs = 0;
     float hz = 12, speed = 0.5f;
+    int16_t boost = -1;      // flash / strobe: intensidad propia (0..255); <0 = la de los destellos
   };
   struct Zone {
     Base base, prev;
@@ -165,6 +173,8 @@ class Engine {
 
   RGB baseColor(const Base& b, uint32_t now, int zone, float sx, int strip, uint32_t k) const;
   RGB zoneBase(const Zone& z, uint32_t now, int zone, float sx, int strip, uint32_t k) const;
+  RGB ledColorRaw(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
+                  uint32_t k) const;
   RGB ledColor(const Zone& z, uint32_t now, int zone, int i, int n, float x, float sx, int strip,
                uint32_t k) const;
   void defaultGeometry();
@@ -188,6 +198,7 @@ class Engine {
   uint16_t gCx_[MAX_ZONES] = {};                  // x del centro de cada zona global (‰)
   float lastSyncBpm_ = 0;
   uint32_t applied_ = 0;
+  uint8_t master_ = 255, flash_ = 255;           // intensidad máxima general y de los destellos
 };
 
 }  // namespace rl

@@ -244,6 +244,48 @@ int main() {
   lv.apply(bc, 3000);                       // el motor no cambia ninguna zona
   CHECK(lv.commandsApplied() == before + 1);
 
+  // --- destellos por encima de la intensidad general (flash, strobe, golpe del drop)
+  {
+    Engine fe;
+    StripLayout one[1] = {{4, 1, 0}};
+    fe.setLayout(one, 1);
+    RGB fb[4];
+    RGB* fo[1] = {fb};
+    Command col;
+    col.fx = Fx::Color;
+    col.color = RGB{255, 255, 255};
+    col.hasColor = true;
+    fe.apply(col, 0);
+    fe.setBrightness(brightnessFromPercent(50), brightnessFromPercent(100));
+    fe.render(5000, fo);
+    CHECK(fb[0].r == 64);                                // fondo a la intensidad general
+    Command fl;
+    fl.fx = Fx::Flash;
+    fl.color = RGB{255, 0, 0};
+    fl.hasColor = true;
+    fl.durMs = 1000;
+    fe.apply(fl, 6000);
+    fe.render(6000, fo);
+    CHECK(fb[0].r == 255 && fb[0].g == 0);              // el destello sale al 100 %
+    fl.boost = 70;                                       // intensidad propia de este destello
+    fe.apply(fl, 7000);
+    fe.render(7000, fo);
+    CHECK(fb[0].r == brightnessFromPercent(70));
+    fl.boost = 10;                                       // nunca por debajo de la general
+    fe.apply(fl, 8000);
+    fe.render(8000, fo);
+    CHECK(fb[0].r == 64);
+    Command sb;
+    sb.fx = Fx::Strobe;
+    sb.durMs = 1000;
+    fe.apply(sb, 9000);
+    fe.render(9000, fo);
+    CHECK(fb[0].r == 255 && fb[0].g == 255);            // strobe encendido al 100 %
+    fe.setBrightness(brightnessFromPercent(50), brightnessFromPercent(50));
+    fe.render(9001, fo);
+    CHECK(fb[0].r == 64);                                // destellos = general
+  }
+
   // --- escenario: posición de las tiras en la sala (vista desde arriba)
   Engine st;
   StripLayout two[2] = {{10, 2, 0}, {10, 2, 0}};
