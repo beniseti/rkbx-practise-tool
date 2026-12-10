@@ -1,0 +1,13 @@
+M48
+; MixReplay luces
+; #@! TF.FileFunction,NonPlated,1,2,NPTH
+FMAT,2
+METRIC
+T1C3.200
+%
+T1
+X3.500Y37.000
+X3.500Y3.500
+X34.500Y3.500
+X87.000Y50.000
+M30

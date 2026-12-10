@@ -1,5 +1,7 @@
 # Placa de puntos para el ESP32 de las luces (5 × 7 cm, ESP32 de 38 pines, 74AHCT125)
 
+> ¿Prefieres una PCB fabricada en vez de placa de puntos? Ver [pcb_luces.md](pcb_luces.md).
+
 Placa sencilla de **5 × 7 cm** con el **ESP32 DevKit de 38 pines** y el chip **74AHCT125** como conversor
 de nivel (3,3 V → 5 V). Las tiras van fuera: **de esta placa solo salen los datos**. Nada va debajo del
 ESP32.
