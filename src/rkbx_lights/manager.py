@@ -102,6 +102,7 @@ class LightsManager:
             log.info("Luces: regenerando %s (archivo de una versión anterior; se conservan los eventos "
                      "a mano)", track.display)
             old, show = show, None
+            self.store.backup(old)                  # por si había eventos generados cambiados a mano
         if show is None:
             show = self.regenerate(track, old=old) if old is not None else self.generate(track)
             if show is not None and save:

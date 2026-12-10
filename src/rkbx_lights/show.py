@@ -394,6 +394,27 @@ class ShowStore:
             return None
         return LightShow.from_dict(json.loads(p.read_text(encoding="utf-8")))
 
+    def backup(self, show: LightShow) -> Path | None:
+        """Copia de un archivo antes de regenerarlo (`<id>.v<formato>.json`, una por formato): así
+        nunca se pierde lo que había, aunque fueran eventos generados cambiados a mano."""
+        p = self.path(show.track_id)
+        dst = p.with_name(f"{p.stem}.v{show.format_version}.json")
+        if dst.exists() or not p.exists():
+            return None
+        self.dir.mkdir(parents=True, exist_ok=True)
+        dst.write_text(json.dumps(show.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        return dst
+
+    def backups(self, track_id: str) -> list[LightShow]:
+        p = self.path(track_id)
+        out = []
+        for f in sorted(self.dir.glob(f"{p.stem}.v*.json")):
+            try:
+                out.append(LightShow.from_dict(json.loads(f.read_text(encoding="utf-8"))))
+            except (OSError, ValueError):
+                continue
+        return out
+
     def save(self, show: LightShow) -> Path:
         self.dir.mkdir(parents=True, exist_ok=True)
         p = self.path(show.track_id)

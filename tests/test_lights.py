@@ -1220,3 +1220,24 @@ def test_cli_lights_hits_learn(tmp_path, monkeypatch):
     assert cli.main(args) == 0
     saved = json.loads((tmp_path / "config" / "config.local.json").read_text())
     assert "min_peak" in saved["lights"]["hit_detection"]
+
+
+def test_regenerating_outdated_file_keeps_a_backup(library, tmp_path):
+    """Al regenerar un archivo antiguo se guarda una copia (por si había eventos generados cambiados
+    a mano, que antes no se marcaban como «a mano»)."""
+    from rkbx_practice.library.anlz import BeatGridCache
+    from rkbx_lights.manager import LightsManager
+    cfg = lights_app_config()
+    cfg.lights.events_dir = str(tmp_path)
+    old = {"format_version": 10, "track_id": "1001",
+           "events": [{"beat": 133, "label": "Up", "source": "structure", "fx": "flash", "params": {}}]}
+    (tmp_path / "1001.json").write_text(json.dumps(old))
+
+    class Sender:
+        def send(self, cmd):
+            pass
+
+    mgr = LightsManager(cfg, library, BeatGridCache(), sender=Sender(), analyzer=lambda p: techno_analysis())
+    assert mgr.load_or_generate(library.track("1001")).format_version == FORMAT_VERSION
+    backups = mgr.store.backups("1001")
+    assert len(backups) == 1 and backups[0].events[0].beat == 133
