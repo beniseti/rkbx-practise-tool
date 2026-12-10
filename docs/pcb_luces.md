@@ -21,6 +21,34 @@ de **90 × 70 mm**, 2 caras, para encargarla a JLCPCB, PCBWay o similar. Solo ha
 Pines de las tiras **igual que en la app** (Luces → Mis tiras): tira 1 = GPIO 32, tira 2 = 33, tira 3 = 27, tira 4 = 14.
 En la placa las bornas van, de izquierda a derecha: 12V IN · TIRA 4 · TIRA 3 · TIRA 2 · TIRA 1 (así ninguna pista se cruza).
 
+En la serigrafía hay un **código QR a https://mixreplay.com** (abajo a la izquierda, 22 × 22 mm con su margen blanco). Se ha
+comprobado que se lee desde el propio archivo de serigrafía. Se ve mejor con máscara verde, negra, azul o roja (la tinta es blanca):
+con máscara blanca no se vería.
+
+## Fuente de alimentación de 12 V
+
+Consumo (tiras WS2811 de 12 V, 60 LED/m, unos 14,4 W/m en blanco a tope):
+
+| | Corriente a 12 V |
+|---|---|
+| 1 tira de 70 cm en blanco a tope | ≈ 0,85 A |
+| 4 tiras en blanco a tope | ≈ 3,4 A |
+| ESP32 + regulador | ≈ 0,1-0,2 A |
+| **Total, peor caso** | **≈ 3,6 A (≈ 43 W)** |
+
+Con los efectos normales (colores, apagones, intensidad máxima por debajo del 100 %) se gasta bastante menos.
+
+- **La que ya tienes (12 V / 150 W, 12,5 A) vale** y sobra. El fusible PTC de 5 A de la placa protege las pistas aunque la
+  fuente pueda dar mucho más.
+- Si compras una: **12 V, 5 A (60 W)** como mínimo, de marca conocida (Mean Well u otra con CE y protección contra cortos).
+  - **Lo más cómodo y seguro: un alimentador de sobremesa cerrado** (como el de un portátil), p. ej. **Mean Well GST60A12**
+    (12 V, 5 A) o similar. No hay que tocar los 230 V: se enchufa a la pared y su cable de 12 V se atornilla en la borna
+    «12V IN» (corta el conector redondo, o usa un adaptador de jack hembra con bornas). Comprueba con el polímetro qué cable es + .
+  - Si prefieres una de caja metálica (como la tuya): **Mean Well LRS-75-12** (6 A) o **LRS-100-12** (8,5 A). Estas llevan los
+    230 V en bornas a la vista: tienen que ir cerradas en una caja y con toma de tierra.
+- Si un día pones más tiras o más largas: calcula **1,2 A por metro de tira** y deja un 20-30 % de margen. Por encima de 5 A
+  hay que cambiar el fusible F1 (y la placa está pensada para unos 5 A como mucho).
+
 ## Lista de componentes
 
 | Ref. | Componente | Cantidad | Notas |

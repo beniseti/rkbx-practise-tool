@@ -161,6 +161,67 @@ for x, y in ((3.5, 33.0), (3.5, 66.5), (34.5, 66.5), (87.0, 20.0)):
     NPTH.append((x, y, 3.2))
     scircle(x, y, 2.9)
 
+# --- QR a la web (https://mixreplay.com, versión 3, corrección Q) ------------------------------
+# Matriz generada una vez con segno (1 = módulo oscuro); así el script no necesita librerías nuevas.
+QR_URL = "https://mixreplay.com"
+QR = """11111110001011101111001111111
+10000010001011011010101000001
+10111010101000110101101011101
+10111010001010100011101011101
+10111010100010010000001011101
+10000010100011010011001000001
+11111110101010101010101111111
+00000000010001100110000000000
+01001010100101111010010110100
+11101100000110100001100010011
+10110011111001001000110100101
+10101000101101100100010101011
+11000010101010101101100101001
+11111101111010111110001010101
+11011011101010001010100010011
+10011100011110000000110101001
+00111110011111101000111010001
+10011001101110100011000011101
+00001110000100010111000001101
+00110000110111011111100011001
+11010011111100000100111111010
+00000000110100111001100010111
+11111110001100011101101010001
+10000010000110110111100011001
+10111010100101110011111110000
+10111010010001001000000100010
+10111010000011001101110001111
+10000010110010100101011101011
+11111110000100110101110011010""".split()
+QR_MOD, QR_QUIET = 0.6, 4          # 0,6 mm por módulo, margen de 4 módulos
+QR_X0, QR_Y0 = 7.5, 34.5           # esquina de arriba a la izquierda del margen
+
+
+def qr_light_rects():
+    """Rectángulos de serigrafía (blanco) = módulos claros + margen; los oscuros quedan sin tinta (máscara verde)."""
+    n = len(QR) + 2 * QR_QUIET
+    rects = []
+    for r in range(n):
+        row = [not (QR_QUIET <= r < n - QR_QUIET and QR_QUIET <= c < n - QR_QUIET
+                    and QR[r - QR_QUIET][c - QR_QUIET] == "1") for c in range(n)]
+        c = 0
+        while c < n:
+            if row[c]:
+                k = c
+                while k < n and row[k]:
+                    k += 1
+                rects.append((QR_X0 + c * QR_MOD, QR_Y0 + r * QR_MOD, QR_X0 + k * QR_MOD, QR_Y0 + (r + 1) * QR_MOD))
+                c = k
+            else:
+                c += 1
+    return rects
+
+
+for _r in qr_light_rects():
+    SILK.append(("rect",) + _r)
+_qs = (len(QR) + 2 * QR_QUIET) * QR_MOD
+stext(QR_X0 + _qs / 2, QR_Y0 + _qs + 1.3, "MIXREPLAY.COM", 1.1)
+
 stext(16.0, 62.0, "MIXREPLAY LUCES", 1.3)
 stext(16.0, 64.2, "V1  2026", 0.9)
 
@@ -496,6 +557,9 @@ def build_gerbers():
     for item in SILK:
         if item[0] == "line":
             g.path(item[1], item[2])
+        elif item[0] == "rect":
+            _, x1, y1, x2, y2 = item
+            g.region([(x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1)])
         elif item[0] == "circle":
             _, x, y, r, w = item
             g.path([(x + r * math.cos(t), y + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 49)], w)
@@ -592,6 +656,9 @@ def preview(side):
             if item[0] == "line":
                 d = " ".join(f"{X(a)},{Y(b)}" for a, b in item[1])
                 s.append(f'<polyline points="{d}" fill="none" stroke="#f8f9fa" stroke-width="{item[2]*S}"/>')
+            elif item[0] == "rect":
+                _, x1, y1, x2, y2 = item
+                s.append(f'<rect x="{X(x1)}" y="{Y(y1)}" width="{(x2-x1)*S+0.3}" height="{(y2-y1)*S+0.3}" fill="#f8f9fa"/>')
             elif item[0] == "circle":
                 _, x, y, r, w = item
                 s.append(f'<circle cx="{X(x)}" cy="{Y(y)}" r="{r*S}" fill="none" stroke="#f8f9fa" stroke-width="{w*S}"/>')
