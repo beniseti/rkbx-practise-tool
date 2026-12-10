@@ -127,6 +127,7 @@ section.block { padding: 104px 24px 96px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
 .card { background: var(--card); border: 1px solid var(--line2); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 16px; }
 .card p { color: var(--muted); }
+.card .soon { align-self: flex-start; font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--pink); border: 1px solid var(--pink); border-radius: 999px; padding: 3px 10px; }
 .ico { width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
 .ico.c { background: rgba(34,229,255,.12); color: var(--cyan); box-shadow: 0 0 24px rgba(34,229,255,.25); }
 .ico.p { background: rgba(255,43,214,.12); color: var(--pink); box-shadow: 0 0 24px rgba(255,43,214,.25); }
@@ -232,6 +233,7 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       <a class="link" href="#funciones">Funciones</a>
       <a class="link" href="#sesiones">Sesiones</a>
       <a class="link" href="#como-funciona">Cómo funciona</a>
+      <a class="link" href="#proximamente">Próximamente</a>
       <a class="link" href="#planes">Planes</a>
       {{LANGS}}
       <a class="btn small" href="/entrar" id="navEnter">Entrar</a>
@@ -404,6 +406,36 @@ footer small { color: var(--dimmer); font-size: 13px; display: block; max-width:
       <h3>Versiones de Rekordbox compatibles</h3>
       <div class="rbv" id="rbVersions"><div class="reqs"><span>Cargando…</span></div></div>
       <p class="note">La detección en vivo funciona en estas versiones; en cada una ves qué lee la app (✓) y qué todavía no (—). En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.</p>
+    </div>
+  </div>
+</section>
+
+<section id="proximamente" class="block" style="border-top:1px solid var(--line)">
+  <div class="wrap stack">
+    <div class="intro">
+      <span class="kicker">// Próximamente</span>
+      <h2>Lo que viene. <span class="glow-pink">Hacia dónde va el proyecto.</span></h2>
+      <p class="lead">Estos son los siguientes pasos en los que estamos trabajando. Todavía no están disponibles.</p>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <span class="soon">Próximamente</span>
+        <span class="ico p"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span>
+        <h3>Mixlight: luces automáticas</h3>
+        <p>Luces LED que siguen tu mezcla solas: leen el análisis de Rekordbox (beats, frases, subidas y drops) y cambian de efecto al ritmo del tema que suena. Para DJs que empiezan, un controlador LED Plug &amp; Play listo para enchufar, sin soldar ni configurar nada.</p>
+      </div>
+      <div class="card">
+        <span class="soon">Próximamente</span>
+        <span class="ico c"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8"/><path d="M12 18v4"/></svg></span>
+        <h3>Mixxx y Engine DJ</h3>
+        <p>Además de Rekordbox, reconocimiento de Mixxx y Engine DJ: sesiones con tu biblioteca, tachado automático y grabación de tus mezclas, uses el programa que uses.</p>
+      </div>
+      <div class="card">
+        <span class="soon">Próximamente</span>
+        <span class="ico v"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></span>
+        <h3>Controlador LED DIY</h3>
+        <p>Si prefieres montarlo tú: los archivos para construir tu propio controlador LED, con el esquema, la lista de piezas, la placa y el programa para la placa ESP32.</p>
+      </div>
     </div>
   </div>
 </section>

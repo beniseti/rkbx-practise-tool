@@ -122,5 +122,16 @@
  "La detección en vivo funciona en estas versiones; en cada una ves qué lee la app (✓) y qué todavía no (—). En otras de la misma serie (por ejemplo, 7.3.12 si está la 7.3.2) se prueban las de la versión más cercana; si no hay ninguna, la app abre en modo limitado (biblioteca y sesiones sin detección en vivo) hasta que añadamos su soporte. Vamos incorporando las versiones nuevas de Rekordbox a medida que salen, y la app las recibe sola, sin actualizarla.": "Live detection works with these versions; each one shows what the app reads (✓) and what it doesn’t yet (—). With other versions of the same series (for example 7.3.12 when 7.3.2 is listed) the closest version’s data is tried; if there is none, the app opens in limited mode (library and sessions without live detection) until we add support for it. We add new Rekordbox versions as they come out, and the app picks them up automatically, with no update needed.",
  ">Comunidad (Discord)<": ">Community (Discord)<",
  "Instalador sin firmar: si Windows avisa, pulsa «Más información → Ejecutar de todas formas». Comprueba que es el original con su": "Unsigned installer: if Windows warns you, click “More info → Run anyway”. Check it is the original with its",
- ">suma SHA-256<": ">SHA-256 checksum<"
+ ">suma SHA-256<": ">SHA-256 checksum<",
+ "// Próximamente": "// Coming soon",
+ "Próximamente": "Coming soon",
+ "Lo que viene. ": "What’s next. ",
+ "Hacia dónde va el proyecto.": "Where the project is heading.",
+ "Estos son los siguientes pasos en los que estamos trabajando. Todavía no están disponibles.": "These are the next steps we are working on. They are not available yet.",
+ "Mixlight: luces automáticas": "Mixlight: automatic lights",
+ "Luces LED que siguen tu mezcla solas: leen el análisis de Rekordbox (beats, frases, subidas y drops) y cambian de efecto al ritmo del tema que suena. Para DJs que empiezan, un controlador LED Plug &amp; Play listo para enchufar, sin soldar ni configurar nada.": "LED lights that follow your mix on their own: they read Rekordbox’s analysis (beats, phrases, build-ups and drops) and change effects in time with the track that is playing. For DJs who are just starting out, a Plug &amp; Play LED controller ready to plug in, with no soldering or setup.",
+ "Mixxx y Engine DJ": "Mixxx and Engine DJ",
+ "Además de Rekordbox, reconocimiento de Mixxx y Engine DJ: sesiones con tu biblioteca, tachado automático y grabación de tus mezclas, uses el programa que uses.": "As well as Rekordbox, support for Mixxx and Engine DJ: sessions from your library, automatic crossing-off and recording of your mixes, whichever software you use.",
+ "Controlador LED DIY": "DIY LED controller",
+ "Si prefieres montarlo tú: los archivos para construir tu propio controlador LED, con el esquema, la lista de piezas, la placa y el programa para la placa ESP32.": "If you would rather build it yourself: the files to make your own LED controller, with the schematic, parts list, board layout and the firmware for the ESP32 board."
 }

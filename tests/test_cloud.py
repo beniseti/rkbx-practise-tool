@@ -126,7 +126,9 @@ def test_pages_render(env):
     s, app, c = env
     home = c.get("/")
     assert "Planes" in home.text and "{{BRAND}}" not in home.text and "MixReplay" in home.text
-    assert "luces" not in home.text.lower()                    # pedido del usuario: nada de luces
+    # Nada de luces como función actual; solo en «Próximamente» (pedido del usuario, diciembre 2026)
+    before_soon = home.text.split('id="proximamente"')[0]
+    assert "luces" not in before_soon.lower() and 'id="proximamente"' in home.text
     assert "Crear cuenta" in c.get("/entrar").text
     assert c.get("/static/demo_sessions.json").json()["playlists"]
     plans = c.get("/api/v1/plans").json()
