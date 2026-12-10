@@ -103,6 +103,82 @@ def cmd_lights_regenerate(cfg, args) -> int:
     return 0
 
 
+def cmd_lights_hits(cfg, args) -> int:
+    """Golpes sueltos de un tema: mide los marcados a mano (destellos hechos a mano o --beats) y,
+    con --learn, ajusta la detección para que los encuentre (pedido del usuario: «hay 4, mira mis
+    puntos manuales y busca»)."""
+    from rkbx_practice.app import PracticeController
+    from rkbx_practice.config import save_value
+    from .structure import detect_hits, hit_checks, hit_metrics, hit_params, is_learnable, learn_hit_params
+    lib = _load(cfg, args)
+    ctl = PracticeController(cfg, lib)
+    mgr = ctl.lights
+    track = _find_track(lib, args.track)
+    analysis = mgr.analyze(track)
+    if analysis is None:
+        raise SystemExit("No hay análisis de Rekordbox para este tema (¿está analizado?)")
+    if not analysis.beat_peak:
+        raise SystemExit("El análisis no tiene forma de onda (PWV7/PWV5): no se pueden buscar golpes")
+    if args.beats:
+        marked = []
+        for text in args.beats.split(","):
+            b = analysis.parse_position(text)
+            if b is None:
+                raise SystemExit(f"Posición no válida: {text!r} (usa compás.tiempo, p. ej. 93.2, o 2:31)")
+            marked.append(b)
+    else:
+        show = mgr.store.load(track.id)
+        marked = sorted({e.beat for e in (show.manual_events if show else []) if e.fx in ("flash", "strobe")})
+    _out(f"{track.display}")
+    params = hit_params(cfg.lights.hit_detection)
+    names = {"role": "parte sin bombo", "min_peak": "fuerte", "over_peaks": "destaca sobre los picos",
+             "over_floor": "destaca sobre el fondo", "short": "seco"}
+    # El golpe puede estar un beat antes o después del punto marcado: se toma el más destacado.
+    snapped = []
+    for b in marked:
+        best = max((x for x in (b - 1, b, b + 1) if hit_metrics(analysis, x)),
+                   key=lambda x: hit_metrics(analysis, x)["over_peaks"], default=b)
+        snapped.append(best)
+    if marked:
+        _out(f"Golpes marcados a mano: {len(marked)}")
+        for b, s in zip(marked, snapped):
+            m = hit_metrics(analysis, s)
+            if m is None:
+                continue
+            ok = hit_checks(m, params)
+            fails = [names[k] for k, v in ok.items() if not v]
+            moved = f" (el pico está en {analysis.bar_beat(s)})" if s != b else ""
+            _out(f"  {analysis.bar_beat(b):>7}{moved}  {m['role'] or '—':<9} pico {m['peak']:.2f} · "
+                 f"×{m['over_peaks']:.2f} sobre los picos · ×{m['over_floor']:.2f} sobre el fondo · "
+                 f"dura {m['short']:.2f}  →  " + ("✓ se detecta" if not fails else "✗ falla: " + ", ".join(fails))
+                 + ("" if is_learnable(m) else "  (aquí no veo un golpe en la forma de onda: no se aprende de él)"))
+    else:
+        _out("No hay destellos hechos a mano en este tema: indica los golpes con --beats 93.2,97.1,…")
+    if args.learn:
+        if not snapped:
+            raise SystemExit("Para aprender hacen falta golpes marcados (a mano en el editor o con --beats)")
+        learned = learn_hit_params(analysis, snapped)
+        if not learned:
+            raise SystemExit("En ninguno de los puntos marcados se ve un golpe en la forma de onda de "
+                             "Rekordbox, así que no se ha cambiado nada. Mira si están en el beat del golpe.")
+        cfg.lights.hit_detection = learned
+        if cfg.source_path is not None:
+            save_value(cfg.source_path, ["lights", "hit_detection"], learned)
+        params = hit_params(learned)
+        _out("Umbrales ajustados a tus golpes (guardados en config.local.json → lights.hit_detection):")
+        _out("  " + " · ".join(f"{k}={v}" for k, v in learned.items()))
+    found = detect_hits(analysis, params)
+    _out(f"Con estos umbrales se detectan {len(found)} golpes en este tema:")
+    for h in found:
+        t = analysis.beat_time(h.beat) or 0.0
+        mark = "  (marcado)" if h.beat in snapped else ""
+        _out(f"  {analysis.bar_beat(h.beat):>7}  {int(t // 60)}:{t % 60:05.2f}  ×{h.strength:.1f}{mark}")
+    if args.learn:
+        _out("Para aplicarlo a los efectos: python -m rkbx_practice lights regenerate "
+             "(tus efectos hechos a mano se conservan)")
+    return 0
+
+
 def cmd_lights_send(cfg, args) -> int:
     from .commands import LightCommand, parse_params
     from .udp import UdpSender
@@ -251,6 +327,12 @@ def register(sub) -> None:
     # Obsoleto: los eventos a mano ya nunca se borran al regenerar (solo a mano, en el editor).
     sp.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
     sp.set_defaults(func=cmd_lights_regenerate)
+    sp = li.add_parser("hits", help="Golpes sueltos: mide los marcados a mano y ajusta la detección")
+    sp.add_argument("track", help="ID del tema o parte del título")
+    sp.add_argument("--beats", help="Golpes, si no están a mano en el editor: 93.2,97.1 o 2:31,2:35")
+    sp.add_argument("--learn", action="store_true",
+                    help="Ajustar los umbrales para que se encuentren esos golpes (se guardan)")
+    sp.set_defaults(func=cmd_lights_hits)
     sp = li.add_parser("send", help="Envía un efecto al ESP32 (prueba)")
     sp.add_argument("fx", help="Efecto, p. ej. flash")
     sp.add_argument("params", nargs="*", help="Parámetros, p. ej. color=rojo dur_ms=200")

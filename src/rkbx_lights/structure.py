@@ -177,33 +177,104 @@ HIT_MAX_DENSITY = 0.25 # si más de esta parte de los beats de la sección son �
 HIT_WINDOW = 8
 
 
+HIT_DEFAULTS = {"min_peak": HIT_MIN_PEAK, "over_peaks": HIT_OVER_PEAKS, "over_floor": HIT_OVER_FLOOR,
+                "short": HIT_SHORT, "max_density": HIT_MAX_DENSITY, "roles": list(HIT_ROLES)}
+
+
 @dataclass(frozen=True)
 class Hit:
     beat: int          # beat del golpe (1-based)
     strength: float    # pico / mediana de los picos de alrededor
 
 
-def detect_hits(analysis) -> list[Hit]:
+def hit_params(overrides: dict | None = None) -> dict:
+    """Umbrales de los golpes: los de por defecto con los de `lights.hit_detection` encima
+    (los guarda `lights hits --learn` a partir de los golpes marcados a mano)."""
+    p = dict(HIT_DEFAULTS)
+    for k, v in (overrides or {}).items():
+        if k in p and v is not None:
+            p[k] = list(v) if k == "roles" else float(v)
+    return p
+
+
+def hit_metrics(analysis, beat: int) -> dict | None:
+    """Medidas del beat (1-based) que usa la detección: pico, cuántas veces supera a los picos de
+    alrededor y al fondo, cuánto dura (resto del beat / pico) y el papel de su sección."""
     peak, body = analysis.beat_peak, analysis.beat_body
     n = min(len(peak), len(body))
+    i = beat - 1
+    if not 0 <= i < n:
+        return None
+    idx = [j for j in range(max(0, i - HIT_WINDOW), min(n, i + HIT_WINDOW + 1)) if j != i]
+    peaks_around = max(_percentile([peak[j] for j in idx], 0.5), 0.02)
+    floor = max(_percentile([body[j] for j in idx], 0.5), 0.02)
+    sec = next((s for s in analysis.sections if s.start <= beat < s.end), None)
+    return {"peak": round(peak[i], 3), "over_peaks": round(peak[i] / peaks_around, 3),
+            "over_floor": round(peak[i] / floor, 3),
+            "short": round(body[i] / peak[i], 3) if peak[i] > 0 else 1.0,
+            "role": sec.role if sec else None}
+
+
+def hit_checks(m: dict, p: dict) -> dict[str, bool]:
+    return {"role": m["role"] in p["roles"], "min_peak": m["peak"] >= p["min_peak"],
+            "over_peaks": m["over_peaks"] >= p["over_peaks"],
+            "over_floor": m["over_floor"] >= p["over_floor"], "short": m["short"] <= p["short"]}
+
+
+def detect_hits(analysis, params: dict | None = None) -> list[Hit]:
+    p = hit_params(params)
+    n = min(len(analysis.beat_peak), len(analysis.beat_body))
     if n < 8:
         return []
     found: list[Hit] = []
     for sec in analysis.sections:
-        if sec.role not in HIT_ROLES:
+        if sec.role not in p["roles"]:
             continue
         cand = []
-        for i in range(max(0, sec.start - 1), min(n, sec.end - 1)):
-            idx = [j for j in range(max(0, i - HIT_WINDOW), min(n, i + HIT_WINDOW + 1)) if j != i]
-            peaks_around = max(_percentile([peak[j] for j in idx], 0.5), 0.02)
-            floor = max(_percentile([body[j] for j in idx], 0.5), 0.02)
-            if (peak[i] >= HIT_MIN_PEAK and peak[i] >= HIT_OVER_PEAKS * peaks_around
-                    and peak[i] >= HIT_OVER_FLOOR * floor and body[i] <= HIT_SHORT * peak[i]):
-                cand.append(Hit(i + 1, round(peak[i] / peaks_around, 2)))
+        for beat in range(sec.start, min(n + 1, sec.end)):
+            m = hit_metrics(analysis, beat)
+            if m is not None and all(hit_checks(m, p).values()):
+                cand.append(Hit(beat, round(m["over_peaks"], 2)))
         beats = max(1, sec.end - sec.start)
-        if cand and len(cand) <= HIT_MAX_DENSITY * beats:
+        if cand and len(cand) <= p["max_density"] * beats:
             found.extend(cand)
     return found
+
+
+# Límites al aprender: un punto marcado sin ningún pico debajo no puede dejar los umbrales tan
+# bajos que todo cuente como golpe (visto en la prueba: pico ×0,94 → todo valdría).
+LEARN_MIN_OVER_PEAKS = 1.2
+LEARN_MIN_OVER_FLOOR = 1.3
+LEARN_MAX_SHORT = 0.85
+
+
+def is_learnable(m: dict | None) -> bool:
+    """¿Hay de verdad un golpe en ese punto? (destaca algo y no es un sonido largo)."""
+    return bool(m) and m["over_peaks"] >= LEARN_MIN_OVER_PEAKS and \
+        m["over_floor"] >= LEARN_MIN_OVER_FLOOR and m["short"] <= LEARN_MAX_SHORT
+
+
+def learn_hit_params(analysis, beats: list[int], margin: float = 0.9) -> dict:
+    """Umbrales que encuentran los golpes marcados a mano (`beats`), lo más estrictos posible:
+    un poco por debajo del más flojo de ellos en cada medida. Los puntos sin un golpe de verdad
+    debajo (`is_learnable`) no cuentan; si no queda ninguno, devuelve {}."""
+    ms = [m for m in (hit_metrics(analysis, b) for b in beats) if is_learnable(m)]
+    if not ms:
+        return {}
+    roles = sorted(set(HIT_ROLES) | {m["role"] for m in ms if m["role"]})
+    out = {"min_peak": round(min(m["peak"] for m in ms) * margin, 3),
+           "over_peaks": round(max(LEARN_MIN_OVER_PEAKS * margin, min(m["over_peaks"] for m in ms) * margin), 3),
+           "over_floor": round(max(LEARN_MIN_OVER_FLOOR * margin, min(m["over_floor"] for m in ms) * margin), 3),
+           "short": round(min(LEARN_MAX_SHORT, max(m["short"] for m in ms) / margin), 3),
+           "roles": roles}
+    # Densidad: que quepan todos los marcados de su sección.
+    dens = HIT_MAX_DENSITY
+    for sec in analysis.sections:
+        k = sum(1 for b in beats if sec.start <= b < sec.end)
+        if k:
+            dens = max(dens, round(k / max(1, sec.end - sec.start) + 0.01, 3))
+    out["max_density"] = dens
+    return out
 
 
 # Minidrops (pedido del usuario, ver captura de Rekordbox): dentro de un Chorus/groove el bombo

@@ -141,9 +141,9 @@ def energy_per_beat(samples: list[float], grid: BeatGrid,
 def beat_transients(samples: dict[str, list[float]], grid: BeatGrid,
                     rate: float = WAVEFORM_ENTRIES_PER_SECOND) -> tuple[list[float], list[float]]:
     """Por beat: (pico, cuerpo). Pico = lo más alto de la forma de onda (la banda más alta de cada
-    columna) justo al caer el beat (de −15 % a +35 % del beat); cuerpo = media de la segunda mitad
-    del beat. Un golpe seco tiene pico alto y cuerpo bajo. Relativos al nivel normal del tema
-    (percentil 95 de la media por beat)."""
+    columna) dentro del beat (de −15 % a +85 %: también un golpe a contratiempo); cuerpo = media
+    de lo que suena justo después del pico (de +25 % a +60 % de beat tras él). Un golpe seco tiene
+    pico alto y cuerpo bajo. Relativos al nivel normal del tema (percentil 95 de la media por beat)."""
     cols = [v for v in samples.values() if v]
     if not cols:
         return [], []
@@ -156,8 +156,16 @@ def beat_transients(samples: dict[str, list[float]], grid: BeatGrid,
         def span(a: float, b: float) -> list[float]:
             x0, x1 = max(0, int(a * rate)), min(n_cols, max(int(b * rate), int(a * rate) + 1))
             return loud[x0:x1]
-        head, body, whole = span(t - 0.15 * p, t + 0.35 * p), span(t + 0.5 * p, t + 0.9 * p), span(t, t + p)
-        peaks.append(max(head) if head else 0.0)
+        x0 = max(0, int((t - 0.15 * p) * rate))
+        head, whole = span(t - 0.15 * p, t + 0.85 * p), span(t, t + p)
+        if head:
+            k = max(range(len(head)), key=head.__getitem__)
+            tp = (x0 + k) / rate                      # momento del pico
+            body = span(tp + 0.25 * p, tp + 0.6 * p)
+            peaks.append(head[k])
+        else:
+            body = []
+            peaks.append(0.0)
         bodies.append(sum(body) / len(body) if body else 0.0)
         means.append(sum(whole) / len(whole) if whole else 0.0)
     ref = sorted(means)[int(0.95 * (len(means) - 1))] if means else 0.0

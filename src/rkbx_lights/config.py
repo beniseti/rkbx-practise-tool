@@ -25,6 +25,9 @@ class LightsConfig:
     # que puedan lucir más que la intensidad máxima general (nunca quedan por debajo de ella).
     # Un evento o regla puede llevar su propia intensidad con el parámetro «boost» (%).
     flash_brightness: int = 100
+    # Umbrales de la detección de golpes sueltos (vacío = los de structure.HIT_DEFAULTS). Los
+    # guarda `lights hits <tema> --learn` a partir de los golpes marcados a mano.
+    hit_detection: dict = field(default_factory=dict)
     events_dir: str = "data/lights"
     simulator_port: int = 4211        # UDP del simulador (127.0.0.1)
     simulator_http_port: int = 8765   # página http://127.0.0.1:8765/

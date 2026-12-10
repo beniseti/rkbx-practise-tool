@@ -72,7 +72,11 @@ class LightsManager:
 
     def analyze(self, track: Track) -> TrackAnalysis | None:
         path = self.anlz_path(track)
-        return self.analyzer(path) if path else None
+        analysis = self.analyzer(path) if path else None
+        if analysis is not None and self.cfg.lights.hit_detection:
+            from .structure import detect_hits
+            analysis.hits = detect_hits(analysis, self.cfg.lights.hit_detection)
+        return analysis
 
     def generate(self, track: Track, analysis: TrackAnalysis | None = None) -> LightShow | None:
         analysis = analysis or self.analyze(track)

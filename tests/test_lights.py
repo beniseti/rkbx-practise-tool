@@ -1183,3 +1183,40 @@ def test_hits_generate_blackout_flash_and_restore():
     late = stab_analysis([156, 159])
     ev2 = {e.beat: e for e in generate_show("1", "", late).events}
     assert ev2[154].fx == "strobe" and ev2[158].fx == "off" and 156 not in ev2 and 159 not in ev2
+
+
+def test_learn_hit_params_from_manual_points():
+    """«Ahora no detecto ninguno, hay 4, mira mis puntos manuales»: con golpes más flojos que los
+    umbrales, aprender de los marcados hace que se encuentren (y no todo lo demás)."""
+    from rkbx_lights.analysis import build_analysis
+    from rkbx_lights.structure import detect_hits, learn_hit_params
+    cols = techno_samples()
+    for beat in (130, 132, 135, 137):            # golpes flojos (pico 0,65: por debajo de 0,75)
+        for k in range(14):
+            cols["high"][(beat - 1) * 75 + k] = 0.65
+    a = build_analysis(BeatGrid.uniform(120.0, n_beats=256), [Phrase(x, l) for l, x, *_ in TECHNO], cols, "PWV7")
+    assert a.hits == []
+    learned = learn_hit_params(a, [130, 132, 135, 137])
+    found = [h.beat for h in detect_hits(a, learned)]
+    assert {130, 132, 135, 137} <= set(found) and len(found) <= 6
+
+
+def test_cli_lights_hits_learn(tmp_path, monkeypatch):
+    from rkbx_practice import cli
+    cfg_path = tmp_path / "config" / "config.json"
+    cfg_path.parent.mkdir()
+    cfg_path.write_text(json.dumps({"lights": {"events_dir": str(tmp_path / "lights")}}))
+    store = ShowStore(tmp_path / "lights")
+    store.save(LightShow("1001", events=[LightEvent(b, "golpe", "manual", "flash", {}) for b in (133, 136)]))
+    import rkbx_lights.manager as M
+    lib_json = str(Path(__file__).parent / "fixtures" / "library.json")
+    args = ["--config", str(cfg_path), "--library-json", lib_json, "lights", "hits", "1001", "--learn"]
+    # Puntos sin golpe debajo: no se aprende nada (no se dejan los umbrales por los suelos).
+    monkeypatch.setattr(M.LightsManager, "analyze", lambda self, t: stab_analysis([]))
+    with pytest.raises(SystemExit):
+        cli.main(args)
+    assert not (tmp_path / "config" / "config.local.json").exists()
+    monkeypatch.setattr(M.LightsManager, "analyze", lambda self, t: stab_analysis([133, 136]))
+    assert cli.main(args) == 0
+    saved = json.loads((tmp_path / "config" / "config.local.json").read_text())
+    assert "min_peak" in saved["lights"]["hit_detection"]
